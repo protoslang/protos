@@ -48,6 +48,10 @@ public final class ProtosClosureExecutionPlan {
         private final Source source;
         private final CanonicalBindingAnalysis bindingAnalysis;
         private final boolean mayObserveReturnHome;
+        /* Only for a Closure of prepared code, which has no binding analysis. */
+        private final ProtosPreparedCode.Member preparedMember;
+        private final java.util.List<CapturedBindingForTooling> preparedCapturedBindings;
+        private final boolean preparedInCreatorScope;
 
         Template(
                 CanonicalClosure definition,
@@ -58,6 +62,31 @@ public final class ProtosClosureExecutionPlan {
             this.source = Objects.requireNonNull(source, "source");
             this.bindingAnalysis = Objects.requireNonNull(bindingAnalysis, "bindingAnalysis");
             this.mayObserveReturnHome = mayObserveReturnHome;
+            this.preparedMember = null;
+            this.preparedCapturedBindings = null;
+            this.preparedInCreatorScope = false;
+        }
+
+        /** The definition information of a Closure read from prepared code. */
+        Template(
+                ProtosClosureDefinition definition,
+                Source source,
+                java.util.List<CapturedBindingForTooling> capturedBindings,
+                boolean declaredInCreatorScope,
+                boolean mayObserveReturnHome,
+                ProtosPreparedCode.Member member) {
+            this.sourceDefinition = Objects.requireNonNull(definition, "definition");
+            this.source = Objects.requireNonNull(source, "source");
+            this.bindingAnalysis = null;
+            this.mayObserveReturnHome = mayObserveReturnHome;
+            this.preparedMember = Objects.requireNonNull(member, "member");
+            this.preparedCapturedBindings = java.util.List.copyOf(capturedBindings);
+            this.preparedInCreatorScope = declaredInCreatorScope;
+        }
+
+        /** The Closure of prepared code this describes, or null when it was lowered. */
+        ProtosPreparedCode.Member preparedMemberOrNull() {
+            return preparedMember;
         }
 
         CanonicalClosure definition() {
@@ -91,6 +120,9 @@ public final class ProtosClosureExecutionPlan {
          * the Closure's declaration scope frame and its slot there.
          */
         java.util.List<CapturedBindingForTooling> capturedBindingsForTooling() {
+            if (preparedMember != null) {
+                return preparedCapturedBindings;
+            }
             return bindingAnalysis.scopeOf(definition())
                     .map(scope -> scope.freeCells().stream()
                             .map(binding -> new CapturedBindingForTooling(
@@ -103,6 +135,9 @@ public final class ProtosClosureExecutionPlan {
 
         /** Whether the Closure's declaration scope frame is owned by its immediate lexical creator. */
         boolean declaredInCreatorScopeForTooling() {
+            if (preparedMember != null) {
+                return preparedInCreatorScope;
+            }
             var scope = bindingAnalysis.scopeOf(definition()).orElse(null);
             return scope != null
                     && scope.lexicalParent() != null
@@ -193,6 +228,13 @@ public final class ProtosClosureExecutionPlan {
                         bindingAnalysis,
                         bodyRoot,
                         mayObserveReturnHome));
+    }
+
+    /** The plan of a Closure of prepared code around its rebuilt {@code root}. */
+    static ProtosClosureExecutionPlan prepared(
+            Template template, ProtosLanguage language, ProtosBytecodeRootNode root) {
+        return new ProtosClosureExecutionPlan(
+                ProtosBytecodeClosureExecutionPlan.prepared(template, language, root));
     }
 
     CanonicalBindingAnalysis bytecodeBindingAnalysisForTesting() {
@@ -302,7 +344,7 @@ public final class ProtosClosureExecutionPlan {
 
     /**
      * I115-A: the semantic definition this already-built plan was lowered
-     * from. A stored fact; nothing is recomputed or reanalyzed.
+     * from, or null for prepared code. A stored fact; nothing is recomputed or reanalyzed.
      */
     public CanonicalClosure definitionForRuntime() {
         return bytecodePlan.template().definition();

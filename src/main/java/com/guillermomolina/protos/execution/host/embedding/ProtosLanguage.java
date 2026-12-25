@@ -167,6 +167,10 @@ public final class ProtosLanguage extends TruffleLanguage<ProtosLanguageContext>
     private final ConcurrentHashMap<ExecutionPlanKey, ProtosClosureExecutionPlan>
             sharedBytecodeExecutionPlans = new ConcurrentHashMap<>();
 
+    /** The executable group of each prepared code this language has run. */
+    private final ConcurrentHashMap<ProtosPreparedCode, ProtosPreparedCode.Group> preparedGroups =
+            new ConcurrentHashMap<>();
+
     /**
      * Builtin roots of this language, indexed by their static declaration. Created once, before
      * the first Context of this language runs, and never replaced; a root retains no body,
@@ -356,6 +360,16 @@ public final class ProtosLanguage extends TruffleLanguage<ProtosLanguageContext>
         if (existing != null) {
             return existing;
         }
+        ProtosPreparedCode.Member prepared = key.template().preparedMemberOrNull();
+        if (prepared != null) {
+            ProtosClosureExecutionPlan plan = preparedGroup(prepared.code()).plan(prepared);
+            if (!plan.admissibleForCurrentStandardPublication()) {
+                throw new IllegalStateException(
+                        "prepared code was lowered for another publication phase");
+            }
+            sharedBytecodeExecutionPlans.put(key, plan);
+            return plan;
+        }
         ProtosClosureExecutionPlan lowered =
                 ProtosClosureExecutionPlan.lowerForLanguage(key.template(), this);
         // The phase actually captured by the lowering is the plan's key; if publication happened
@@ -382,6 +396,18 @@ public final class ProtosLanguage extends TruffleLanguage<ProtosLanguageContext>
             return plan;
         }
         return executionPlanForTemplate(plan.templateForRuntime());
+    }
+
+    /** The executable group of {@code code} in this language, rebuilt on first use. */
+    @TruffleBoundary
+    ProtosPreparedCode.Group preparedGroup(ProtosPreparedCode code) {
+        return preparedGroups.computeIfAbsent(
+                code, prepared -> new ProtosPreparedCode.Group(prepared, this));
+    }
+
+    /** Lowers {@code source} for the given publication phase, to prepare it or compare with it. */
+    ProtosBytecodeRootNode lowerModule(Source source, boolean standardObjectPublished) {
+        return sourceCompiler.lowerModule(source, this, standardObjectPublished);
     }
 
     int projectedBytecodeExecutionPlanCountForTesting() {

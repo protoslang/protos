@@ -19,6 +19,7 @@ package com.guillermomolina.protos.execution;
 
 import com.guillermomolina.protos.parser.ProtosParser;
 import com.guillermomolina.protos.parser.ast.SurfaceSequence;
+import com.guillermomolina.protos.runtime.ProtosObjectValue;
 import com.guillermomolina.protos.semantic.Canonicalizer;
 import com.guillermomolina.protos.semantic.ast.CanonicalSequence;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -61,14 +62,34 @@ public final class ProtosSourceCompiler {
         Objects.requireNonNull(source, "source");
         Objects.requireNonNull(language, "language");
         Objects.requireNonNull(surface, "surface");
+        return lower(source, language, surface, ProtosObjectValue.rootObject().isFrozen())
+                .getCallTarget();
+    }
+
+    /** Lowers {@code source} for the given publication phase, without creating its target. */
+    @TruffleBoundary
+    ProtosBytecodeRootNode lowerModule(
+            Source source, ProtosLanguage language, boolean standardObjectPublished) {
+        return lower(
+                source,
+                language,
+                new ProtosParser(source.getCharacters().toString()).parseProgram(),
+                standardObjectPublished);
+    }
+
+    private ProtosBytecodeRootNode lower(
+            Source source,
+            ProtosLanguage language,
+            SurfaceSequence surface,
+            boolean standardObjectPublished) {
         CanonicalSequence canonical =
                 (CanonicalSequence) canonicalizer.canonicalize(surface);
         // I106: the whole-tree lexical analysis is built once, before lowering.
         CanonicalBindingAnalysis bindingAnalysis =
                 CanonicalBindingAnalyzer.analyzeModule(canonical);
-        return new CanonicalToBytecodeLowerer(language, source, bindingAnalysis)
-                .lowerRoot(canonical)
-                .getCallTarget();
+        return new CanonicalToBytecodeLowerer(
+                        language, source, bindingAnalysis, standardObjectPublished)
+                .lowerRoot(canonical);
     }
 
     /**

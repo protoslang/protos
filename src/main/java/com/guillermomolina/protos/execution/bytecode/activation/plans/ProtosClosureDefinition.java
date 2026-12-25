@@ -26,7 +26,7 @@ import java.util.Objects;
 /**
  * Fixed facts of one source Closure definition that execution needs: its source span and its
  * declared parameters. Execution reads only these facts; the canonical syntax is kept for lowering
- * the definition again for another language instance.
+ * the definition again for another language instance, and a definition of prepared code has none.
  *
  * <p>Identity is the instance identity. Two definitions with equal parameters and spans stay
  * distinct, and every Closure created from one plan shares the instance of that plan's template.
@@ -55,17 +55,25 @@ public final class ProtosClosureDefinition {
     private final SourceSpan span;
     private final List<Parameter> parameters;
 
-    private ProtosClosureDefinition(CanonicalClosure syntax) {
+    private ProtosClosureDefinition(
+            CanonicalClosure syntax, SourceSpan span, List<Parameter> parameters) {
         this.syntax = syntax;
-        this.span = syntax.span();
-        this.parameters = Parameter.listOf(syntax.parameters());
+        this.span = Objects.requireNonNull(span, "span");
+        this.parameters = List.copyOf(parameters);
     }
 
     public static ProtosClosureDefinition of(CanonicalClosure syntax) {
-        return new ProtosClosureDefinition(Objects.requireNonNull(syntax, "syntax"));
+        Objects.requireNonNull(syntax, "syntax");
+        return new ProtosClosureDefinition(
+                syntax, syntax.span(), Parameter.listOf(syntax.parameters()));
     }
 
-    /** The canonical definition these facts describe. */
+    /** The definition of a Closure read from prepared code. */
+    static ProtosClosureDefinition prepared(SourceSpan span, List<Parameter> parameters) {
+        return new ProtosClosureDefinition(null, span, parameters);
+    }
+
+    /** The canonical definition these facts describe, or null for prepared code. */
     public CanonicalClosure syntax() {
         return syntax;
     }
