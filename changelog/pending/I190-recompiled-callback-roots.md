@@ -1,0 +1,1 @@
+- Add regression coverage showing that the slow-path root of a callback literal can be created from a second compilation of the same source.
