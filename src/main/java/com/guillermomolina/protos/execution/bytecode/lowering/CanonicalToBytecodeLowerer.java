@@ -312,7 +312,6 @@ final class CanonicalToBytecodeLowerer {
                 region.parameters(),
                 region.ownLocals(),
                 region.layout(),
-                region.callback().definition(),
                 region.callback().plan());
         emitRegionCreatorActivation(builder, region);
         builder.endPublishInlineCallbackActivation();
@@ -3207,7 +3206,7 @@ final class CanonicalToBytecodeLowerer {
             ProtosClosureExecutionPlanCell plan) {
         if (inlineRegionLiteral(closure)) {
             // a callback literal is always declared over this frame.
-            builder.beginMaterializeDeclaredCallback(closure, plan);
+            builder.beginMaterializeDeclaredCallback(plan);
             emitCurrentActivation(builder);
             builder.endMaterializeDeclaredCallback();
             return;
@@ -9676,10 +9675,9 @@ final class CanonicalToBytecodeLowerer {
                     CanonicalCompilationFacts.requiresInheritedLexicalEnvironment(
                             closure, currentRootAnalysis),
                     compilationFacts.mayObserveReturnHome(closure),
-                    closure,
                     plan);
         } else {
-            builder.beginMaterializeClosure(closure, plan);
+            builder.beginMaterializeClosure(plan);
             emitCurrentActivation(builder);
         }
         return cells;
@@ -9747,7 +9745,6 @@ final class CanonicalToBytecodeLowerer {
                         currentInlineContextParameters,
                         currentInlineContextOwnLocals,
                         currentInlineContextLayout,
-                        currentInlineContextCallback.definition(),
                         currentInlineContextCallback.plan());
                 emitRegionCreatorActivation(builder, currentRegionActivation);
                 builder.endPublishInlineCallbackContext();
@@ -11871,7 +11868,7 @@ final class CanonicalToBytecodeLowerer {
     private void emitDeclaredCallback(
             ProtosBytecodeRootNodeGen.Builder builder, CanonicalClosure callback) {
         ProtosClosureExecutionPlanCell plan = bytecodeClosurePlan(builder, callback);
-        builder.beginMaterializeDeclaredCallback(callback, plan);
+        builder.beginMaterializeDeclaredCallback(plan);
         emitCurrentActivation(builder);
         builder.endMaterializeDeclaredCallback();
     }

@@ -44,7 +44,7 @@ public final class ProtosClosureExecutionPlan {
      * syntax, span or text are equal.
      */
     public static final class Template {
-        private final CanonicalClosure definition;
+        private final ProtosClosureDefinition sourceDefinition;
         private final Source source;
         private final CanonicalBindingAnalysis bindingAnalysis;
         private final boolean mayObserveReturnHome;
@@ -54,14 +54,19 @@ public final class ProtosClosureExecutionPlan {
                 Source source,
                 CanonicalBindingAnalysis bindingAnalysis,
                 boolean mayObserveReturnHome) {
-            this.definition = Objects.requireNonNull(definition, "definition");
+            this.sourceDefinition = ProtosClosureDefinition.of(definition);
             this.source = Objects.requireNonNull(source, "source");
             this.bindingAnalysis = Objects.requireNonNull(bindingAnalysis, "bindingAnalysis");
             this.mayObserveReturnHome = mayObserveReturnHome;
         }
 
         CanonicalClosure definition() {
-            return definition;
+            return sourceDefinition.syntax();
+        }
+
+        /** The fixed facts shared by every Closure created from this template. */
+        ProtosClosureDefinition sourceDefinition() {
+            return sourceDefinition;
         }
 
         Source source() {
@@ -86,7 +91,7 @@ public final class ProtosClosureExecutionPlan {
          * the Closure's declaration scope frame and its slot there.
          */
         java.util.List<CapturedBindingForTooling> capturedBindingsForTooling() {
-            return bindingAnalysis.scopeOf(definition)
+            return bindingAnalysis.scopeOf(definition())
                     .map(scope -> scope.freeCells().stream()
                             .map(binding -> new CapturedBindingForTooling(
                                     binding.name(),
@@ -98,7 +103,7 @@ public final class ProtosClosureExecutionPlan {
 
         /** Whether the Closure's declaration scope frame is owned by its immediate lexical creator. */
         boolean declaredInCreatorScopeForTooling() {
-            var scope = bindingAnalysis.scopeOf(definition).orElse(null);
+            var scope = bindingAnalysis.scopeOf(definition()).orElse(null);
             return scope != null
                     && scope.lexicalParent() != null
                     && scope.enclosingScopeFrameOwner() == scope.lexicalParent();
@@ -299,8 +304,13 @@ public final class ProtosClosureExecutionPlan {
      * I115-A: the semantic definition this already-built plan was lowered
      * from. A stored fact; nothing is recomputed or reanalyzed.
      */
-    CanonicalClosure definitionForRuntime() {
+    public CanonicalClosure definitionForRuntime() {
         return bytecodePlan.template().definition();
+    }
+
+    /** The fixed facts of that definition; identical for every rebuild of this plan. */
+    public ProtosClosureDefinition sourceDefinitionForRuntime() {
+        return bytecodePlan.template().sourceDefinition();
     }
 
     Optional<ProtosLanguage> language() {

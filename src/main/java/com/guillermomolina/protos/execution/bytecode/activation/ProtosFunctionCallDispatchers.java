@@ -401,7 +401,7 @@ final class ProtosFunctionCallDispatchers {
 
         /* Classification only: a source body, whatever the state of its plan. */
         static boolean isSourceFunction(ProtosClosureValue callable) {
-            return !callable.hasNativeBody() && callable.definition() != null;
+            return !callable.hasNativeBody() && callable.hasSourceDefinitionForRuntime();
         }
 
         static boolean isBuiltin(ProtosClosureValue callable) {
@@ -603,7 +603,7 @@ final class ProtosFunctionCallDispatchers {
                 source.association();
 
         Object[] placed =
-                association.placedArguments(selected.definition().parameters());
+                association.placedArguments(selected.sourceDefinitionOrNullForRuntime().parameters());
         return callSelectedBodyUncached(
                 selected,
                 methodInvocation

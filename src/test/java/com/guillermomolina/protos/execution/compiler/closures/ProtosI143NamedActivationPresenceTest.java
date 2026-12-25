@@ -55,7 +55,8 @@ class ProtosI143NamedActivationPresenceTest {
 
         assertArrayEquals(
                 new Object[] {null, null, 99},
-                associated.placedArguments(definition.parameters()));
+                associated.placedArguments(
+                        ProtosClosureDefinition.Parameter.listOf(definition.parameters())));
 
         Object[] arguments = arguments(definition, associated);
 
@@ -146,7 +147,8 @@ class ProtosI143NamedActivationPresenceTest {
 
         assertArrayEquals(
                 new Object[] {1, 2, 30},
-                associated.placedArguments(definition.parameters()));
+                associated.placedArguments(
+                        ProtosClosureDefinition.Parameter.listOf(definition.parameters())));
 
         assertTrue(has(arguments, 0));
         assertTrue(has(arguments, 1));
@@ -217,7 +219,7 @@ class ProtosI143NamedActivationPresenceTest {
             List<?> positional,
             List<NamedValue> named) {
         return ProtosNamedArgumentAssociation.associate(
-                definition.parameters(), positional, named);
+                ProtosClosureDefinition.Parameter.listOf(definition.parameters()), positional, named);
     }
 
     /** The arguments the selected callee receives. */
@@ -225,7 +227,8 @@ class ProtosI143NamedActivationPresenceTest {
             CanonicalClosure definition,
             Association associated) {
         return ProtosFrameArguments.functionCallArguments(
-                associated.placedArguments(definition.parameters()));
+                associated.placedArguments(
+                        ProtosClosureDefinition.Parameter.listOf(definition.parameters())));
     }
 
     private static ProtosActivation plainActivation(

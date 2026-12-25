@@ -44,7 +44,6 @@ import com.guillermomolina.protos.runtime.io.ProtosFilesystemValue;
 import com.guillermomolina.protos.runtime.io.ProtosTcpConnectionValue;
 import com.guillermomolina.protos.runtime.io.ProtosTcpListenerValue;
 import com.guillermomolina.protos.runtime.modules.ProtosModuleKey;
-import com.guillermomolina.protos.semantic.ast.CanonicalClosure;
 import com.guillermomolina.protos.source.SourceSpan;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.bytecode.BytecodeNode;
@@ -316,7 +315,7 @@ public final class ProtosInspectFacility {
                 rendering.append("bytecode/truffleTree: unavailable (no source-backed definition)\n");
                 return text(rendering);
             }
-            CanonicalClosure definition = closure.definition();
+            ProtosClosureDefinition definition = closure.sourceDefinitionOrNullForRuntime();
             if (definition == null) {
                 throw invalid(activation);
             }
@@ -382,8 +381,7 @@ public final class ProtosInspectFacility {
         if (closure.nativeBody().isPresent()) {
             throw invalid(activation);
         }
-        CanonicalClosure definition = closure.definition();
-        if (definition == null || !closure.hasSourceExecutableDefinitionForRuntime()) {
+        if (!closure.hasSourceExecutableDefinitionForRuntime()) {
             throw invalid(activation);
         }
         ProtosLanguageContext context = requireAuthorizedContext(activation);

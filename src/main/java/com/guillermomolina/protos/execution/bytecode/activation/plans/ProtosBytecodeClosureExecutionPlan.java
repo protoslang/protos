@@ -275,18 +275,18 @@ final class ProtosBytecodeClosureExecutionPlan {
     }
 
     void bind(ProtosActivation activation) {
-        bindParameters(template.definition(), activation);
+        bindParameters(template.sourceDefinition(), activation);
     }
 
-    static void bindParameters(
-            CanonicalClosure definition,
+    private static void bindParameters(
+            ProtosClosureDefinition definition,
             ProtosActivation activation) {
         Objects.requireNonNull(definition, "definition");
         Objects.requireNonNull(activation, "activation");
-        java.util.List<CanonicalParameter> parameters = definition.parameters();
+        java.util.List<ProtosClosureDefinition.Parameter> parameters = definition.parameters();
         for (int parameterIndex = 0; parameterIndex < parameters.size(); parameterIndex++) {
-            CanonicalParameter parameter = parameters.get(parameterIndex);
-            if (parameter.defaultValue().isPresent()) {
+            ProtosClosureDefinition.Parameter parameter = parameters.get(parameterIndex);
+            if (parameter.hasDefault()) {
                 throw new UnsupportedOperationException(
                         "PERF006-B2C3B2 direct Java bind helper does not execute default expressions");
             }
@@ -302,7 +302,7 @@ final class ProtosBytecodeClosureExecutionPlan {
 
         int suppliedIndex = 0;
         for (int parameterIndex = 0; parameterIndex < parameters.size(); parameterIndex++) {
-            CanonicalParameter parameter = parameters.get(parameterIndex);
+            ProtosClosureDefinition.Parameter parameter = parameters.get(parameterIndex);
             if (parameter.rest()) {
                 ProtosArrayValue rest =
                         prelude.newFrozenArray(

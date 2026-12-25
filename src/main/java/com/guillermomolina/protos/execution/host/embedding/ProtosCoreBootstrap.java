@@ -796,7 +796,7 @@ public final class ProtosCoreBootstrap {
                                         new IllegalStateException(
                                                 "Core capability method is missing: " + methodSlot));
         if (!(value instanceof ProtosClosureValue method)
-                || method.definition() == null
+                || !method.hasSourceDefinitionForRuntime()
                 || method.executionPlan().isEmpty()
                 || method.nativeBody().isPresent()) {
             throw new IllegalStateException(
@@ -1241,7 +1241,7 @@ public final class ProtosCoreBootstrap {
                     pending, object.localSlotsSnapshot().values().toArray());
             if (object instanceof ProtosClosureValue closure) {
                 if (detachExecutables
-                        && closure.definition() != null
+                        && closure.hasSourceDefinitionForRuntime()
                         && closure.preparedExecutionPlanOrNullForRuntime() != null
                         && !closure.hasNativeBody()) {
                     closure.detachExecutionPlanForGlobalPublicationForRuntime();

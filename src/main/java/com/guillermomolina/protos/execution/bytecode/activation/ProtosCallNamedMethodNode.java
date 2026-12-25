@@ -19,7 +19,6 @@ package com.guillermomolina.protos.execution;
 
 import com.guillermomolina.protos.execution.ProtosNamedArgumentAssociation.Placement;
 import com.guillermomolina.protos.runtime.ProtosClosureValue;
-import com.guillermomolina.protos.semantic.ast.CanonicalClosure;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.bytecode.ConstantOperand;
 import com.oracle.truffle.api.bytecode.OperationProxy;
@@ -62,7 +61,7 @@ abstract class ProtosCallNamedMethodNode extends Node {
             excludeForUncached = true,
             guards = {
                 "isSourceFunction(callable)",
-                "callable.definition() == cachedDefinition",
+                "callable.sourceDefinitionOrNullForRuntime() == cachedDefinition",
                 "placement != null",
                 "hasCanonicalCallSelectionForShape(callable, rootSelection, cachedShape, cachedLocalCallGetter)"
             },
@@ -74,7 +73,8 @@ abstract class ProtosCallNamedMethodNode extends Node {
             Object[] supplied,
             @Bind Node inliningTarget,
             @Bind("rootOf($node)") ProtosBytecodeRootNode root,
-            @Cached("callable.definition()") CanonicalClosure cachedDefinition,
+            @Cached("callable.sourceDefinitionOrNullForRuntime()")
+                    ProtosClosureDefinition cachedDefinition,
             @Cached("placementOrNull(labels, cachedDefinition)") Placement placement,
             @Cached("rootCallSelection()")
                     ProtosStandardObjectProtocol.CanonicalRootCallSelection rootSelection,
@@ -92,7 +92,7 @@ abstract class ProtosCallNamedMethodNode extends Node {
             excludeForUncached = true,
             guards = {
                 "isSourceFunction(method.callable())",
-                "method.callable().definition() == cachedDefinition",
+                "method.callable().sourceDefinitionOrNullForRuntime() == cachedDefinition",
                 "placement != null"
             },
             limit = "3")
@@ -103,7 +103,8 @@ abstract class ProtosCallNamedMethodNode extends Node {
             Object[] supplied,
             @Bind Node inliningTarget,
             @Bind("rootOf($node)") ProtosBytecodeRootNode root,
-            @Cached("method.callable().definition()") CanonicalClosure cachedDefinition,
+            @Cached("method.callable().sourceDefinitionOrNullForRuntime()")
+                    ProtosClosureDefinition cachedDefinition,
             @Cached("placementOrNull(labels, cachedDefinition)") Placement placement,
             @Exclusive @Cached ProtosFunctionCallDispatchers.FunctionCachedCallNode call) {
         return call.execute(
@@ -125,7 +126,7 @@ abstract class ProtosCallNamedMethodNode extends Node {
         return ProtosFunctionCallDispatchers.CallNode.isSourceFunction(callable);
     }
 
-    static Placement placementOrNull(String[] labels, CanonicalClosure definition) {
+    static Placement placementOrNull(String[] labels, ProtosClosureDefinition definition) {
         return Placement.ofOrNull(labels, definition.parameters());
     }
 

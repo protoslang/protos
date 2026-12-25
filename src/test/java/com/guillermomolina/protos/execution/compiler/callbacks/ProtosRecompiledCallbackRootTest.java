@@ -26,7 +26,6 @@ import com.guillermomolina.protos.parser.ProtosParser;
 import com.guillermomolina.protos.runtime.ProtosActivation;
 import com.guillermomolina.protos.runtime.ProtosNumericValueSupport;
 import com.guillermomolina.protos.semantic.Canonicalizer;
-import com.guillermomolina.protos.semantic.ast.CanonicalClosure;
 import com.guillermomolina.protos.semantic.ast.CanonicalSequence;
 import com.oracle.truffle.api.TruffleLanguage.LanguageReference;
 import com.oracle.truffle.api.bytecode.Instruction;
@@ -141,15 +140,18 @@ final class ProtosRecompiledCallbackRootTest {
             Callback recompiled = second.callbacks.get(index);
             String position = name + ", callback " + index;
             assertEquals(callback.ownerIndex(), recompiled.ownerIndex(), position);
-            assertEquals(callback.definition().span(), recompiled.definition().span(), position);
 
             // Both roots are lowered over the original declaring root, as prepared code would.
-            ProtosBytecodeRootNode expected =
-                    callback.cell().planDeclaredOver(callback.owner())
-                            .bytecodeActivationRootForTesting();
-            ProtosBytecodeRootNode actual =
-                    recompiled.cell().planDeclaredOver(callback.owner())
-                            .bytecodeActivationRootForTesting();
+            ProtosClosureExecutionPlan expectedPlan =
+                    callback.cell().planDeclaredOver(callback.owner());
+            ProtosClosureExecutionPlan actualPlan =
+                    recompiled.cell().planDeclaredOver(callback.owner());
+            assertEquals(expectedPlan.sourceDefinitionForRuntime().span(),
+                    actualPlan.sourceDefinitionForRuntime().span(), position);
+            assertEquals(expectedPlan.sourceDefinitionForRuntime().parameters(),
+                    actualPlan.sourceDefinitionForRuntime().parameters(), position);
+            ProtosBytecodeRootNode expected = expectedPlan.bytecodeActivationRootForTesting();
+            ProtosBytecodeRootNode actual = actualPlan.bytecodeActivationRootForTesting();
             assertEquals(Group.of(expected).code, Group.of(actual).code, position);
         }
         return first.callbacks.size();
@@ -158,7 +160,6 @@ final class ProtosRecompiledCallbackRootTest {
     /** One callback literal without a root of its own, with the root that declares it. */
     private record Callback(
             ProtosClosureExecutionPlanCell cell,
-            CanonicalClosure definition,
             ProtosBytecodeRootNode owner,
             int ownerIndex) {
 
@@ -196,17 +197,13 @@ final class ProtosRecompiledCallbackRootTest {
 
         private String describe(Instruction instruction, ProtosBytecodeRootNode root, int index) {
             StringBuilder text = new StringBuilder(instruction.getName());
-            CanonicalClosure definition = null;
             for (Instruction.Argument argument : instruction.getArguments()) {
                 text.append(' ').append(argument.getName()).append('=');
                 switch (argument.getKind()) {
                     case CONSTANT -> {
                         Object constant = argument.asConstant();
-                        if (constant instanceof CanonicalClosure closure) {
-                            definition = closure;
-                        }
                         if (constant instanceof ProtosClosureExecutionPlanCell cell) {
-                            record(cell, definition, root, index);
+                            record(cell, root, index);
                         }
                         text.append(describeConstant(constant));
                     }
@@ -222,7 +219,6 @@ final class ProtosRecompiledCallbackRootTest {
 
         private void record(
                 ProtosClosureExecutionPlanCell cell,
-                CanonicalClosure definition,
                 ProtosBytecodeRootNode root,
                 int index) {
             boolean first = cells.putIfAbsent(cell, cells.size()) == null;
@@ -233,8 +229,7 @@ final class ProtosRecompiledCallbackRootTest {
             ProtosBytecodeRootNode owner = owners.putIfAbsent(cell, root);
             if (first) {
                 assertNull(owner);
-                assertTrue(definition != null, "a callback cell follows its definition");
-                callbacks.add(new Callback(cell, definition, root, index));
+                callbacks.add(new Callback(cell, root, index));
             } else {
                 assertSame(owner, root, "one callback cell is shared by two declaring roots");
             }
@@ -246,9 +241,6 @@ final class ProtosRecompiledCallbackRootTest {
             }
             if (constant instanceof ProtosClosureExecutionPlanCell cell) {
                 return "cell " + cells.get(cell);
-            }
-            if (constant instanceof CanonicalClosure closure) {
-                return "closure " + closure.span();
             }
             if (constant instanceof ProtosBytecodeRootNode root) {
                 int own = roots.indexOf(root);
