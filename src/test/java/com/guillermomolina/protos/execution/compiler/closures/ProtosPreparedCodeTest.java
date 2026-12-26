@@ -175,7 +175,11 @@ final class ProtosPreparedCodeTest {
                 byte[] bytes = prepared.get(index);
                 digest.update(bytes);
                 assertArrayEquals(
-                        bytes, ProtosPreparedCode.capture(lower(source, true), source), source.getName());
+                        bytes,
+                        // The Java and the Protos parser give the same code.
+                        ProtosPreparedCode.capture(
+                                ProtosPreparedCodeGenerator.lower(source, true), source),
+                        source.getName());
                 assertEquals(
                         ordinary.get(index),
                         instructions(group(ProtosPreparedCode.read(bytes, source)).entryRoot()),
@@ -199,7 +203,8 @@ final class ProtosPreparedCodeTest {
             for (String name : names) {
                 Source source = source(Files.readString(library.resolve(name)), name);
                 assertArrayEquals(
-                        ProtosPreparedCode.capture(lower(source, true), source),
+                        ProtosPreparedCode.capture(
+                                ProtosPreparedCodeGenerator.lower(source, true), source),
                         preparedResource(name),
                         name);
             }

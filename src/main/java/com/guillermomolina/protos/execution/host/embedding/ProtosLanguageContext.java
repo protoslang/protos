@@ -98,7 +98,7 @@ final class ProtosLanguageContext {
     private Map<String, String> applicationModules;
     /*
      * Owner-local Source recognition. Null on every ordinary Context, whose compilation
-     * therefore stays exactly the production parser path. compilerContext marks the
+     * therefore uses the Protos frontend below. compilerContext marks the
      * explicitly authorized private compiler Context: it hosts no Process, yet may bootstrap Core
      * and execute its confined modules while entered.
      */
@@ -190,7 +190,7 @@ final class ProtosLanguageContext {
 
     /**
      * Installs the owner-local recognizer that every later compilation of this Context uses
-     * instead of the production parser. It is installed at most once and only before this Context
+     * instead of its Protos frontend. It is installed at most once and only before this Context
      * hosts a Process. With {@code
      * compilerOwned} this Context becomes the explicitly authorized private compiler Context: it
      * may bootstrap Core and execute modules while entered without hosting a Process.
@@ -458,13 +458,14 @@ final class ProtosLanguageContext {
             /*
              * The private compiler Context reads only trusted packaged implementation
              * resources and has no I/O permission. The Source keeps the exact identity and
-             * characters and is never shared through the language's Source cache with an
-             * application Context.
+             * characters, is never shared through the language's Source cache with an
+             * application Context, and is internal: tools never see it.
              */
             return Source.newBuilder(ProtosLanguage.ID, characters, exact.toString())
                     .uri(exact.toUri())
                     .mimeType(ProtosLanguage.MIME_TYPE)
                     .cached(false)
+                    .internal(true)
                     .build();
         }
         if (hostExecutionContext == null && standardEmbedding) {
@@ -495,9 +496,9 @@ final class ProtosLanguageContext {
      * <p>In multi-context mode a cached internal source is resolved through the language-owned
      * import cache, which compiles a miss through the ordinary public parse route with an
      * uncached copy of the admitted Source, so Truffle's own source cache holds no second copy.
-     * Single-context mode, explicitly uncached sources and Contexts whose recognition inputs
-     * differ (an installed recognizer or the private compiler Context) never consult or
-     * populate the import cache.
+     * Single-context mode, explicitly uncached sources and Contexts with an installed recognizer
+     * never consult or populate the import cache. Private compiler Contexts share their targets
+     * among themselves only.
      */
     @TruffleBoundary
     CallTarget compileAdmittedSource(Source source) {
@@ -505,7 +506,11 @@ final class ProtosLanguageContext {
         if (!ProtosLanguage.ID.equals(source.getLanguage())) {
             throw new IllegalArgumentException("Source belongs to another language");
         }
-        if (sourceRecognizer != null || compilerContext) {
+        if (compilerContext && !language.isSingleContextForRuntime()) {
+            return language.cachedCompilerSourceTarget(
+                    source, admitted -> parsePublic(uncachedCopy(admitted)));
+        }
+        if (sourceRecognizer != null) {
             return parsePublic(source.isCached() ? uncachedCopy(source) : source);
         }
         if (!source.isCached() || language.isSingleContextForRuntime()) {

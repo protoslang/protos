@@ -1,0 +1,1 @@
+- Write the prepared code of the whole Standard Library into the application, so importing a standard module no longer compiles its source.

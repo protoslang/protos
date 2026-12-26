@@ -19,6 +19,7 @@ package com.guillermomolina.protos.execution;
 
 import com.guillermomolina.protos.lexer.ProtosLexer;
 import com.guillermomolina.protos.parser.ParseError;
+import com.guillermomolina.protos.parser.ast.SurfaceSequence;
 import com.guillermomolina.protos.runtime.ProtosObjectValue;
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
@@ -65,8 +66,7 @@ import org.graalvm.options.OptionValues;
         name = "Protos",
         defaultMimeType = ProtosLanguage.MIME_TYPE,
         characterMimeTypes = ProtosLanguage.MIME_TYPE,
-        contextPolicy = TruffleLanguage.ContextPolicy.SHARED,
-        internalResources = ProtosCoreResource.class)
+        contextPolicy = TruffleLanguage.ContextPolicy.SHARED)
 @Option.Group(ProtosLanguage.ID)
 public final class ProtosLanguage extends TruffleLanguage<ProtosLanguageContext> {
     public static final String ID = "protos";
@@ -158,6 +158,13 @@ public final class ProtosLanguage extends TruffleLanguage<ProtosLanguageContext>
 
     /** Import-source targets of multi-context mode, by exact source identity and phase. */
     private final ConcurrentHashMap<SourceTargetKey, SourceTarget> importSourceTargets =
+            new ConcurrentHashMap<>();
+
+    /**
+     * The same for the sources of the private compiler Contexts. They are compiled while an
+     * application source is being compiled, so they never share a map with it.
+     */
+    private final ConcurrentHashMap<SourceTargetKey, SourceTarget> compilerSourceTargets =
             new ConcurrentHashMap<>();
 
     /**
@@ -268,6 +275,19 @@ public final class ProtosLanguage extends TruffleLanguage<ProtosLanguageContext>
      */
     @TruffleBoundary
     CallTarget cachedImportSourceTarget(Source source, Function<Source, CallTarget> compile) {
+        return cachedSourceTarget(importSourceTargets, source, compile);
+    }
+
+    /** The same for a source of a private compiler Context. */
+    @TruffleBoundary
+    CallTarget cachedCompilerSourceTarget(Source source, Function<Source, CallTarget> compile) {
+        return cachedSourceTarget(compilerSourceTargets, source, compile);
+    }
+
+    private static CallTarget cachedSourceTarget(
+            ConcurrentHashMap<SourceTargetKey, SourceTarget> targets,
+            Source source,
+            Function<Source, CallTarget> compile) {
         SourceTargetKey requested = sourceTargetKey(source, ProtosObjectValue.rootObject().isFrozen());
         String characters = source.getCharacters().toString();
         CallTarget[] lowered = new CallTarget[1];
@@ -275,7 +295,7 @@ public final class ProtosLanguage extends TruffleLanguage<ProtosLanguageContext>
         // compilation propagates without replacing a previously successful entry. A target whose
         // lowering observed the other publication phase is never recorded under this key.
         SourceTarget entry =
-                importSourceTargets.compute(
+                targets.compute(
                         requested,
                         (ignored, previous) -> {
                             if (previous != null && previous.characters().equals(characters)) {
@@ -296,7 +316,7 @@ public final class ProtosLanguage extends TruffleLanguage<ProtosLanguageContext>
         // under the phase its lowering actually observed.
         // The published winner under that phase is returned, never a second candidate.
         CallTarget target = lowered[0];
-        return importSourceTargets
+        return targets
                 .compute(
                         sourceTargetKey(source, !requested.afterStandardPublication()),
                         (ignored, previous) ->
@@ -333,6 +353,10 @@ public final class ProtosLanguage extends TruffleLanguage<ProtosLanguageContext>
 
     int importSourceTargetCountForTesting() {
         return importSourceTargets.size();
+    }
+
+    int compilerSourceTargetCountForTesting() {
+        return compilerSourceTargets.size();
     }
 
     private record ExecutionPlanKey(
@@ -426,9 +450,16 @@ public final class ProtosLanguage extends TruffleLanguage<ProtosLanguageContext>
         });
     }
 
-    /** Lowers {@code source} for the given publication phase, to prepare it or compare with it. */
+    /** Lowers {@code source} for the given publication phase, to compare it with prepared code. */
     ProtosBytecodeRootNode lowerModule(Source source, boolean standardObjectPublished) {
-        return sourceCompiler.lowerModule(source, this, standardObjectPublished);
+        return lowerModule(
+                source, ProtosSourceCompiler.recognize(source), standardObjectPublished);
+    }
+
+    /** Lowers the already recognized tree of {@code source} for the given publication phase. */
+    ProtosBytecodeRootNode lowerModule(
+            Source source, SurfaceSequence surface, boolean standardObjectPublished) {
+        return sourceCompiler.lower(source, this, surface, standardObjectPublished);
     }
 
     int projectedBytecodeExecutionPlanCountForTesting() {
@@ -646,7 +677,7 @@ public final class ProtosLanguage extends TruffleLanguage<ProtosLanguageContext>
                     "Protos top-level parsing does not accept host argument names");
         }
         // PLAT067-B: every Context uses the one proof-optimized lowering. The entered Context
-        // selects recognition: the production parser unless something installed an
+        // selects recognition: its Protos frontend unless something installed an
         // owner-local recognizer on that Context.
         Source source = request.getSource();
         ProtosLanguageContext context = ProtosLanguageContext.current();

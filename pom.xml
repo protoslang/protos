@@ -209,7 +209,7 @@
                             </target>
                         </configuration>
                     </execution>
-                    <!-- Prepared code of the frontend sources, written by the classes just compiled. -->
+                    <!-- Prepared code of the Standard Library, written by the classes just compiled. -->
                     <execution>
                         <id>prepare-code</id>
                         <phase>process-classes</phase>

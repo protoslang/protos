@@ -17,7 +17,6 @@
 
 package com.guillermomolina.protos.execution;
 
-import com.guillermomolina.protos.parser.ProtosParser;
 import com.guillermomolina.protos.parser.ast.SurfaceSequence;
 import com.guillermomolina.protos.runtime.ProtosObjectValue;
 import com.guillermomolina.protos.semantic.Canonicalizer;
@@ -70,18 +69,12 @@ public final class ProtosSourceCompiler {
                 .getCallTarget();
     }
 
-    /** Lowers {@code source} for the given publication phase, without creating its target. */
+    /**
+     * Lowers the recognized tree {@code surface} of {@code source} for the given publication
+     * phase, without creating its target.
+     */
     @TruffleBoundary
-    ProtosBytecodeRootNode lowerModule(
-            Source source, ProtosLanguage language, boolean standardObjectPublished) {
-        return lower(
-                source,
-                language,
-                recognize(source),
-                standardObjectPublished);
-    }
-
-    private ProtosBytecodeRootNode lower(
+    ProtosBytecodeRootNode lower(
             Source source,
             ProtosLanguage language,
             SurfaceSequence surface,
@@ -96,12 +89,16 @@ public final class ProtosSourceCompiler {
                 .lowerRoot(canonical);
     }
 
-    /** The written tree of {@code source}, by the recognizer of the entered Context. */
-    private static SurfaceSequence recognize(Source source) {
-        Function<Source, SurfaceSequence> recognizer =
-                ProtosLanguageContext.current().sourceRecognizerOrNullForRuntime();
+    /**
+     * The written tree of {@code source}, by the Protos frontend of the entered Context or by the
+     * recognizer installed on it.
+     */
+    @TruffleBoundary
+    static SurfaceSequence recognize(Source source) {
+        ProtosLanguageContext context = ProtosLanguageContext.current();
+        Function<Source, SurfaceSequence> recognizer = context.sourceRecognizerOrNullForRuntime();
         return recognizer == null
-                ? new ProtosParser(source.getCharacters().toString()).parseProgram()
+                ? context.compilerFrontendForRuntime().recognize(source.getCharacters())
                 : Objects.requireNonNull(recognizer.apply(source), "recognized Surface");
     }
 

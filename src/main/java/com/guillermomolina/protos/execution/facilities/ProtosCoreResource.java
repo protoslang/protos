@@ -38,7 +38,10 @@ import java.util.List;
  * is never handed to the guest and confers no filesystem authority ({@code PROCESS_IO.md} Standard
  * Polyglot embedding bootstrap and authority).
  */
-@InternalResource.Id(ProtosCoreResource.ID)
+@InternalResource.Id(
+        value = ProtosCoreResource.ID,
+        componentId = ProtosLanguage.ID,
+        optional = true)
 final class ProtosCoreResource implements InternalResource {
     static final String ID = "core";
 

@@ -37,6 +37,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
@@ -82,6 +83,7 @@ final class ProtosCompilerFrontend {
             ProtosClosureValue parseSource,
             ProtosClosureValue parseTooling,
             ProtosClosureValue lexSource,
+            ProtosClosureValue sameObjectSource,
             Object parseError,
             Object parserLimitError,
             Object lexicalError,
@@ -131,6 +133,19 @@ final class ProtosCompilerFrontend {
                 source));
     }
 
+    /**
+     * Whether {@code characters}, the {@code Object.protos} of an application Core, has the
+     * written tree of the standard one. Comments and layout may differ. Asking also publishes the
+     * standard Object, because the private Context has bootstrapped the distributed Core.
+     */
+    @TruffleBoundary
+    boolean isStandardObjectSource(CharSequence characters) throws IOException {
+        String selected = admit(characters);
+        String standard = Files.readString(library().resolve("core").resolve("Object.protos"));
+        return entered(() -> Boolean.TRUE.equals(
+                invoke(compiler.sameObjectSource(), selected, text(standard), text(selected))));
+    }
+
     /** Releases the private Context, which Truffle closes with the requesting one. */
     void dispose() {
         compiler = null;
@@ -178,8 +193,7 @@ final class ProtosCompilerFrontend {
     private Compiler initialize() {
         Path library;
         try {
-            library = ProtosCoreResource.unpackedRootForRuntime(owner.env())
-                    .resolve(ProtosCoreResource.LIBRARY_DIRECTORY);
+            library = library();
         } catch (IOException unavailable) {
             throw new UncheckedIOException("Protos frontend resources unavailable", unavailable);
         }
@@ -206,6 +220,12 @@ final class ProtosCompilerFrontend {
         }
     }
 
+    /** The Standard Library distributed with this application, never the selected one. */
+    private Path library() throws IOException {
+        return ProtosCoreResource.unpackedRootForRuntime(owner.env())
+                .resolve(ProtosCoreResource.LIBRARY_DIRECTORY);
+    }
+
     private static Compiler load(TruffleContext context, Path library) {
         ProtosLanguageContext.current().installSourceRecognizer(
                 ProtosCompilerFrontend::rejectUnprepared, true);
@@ -227,6 +247,7 @@ final class ProtosCompilerFrontend {
                 operation(frontend, "parseSource"),
                 operation(frontend, "parseTooling"),
                 operation(frontend, "lexSource"),
+                operation(frontend, "sameObjectSource"),
                 slot(parserErrors, "ParseError"),
                 slot(parserErrors, "ParserLimitError"),
                 slot(lexerErrors, "LexicalError"),

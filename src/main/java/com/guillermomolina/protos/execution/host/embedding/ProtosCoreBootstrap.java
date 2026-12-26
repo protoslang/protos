@@ -26,6 +26,7 @@ import com.guillermomolina.protos.runtime.ProtosPrelude;
 import com.guillermomolina.protos.runtime.ProtosSemanticTransferFamily;
 import com.guillermomolina.protos.runtime.ProtosSignalException;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.Collections;
@@ -127,6 +128,7 @@ public final class ProtosCoreBootstrap {
 
     private ProtosPrelude bootstrapEntered(
             Path coreDirectory, ProtosModuleResolver moduleResolver) throws IOException {
+        requireStandardObject(coreDirectory);
         publishStandardRoot(coreDirectory);
 
         ProtosObjectValue bootstrapContext =
@@ -1011,6 +1013,27 @@ public final class ProtosCoreBootstrap {
                                 styledTextFacility)));
     }
 
+
+    /**
+     * The one standard Object is defined by the distribution. A selected Core must carry it, even
+     * when it is already published: its {@code Object.protos} may differ from the distributed one
+     * only in comments and layout. The exact distributed source is known by its prepared code; any
+     * other one is compared by the Protos frontend, before the publication lock is taken.
+     */
+    private static void requireStandardObject(Path coreDirectory) throws IOException {
+        ProtosLanguageContext context = ProtosLanguageContext.current();
+        if (context.isCompilerContextForRuntime()) {
+            return;
+        }
+        Path selected = coreDirectory.resolve("Object.protos");
+        String characters = Files.readString(selected);
+        if (!ProtosPreparedCodeLibrary.isStandardObject(characters)
+                && !context.compilerFrontendForRuntime().isStandardObjectSource(characters)) {
+            throw new IOException(
+                    "the selected Core is incompatible with this Protos: its Object.protos differs"
+                            + " from the standard Object: " + selected);
+        }
+    }
 
     private void publishStandardRoot(Path coreDirectory) throws IOException {
         ProtosObjectValue object = ProtosObjectValue.rootObject();

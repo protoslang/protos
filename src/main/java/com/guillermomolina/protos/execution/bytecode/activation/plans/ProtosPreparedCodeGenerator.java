@@ -17,6 +17,7 @@
 
 package com.guillermomolina.protos.execution;
 
+import com.guillermomolina.protos.parser.ProtosParser;
 import com.oracle.truffle.api.source.Source;
 import java.io.IOException;
 import java.io.InputStream;
@@ -26,19 +27,15 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 
 /**
- * Build step that writes the prepared code of Core and the frontend as resources of the
+ * Build step that writes the prepared code of the Standard Library as resources of the
  * application. It runs after compilation, because prepared code belongs to the exact classes that
- * wrote it, and it never executes a source or reads existing prepared code.
+ * wrote it, and it never executes a source or reads existing prepared code. The Protos frontend
+ * itself needs prepared code to run, so this step recognizes the sources with the Java parser.
  */
 final class ProtosPreparedCodeGenerator {
-    private static final String INVENTORY = "source/internal/bootstrap/sources.txt";
-    private static final String INVENTORY_PREFIX = "protos/lib/";
-
-    /* Core also runs this source, which is not part of the frontend inventory. */
-    private static final String CORE_HOST_PATHS = "core/filesystem/HostPaths.protos";
-
     /* Runs before the standard Object is published, and its Closures also run afterwards. */
     private static final String BEFORE_PUBLICATION = "core/Object.protos";
 
@@ -80,21 +77,20 @@ final class ProtosPreparedCodeGenerator {
 
     /** The sources with prepared code, relative to {@code library}. */
     static List<String> sourceNames(Path library) throws IOException {
-        List<String> names = new ArrayList<>();
-        for (String line : Files.readAllLines(library.resolve(INVENTORY))) {
-            String path = line.strip();
-            if (path.isEmpty()) {
-                continue;
-            }
-            if (!path.startsWith(INVENTORY_PREFIX)) {
-                throw new IOException("source outside the library: " + path);
-            }
-            names.add(path.substring(INVENTORY_PREFIX.length()));
+        try (Stream<Path> tree = Files.walk(library)) {
+            return tree.filter(file -> file.toString().endsWith(".protos"))
+                    .map(file -> library.relativize(file).toString().replace('\\', '/'))
+                    .sorted()
+                    .toList();
         }
-        if (!names.contains(CORE_HOST_PATHS)) {
-            names.add(CORE_HOST_PATHS);
-        }
-        return names;
+    }
+
+    /** Lowers {@code source} in the entered Context without running anything. */
+    static ProtosBytecodeRootNode lower(Source source, boolean afterStandardPublication) {
+        return ProtosLanguageContext.current().languageForRuntime().lowerModule(
+                source,
+                new ProtosParser(source.getCharacters().toString()).parseProgram(),
+                afterStandardPublication);
     }
 
     private static String write(
@@ -102,9 +98,7 @@ final class ProtosPreparedCodeGenerator {
             throws IOException {
         Source source =
                 Source.newBuilder(ProtosLanguage.ID, Files.readString(file), name).build();
-        ProtosBytecodeRootNode entry =
-                ProtosLanguageContext.current().languageForRuntime().lowerModule(
-                        source, afterStandardPublication);
+        ProtosBytecodeRootNode entry = lower(source, afterStandardPublication);
         String entryName = ProtosPreparedCodeLibrary.entryName(name, afterStandardPublication);
         Path target = output.resolve(ProtosPreparedCodeLibrary.resourceName(entryName));
         Files.createDirectories(target.getParent());

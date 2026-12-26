@@ -77,6 +77,19 @@ final class ProtosPreparedCodeLibrary {
                         digest);
     }
 
+    /**
+     * Whether {@code characters} are exactly the distributed {@code Object.protos}, the only
+     * source prepared for the time before the standard Object is published.
+     */
+    static boolean isStandardObject(String characters) {
+        Map<String, String> candidates = INSTANCE.names.get(characters.length());
+        if (candidates == null) {
+            return false;
+        }
+        Source source = Source.newBuilder(ProtosLanguage.ID, characters, "Object.protos").build();
+        return candidates.containsKey(key(ProtosPreparedCode.contentDigest(source), false));
+    }
+
     /** Names the prepared code of a source for one publication phase. */
     static String entryName(String sourceName, boolean afterStandardPublication) {
         return afterStandardPublication ? sourceName : sourceName + ".unpublished";

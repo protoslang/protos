@@ -1130,7 +1130,8 @@ final class ProtosSharedEngineExecutableOwnershipTest {
             assertSame(
                     original.getLanguage(ProtosLanguage.class),
                     clone.getLanguage(ProtosLanguage.class));
-            assertNull(original.kernelForTesting(), "ordinary kernel is lazy");
+            // The published root may already have a kernel: the Protos frontend of this language
+            // shares it, and encodes text itself.
             assertNull(structuredChild(original));
             assertNull(clone.kernelForTesting(), "clone starts without an adopted kernel");
             assertNull(structuredChild(clone), "clone starts without structured dispatch");

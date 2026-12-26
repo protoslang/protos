@@ -47,7 +47,7 @@ public final class ProtosSharedEnginePublicationProbe {
             throw new IllegalArgumentException("expected parse, cache or race");
         }
         if (arguments[0].equals("parse")) {
-            parseBeforePublication();
+            parsePublishesTheStandardObject();
         } else if (arguments[0].equals("cache")) {
             importCacheAcrossPublication();
         } else if (arguments[0].equals("race")) {
@@ -58,7 +58,7 @@ public final class ProtosSharedEnginePublicationProbe {
         System.out.println("PASS " + arguments[0]);
     }
 
-    private static void parseBeforePublication() {
+    private static void parsePublishesTheStandardObject() {
         var retained = org.graalvm.polyglot.Source.newBuilder(ProtosLanguage.ID, "40 + 2\n",
                 "prepublication.protos").mimeType(ProtosLanguage.MIME_TYPE).buildLiteral();
         try (Engine engine = Engine.create(); Context context = context(engine)) {
@@ -68,7 +68,8 @@ public final class ProtosSharedEnginePublicationProbe {
             try {
                 owner = ProtosLanguageContext.current();
                 assertNull(owner.embeddedProcessOrNull(), "host parse must not create the application Process");
-                assertFalse(ProtosObjectValue.rootObject().isFrozen());
+                assertTrue(ProtosObjectValue.rootObject().isFrozen(),
+                        "the Protos frontend publishes the standard Object before it recognizes");
             } finally {
                 context.leave();
             }
@@ -80,8 +81,8 @@ public final class ProtosSharedEnginePublicationProbe {
                         ProtosBytecodeRootNode executing = assertInstanceOf(ProtosBytecodeRootNode.class,
                                 com.oracle.truffle.api.Truffle.getRuntime().iterateFrames(frame ->
                                         ((RootCallTarget) frame.getCallTarget()).getRootNode()));
-                        assertFalse(executing.loweredAfterStandardPublication(),
-                                "the retained host parse executes a root lowered before publication");
+                        assertTrue(executing.loweredAfterStandardPublication(),
+                                "a recognized source is always lowered after publication");
                         observed.compareAndSet(null, executing);
                         assertSame(observed.get(), executing, "the retained executable keeps its physical root");
                         entries.incrementAndGet();
@@ -93,7 +94,6 @@ public final class ProtosSharedEnginePublicationProbe {
             }
             assertTrue(ProtosObjectValue.rootObject().isFrozen());
             assertNotNull(owner.embeddedProcessOrNull());
-            assertFalse(observed.get().loweredAfterStandardPublication(), "recorded lowering phase is immutable");
             context.enter();
             try {
                 assertTrue(root(owner.parsePublic(Source.newBuilder(ProtosLanguage.ID,
