@@ -20,7 +20,9 @@ package com.protoslang.protos.lsp;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.Objects;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
+import java.util.function.Function;
 import org.eclipse.lsp4j.jsonrpc.Launcher;
 import org.eclipse.lsp4j.launch.LSPLauncher;
 import org.eclipse.lsp4j.services.LanguageClient;
@@ -31,16 +33,23 @@ import org.eclipse.lsp4j.services.LanguageClient;
 public final class ProtosLanguageServerStdio {
     private ProtosLanguageServerStdio() {}
 
+    /**
+     * Starts listening on {@code executor}, which the caller owns and shuts down once the returned
+     * future completes.
+     */
     public static Future<Void> start(
             ProtosLanguageServer server,
             InputStream input,
-            OutputStream output) {
+            OutputStream output,
+            ExecutorService executor) {
         Objects.requireNonNull(server, "server");
         Objects.requireNonNull(input, "input");
         Objects.requireNonNull(output, "output");
+        Objects.requireNonNull(executor, "executor");
 
         Launcher<LanguageClient> launcher =
-                LSPLauncher.createServerLauncher(server, input, output);
+                LSPLauncher.createServerLauncher(
+                        server, input, output, executor, Function.identity());
         server.connect(launcher.getRemoteProxy());
         return launcher.startListening();
     }

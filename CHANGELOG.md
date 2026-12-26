@@ -17,6 +17,12 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.6
+
+- `protos language-server` now ends as soon as its input ends. When an editor
+  crashed or was killed without sending `exit`, the idle server stayed alive
+  for one more minute.
+
 ## 0.5.5
 
 - Starting the same program again no longer parses it again. `protos <file>`,

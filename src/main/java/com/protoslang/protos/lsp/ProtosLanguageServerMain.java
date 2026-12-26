@@ -20,6 +20,8 @@ package com.protoslang.protos.lsp;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.Objects;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * JVM entry point for the dedicated stdio language-server host.
@@ -34,16 +36,22 @@ public final class ProtosLanguageServerMain {
         run(System.in, System.out);
     }
 
-    /** Runs one client-owned standard-LSP session over the supplied byte streams. */
+    /**
+     * Runs one client-owned standard-LSP session over the supplied byte streams. Its request
+     * threads end with the input, so they do not keep the process alive without a client.
+     */
     public static void run(InputStream input, OutputStream output) throws Exception {
         ProtosLanguageServer server = new ProtosLanguageServer(System::exit);
+        ExecutorService requestExecutor = Executors.newCachedThreadPool();
         try {
             ProtosLanguageServerStdio.start(
                             server,
                             Objects.requireNonNull(input, "input"),
-                            Objects.requireNonNull(output, "output"))
+                            Objects.requireNonNull(output, "output"),
+                            requestExecutor)
                     .get();
         } finally {
+            requestExecutor.shutdown();
             server.closeAnalysis();
         }
     }
