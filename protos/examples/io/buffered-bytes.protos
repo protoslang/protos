@@ -1,0 +1,74 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// Group small reads and writes with std:io/buffered_reader and
+// std:io/buffered_writer.
+//
+// Run:
+// bin/protos protos/examples/io/buffered-bytes.protos
+//
+// The source and the target are ordinary objects in memory, so no permission is
+// needed. A File, a TCP connection or a Process stream is used the same way.
+
+BufferedReader: import("std:io/buffered_reader").BufferedReader
+BufferedWriter: import("std:io/buffered_writer").BufferedWriter
+
+// Each operation answers a Future, as every byte source and target does.
+state: { offset: 0; closed: false }
+input: Encoding.UTF8.encode("buffered input")
+source: {
+    read: (maxBytes) => {
+        chunk: null
+        if(state.offset < input.size()) {
+            chunk = Encoding.UTF8.encode("")
+            while((state.offset < input.size()) && (chunk.size() < maxBytes)) {
+                chunk.add(input[state.offset])
+                state.offset = state.offset + 1
+            }
+        }
+        (() => { chunk }).future()
+    }
+}
+
+received: Encoding.UTF8.encode("")
+target: {
+    write: (bytes) => {
+        bytes.each((octet) => { received.add(octet) })
+        (() => { target }).future()
+    }
+    flush: () => { (() => { target }).future() }
+    close: () => {
+        state.closed = true
+        (() => { target }).future()
+    }
+}
+
+// The reader may read ahead from the source, but answers at most what you ask.
+reader: BufferedReader(source)
+writer: BufferedWriter(target)
+chunk: reader.read(4).value()
+while(chunk !== null) {
+    writer.write(chunk).value()
+    chunk = reader.read(4).value()
+}
+
+// A finished write may still be in the buffer. After flush the target has it.
+writer.flush().value()
+print(Encoding.UTF8.decode(received))           // buffered input
+
+// BufferedWriter(target) borrows: closing it leaves the target open.
+// BufferedWriter.owning(target) would close the target too.
+writer.close().value()
+print(state.closed)                             // false

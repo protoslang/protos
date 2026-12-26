@@ -614,7 +614,8 @@ mouse none/basic keys. Otherwise it requests drag/desktop and refuses unsupporte
 profiles without automatic downgrade. Both runnable desktop examples declare
 `Terminal.colorPairs()` and select `extendedColors: true`. They demonstrate independent models,
 close requests, both tab orientations, windows, arrangements, maximize/restore,
-move/resize, keyboard scroll focus and a modal overlay. Lessons
+move/resize, keyboard scroll focus, Ctrl+N and Ctrl+Q menu keys, and a modal
+overlay. Lessons
 [10](../../../protos/tutorials/19-terminal-and-ui/10-terminal-desktop.protos) and
 [11](../../../protos/tutorials/19-terminal-and-ui/11-scrollable-content.protos)
 contain standalone SOURCE implementations of the corresponding examples.

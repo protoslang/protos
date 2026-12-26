@@ -1,0 +1,60 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// Write log lines to standard output, in color when you ask for it.
+//
+// Run:
+// bin/protos protos/examples/logging/console-log.protos
+// bin/protos protos/examples/logging/console-log.protos --color
+//
+// The library never looks at the terminal: the program decides about color.
+
+Level: import("std:logging/level")
+LogEvent: import("std:logging/log_event")
+Logger: import("std:logging/logger")
+TextSink: import("std:logging/text_sink")
+ColoredFormatter: import("std:logging/colored_formatter")
+ColorMode: import("std:text/color_mode")
+ProcessStreams: import("std:io/process_streams")
+
+color: false
+for(argument in process.args()) {
+    if(argument == "--color") { color = true }
+}
+
+// AUTO follows the Boolean that the program gives.
+formatter: ColoredFormatter(ColorMode.AUTO, color)
+console: TextSink(formatter, ProcessStreams.stdoutWriter(process))
+log: Logger(Level.INFO, console)
+
+log.debug("not written: below INFO")
+log.info("started")                             // INFO "started"
+log.warn("disk almost full", %{"percent": 91})  // WARN "disk almost full" {"percent"=91}
+
+// A sink is any object with emit(event), so a program can write its own. This
+// one counts warnings and passes every event on.
+counts: { warnings: 0 }
+counting: {
+    emit: (event) => {
+        if(LogEvent.recognizes(event) && (event.level == Level.WARN)) {
+            counts.warnings = counts.warnings + 1
+        }
+        console.emit(event)
+    }
+}
+audited: Logger(Level.INFO, counting)
+audited.warn("retrying")                        // WARN "retrying"
+audited.info("done")                            // INFO "done"
+print(counts.warnings)                          // 1

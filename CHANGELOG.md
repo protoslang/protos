@@ -17,6 +17,21 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.2
+
+- Add lessons on choosing the exit status of a program and on text operations,
+  and examples of a command with an interpreter line, SHA-256 digests, buffered
+  bytes and console logging. Extend existing lessons and examples with UTF-16BE
+  and Latin-1, widget enablement and severity, Ctrl menu keys and failed host name
+  lookups.
+- Correct the guides where they described the availability of features, the exit
+  statuses of `--allow-execution`, or the checks of `protos format` with
+  outdated or missing information.
+
+## 0.5.1
+
+- Update the source analysis guide: the lexer and parser that run programs are now part of the same library.
+
 ## 0.5.0
 
 - Keep the parameters and source span that execution reads from a Closure definition separate from its canonical syntax.

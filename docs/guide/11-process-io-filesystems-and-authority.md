@@ -816,6 +816,9 @@ process.setExitCode(status.exitCode())
 If a signal ended the child, `exitCode()` is `null` and the call fails: check
 `status.signaled()` first and choose a status.
 
+Practice with the [exit status lesson](../../protos/tutorials/12-system-resources/13-exit-status.protos)
+and the [`greet` command](../../protos/examples/scripts/greet.protos).
+
 ## `process.environment()` is a read-only snapshot, not a Map
 
 The Process environment interface is:

@@ -73,6 +73,19 @@ Assertions.require(reset.activate() == "defaults restored")
 Assertions.require(resets == 1)
 print(reset.activate())                      // defaults restored
 
+// A disabled Button does not run its action: activate() answers null.
+reset.setEnabled(false)
+Assertions.require(reset.activate() === null)
+Assertions.require(resets == 2)
+reset.setEnabled(true)
+print(reset.enabled())                       // true
+
+// A severity marks a Label as "error", "warning" or "info"; null removes it.
+notice: Label("Unsaved changes", severity: "warning")
+print(notice.severity())                     // warning
+notice.setSeverity(null)
+Assertions.require(notice.severity() === null)
+
 // Row lays children out horizontally and Column vertically. Weights share
 // extra space: the font name gets three quarters, the size one quarter.
 items: Array(fontName, fontSize)
