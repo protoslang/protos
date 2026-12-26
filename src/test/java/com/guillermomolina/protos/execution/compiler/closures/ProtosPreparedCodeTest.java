@@ -216,6 +216,12 @@ final class ProtosPreparedCodeTest {
                         preparedResource(name),
                         name);
             }
+            Path tools = Path.of("protos", "tools");
+            for (String name : ProtosPreparedCodeGenerator.sourceNames(tools)) {
+                Source source = source(Files.readString(tools.resolve(name)), name);
+                assertTrue(ProtosPreparedCodeLibrary.find(source, true) != null,
+                        () -> name + " has no prepared code");
+            }
         });
     }
 

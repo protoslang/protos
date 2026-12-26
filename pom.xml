@@ -98,7 +98,11 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.5.6</version>
                 <configuration>
-                    <argLine>--enable-native-access=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow</argLine>
+                    <!-- C2 compiles the host code; Truffle still compiles guest code with Graal. The
+                         tests open many short-lived Engines, and each discarded Graal compilation
+                         of the bytecode interpreter leaves the whole JVM interpreting it for
+                         seconds. -->
+                    <argLine>--enable-native-access=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow -XX:-UseJVMCICompiler</argLine>
                     <reportsDirectory>${protos.surefire.reports}</reportsDirectory>
                     <systemPropertyVariables>
                         <!-- Unpack Truffle internal resources (packaged Core) below target,
@@ -209,7 +213,7 @@
                             </target>
                         </configuration>
                     </execution>
-                    <!-- Prepared code of the Standard Library, written by the classes just compiled. -->
+                    <!-- Prepared code of the Standard Library and the bundled tools, written by the classes just compiled. -->
                     <execution>
                         <id>prepare-code</id>
                         <phase>process-classes</phase>
@@ -222,6 +226,7 @@
                                 <ant antfile="${project.basedir}/scripts/build/prepare-code.xml" inheritAll="false" inheritRefs="false">
                                     <property name="prepared.classes" value="${project.build.outputDirectory}"/>
                                     <property name="prepared.library" value="${project.basedir}/protos/lib"/>
+                                    <property name="prepared.tools" value="${project.basedir}/protos/tools"/>
                                     <property name="prepared.classpath" value="${prepared.runtime.classpath}"/>
                                     <property name="prepared.pom" value="${project.basedir}/pom.xml"/>
                                     <property name="prepared.seed" value="${project.basedir}/scripts/build/frontend-seed.bin"/>

@@ -30,9 +30,9 @@ import java.util.List;
 import java.util.stream.Stream;
 
 /**
- * Build step that writes the prepared code of the Standard Library as resources of the
- * application. It runs after compilation, because prepared code belongs to the exact classes that
- * wrote it, and it never reads existing prepared code.
+ * Build step that writes the prepared code of the Standard Library and of the bundled tools as
+ * resources of the application. It runs after compilation, because prepared code belongs to the
+ * exact classes that wrote it, and it never reads existing prepared code.
  *
  * <p>The Protos frontend itself needs prepared code to run, so this step starts from the
  * {@link ProtosFrontendSeed}. A source whose text the seed holds uses the stored tree. Any other
@@ -42,31 +42,40 @@ final class ProtosPreparedCodeGenerator {
     /* Runs before the standard Object is published, and its Closures also run afterwards. */
     private static final String BEFORE_PUBLICATION = "core/Object.protos";
 
+    /* Keeps the names of the tools apart from those of the library. */
+    static final String TOOLS = "tools/";
+
     private final ProtosFrontendSeed seed;
     private final Path library;
+    private final Path tools;
     private final Path output;
     private final List<String> index = new ArrayList<>();
     /* Created only when some source is not in the seed. */
     private ProtosCompilerFrontend frontend;
     private int recognized;
 
-    private ProtosPreparedCodeGenerator(ProtosFrontendSeed seed, Path library, Path output) {
+    private ProtosPreparedCodeGenerator(
+            ProtosFrontendSeed seed, Path library, Path tools, Path output) {
         this.seed = seed;
         this.library = library;
+        this.tools = tools;
         this.output = output;
     }
 
     /**
-     * Arguments: the library directory, the classes directory that receives the resources and the
-     * seed file.
+     * Arguments: the library directory, the classes directory that receives the resources, the
+     * seed file and the directory of the bundled tools.
      */
     public static void main(String[] args) throws IOException {
-        if (args.length != 3) {
+        if (args.length != 4) {
             throw new IllegalArgumentException(
-                    "expected <library directory> <classes directory> <seed file>");
+                    "expected <library directory> <classes directory> <seed file> <tools directory>");
         }
         ProtosPreparedCodeGenerator generator = new ProtosPreparedCodeGenerator(
-                ProtosFrontendSeed.read(Path.of(args[2])), Path.of(args[0]), Path.of(args[1]));
+                ProtosFrontendSeed.read(Path.of(args[2])),
+                Path.of(args[0]),
+                Path.of(args[3]),
+                Path.of(args[1]));
         try (ProtosPolyglotExecutionContext context =
                 ProtosPolyglotExecutionContext.open(
                         InputStream.nullInputStream(),
@@ -83,11 +92,11 @@ final class ProtosPreparedCodeGenerator {
         }
     }
 
-    /** The sources with prepared code, relative to {@code library}. */
-    static List<String> sourceNames(Path library) throws IOException {
-        try (Stream<Path> tree = Files.walk(library)) {
+    /** The sources with prepared code, relative to {@code directory}. */
+    static List<String> sourceNames(Path directory) throws IOException {
+        try (Stream<Path> tree = Files.walk(directory)) {
             return tree.filter(file -> file.toString().endsWith(".protos"))
-                    .map(file -> library.relativize(file).toString().replace('\\', '/'))
+                    .map(file -> directory.relativize(file).toString().replace('\\', '/'))
                     .sorted()
                     .toList();
         }
@@ -105,9 +114,15 @@ final class ProtosPreparedCodeGenerator {
                 write(source, program, false);
             }
         }
+        List<String> toolNames = sourceNames(tools);
+        for (String name : toolNames) {
+            Source source = Source.newBuilder(
+                    ProtosLanguage.ID, Files.readString(tools.resolve(name)), TOOLS + name).build();
+            write(source, program(source), true);
+        }
         // Last, so an incomplete run leaves no usable library.
         Files.write(output.resolve(ProtosPreparedCodeLibrary.INDEX), index);
-        System.out.println("Prepared code written for " + names.size() + " sources, "
+        System.out.println("Prepared code written for " + (names.size() + toolNames.size()) + " sources, "
                 + recognized + " of them not in the frontend seed");
     }
 

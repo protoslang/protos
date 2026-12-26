@@ -16,15 +16,17 @@ WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
 the specific language governing rights and limitations under the License.
 -->
 <!--
-    Writes the prepared code of the Standard Library into the compiled classes.
+    Writes the prepared code of the Standard Library and of the bundled tools
+    into the compiled classes.
 
     Prepared code belongs to the exact classes that wrote it: it is written
-    again whenever a class, a library source, the seed or the dependency set is
+    again whenever a class, a library or tool source, the seed or the dependency set is
     newer than the last complete run, and reused untouched otherwise.
 
     Required properties (absolute paths):
       prepared.classes    compiled classes, which also receive the resources
       prepared.library    library source tree (protos/lib)
+      prepared.tools      bundled tool source tree (protos/tools)
       prepared.classpath  runtime classpath, including the compiled classes
       prepared.pom        project file that fixes the dependency versions
       prepared.seed       library sources already recognized, where the build starts
@@ -42,6 +44,7 @@ the specific language governing rights and limitations under the License.
                     <srcresources>
                         <fileset dir="${prepared.classes}" includes="**/*.class"/>
                         <fileset dir="${prepared.library}"/>
+                        <fileset dir="${prepared.tools}"/>
                         <file file="${prepared.pom}"/>
                         <file file="${prepared.seed}"/>
                     </srcresources>
@@ -62,6 +65,7 @@ the specific language governing rights and limitations under the License.
             <arg value="${prepared.library}"/>
             <arg value="${prepared.classes}"/>
             <arg value="${prepared.seed}"/>
+            <arg value="${prepared.tools}"/>
         </java>
         <touch file="${prepared.stamp}"/>
     </target>

@@ -1,0 +1,1 @@
+- Write the prepared code of the bundled test, format and package tools into the application, so running them no longer compiles their sources.
