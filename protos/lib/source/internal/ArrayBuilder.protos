@@ -22,15 +22,15 @@
 //! `toArray()` answers one fresh exact-length Array, so unused capacity and
 //! the internal storage never escape.
 
-// Allocates a fresh base Array with `count` indexed null placeholders.
+// Allocates a fresh base Array of `count` indexed elements, each `value`.
 sized: null
-sized = (count) => {
+sized = (count, value: null) => {
     result: Array()
     if(count > 0) {
-        half: sized(count.div(2))
+        half: sized(count.div(2), value)
         result = Array(...half, ...half)
         if((count % 2) == 1) {
-            result = Array(...result, null)
+            result = Array(...result, value)
         }
     }
     result
