@@ -17,6 +17,10 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.1
+
+- Update the source analysis guide: the lexer and parser that run programs are now part of the same library.
+
 ## 0.5.0
 
 - Keep the parameters and source span that execution reads from a Closure definition separate from its canonical syntax.

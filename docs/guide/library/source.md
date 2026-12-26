@@ -8,8 +8,8 @@ dependency declaration, workspace membership or separate frontend version is
 needed. Installed JVM and Native support is subject to distribution acceptance.
 
 [The source-analysis specification](../../../spec/semantics/SOURCE_ANALYSIS.md)
-is the normative authority. Public analysis is distinct from ongoing compiler
-bootstrap integration; relocation does not establish I190 feasibility.
+is the normative authority. Since 0.5.0 the lexer and parser that run programs
+are part of this same library; the Java ones were removed.
 
 ```protos
 Lexer: import("std:source/lexer")
@@ -44,8 +44,8 @@ Parser: import("std:source/parser")
    or `ParserLimitError`, distinct from lexical and syntactic failures.
    Lesson: [`17-source-analysis/04-analysis-limits.protos`](../../../protos/tutorials/17-source-analysis/04-analysis-limits.protos).
 
-The experimental compiler-bootstrap work is separate from this public
-programming surface and is not covered by these lessons.
+Protos runs programs through a private entry point of this library. That entry
+point is not part of the public surface and is not covered by these lessons.
 
 ## Lexer
 
