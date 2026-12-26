@@ -86,8 +86,8 @@ class ProtosStandardBufferedByteIoProtocolTest {
                             factory.readLocalSlot("owning").orElseThrow());
             assertTrue(call.nativeBody().isPresent());
             assertTrue(owning.nativeBody().isPresent());
-            assertNull(call.definition());
-            assertNull(owning.definition());
+            assertNull(call.sourceDefinitionOrNullForRuntime());
+            assertNull(owning.sourceDefinitionOrNullForRuntime());
         }
     }
 

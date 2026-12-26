@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.guillermomolina.protos.lexer.ProtosLexer;
+import com.guillermomolina.protos.lexer.LexicalError;
 import com.guillermomolina.protos.parser.ParseError;
 import com.guillermomolina.protos.source.SourceSpan;
 import com.guillermomolina.protos.runtime.modules.ProtosModuleKey;
@@ -166,8 +166,8 @@ final class ProtosStandardPolyglotEmbeddingTest {
     void unknownLexicalOffsetKeepsUnavailableLocationAndSyntaxClassification() {
         try (Context context = builder().build()) {
             context.initialize(ProtosLanguage.ID);
-            languageContext(context).installSourceRecognizerForExperiment(
-                    source -> { throw new ProtosLexer.LexicalError("unknown lexical position"); },
+            languageContext(context).installSourceRecognizer(
+                    source -> { throw new LexicalError("unknown lexical position"); },
                     false);
             PolyglotException failure =
                     assertThrows(
@@ -192,10 +192,10 @@ final class ProtosStandardPolyglotEmbeddingTest {
             try (Context context = builder().build()) {
                 context.initialize(ProtosLanguage.ID);
                 RuntimeException original = lexical
-                        ? new ProtosLexer.LexicalError("compiler lexical failure")
+                        ? new LexicalError("compiler lexical failure")
                         : new ParseError("compiler parse failure", new SourceSpan(0, 1));
                 ProtosLanguageContext language = languageContext(context);
-                language.installSourceRecognizerForExperiment(source -> { throw original; }, true);
+                language.installSourceRecognizer(source -> { throw original; }, true);
                 context.enter();
                 try {
                     RuntimeException failure = assertThrows(

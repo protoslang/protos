@@ -97,13 +97,15 @@ final class ProtosLanguageContext {
      */
     private Map<String, String> applicationModules;
     /*
-     * I190-A experimental, owner-local Source recognition. Null on every ordinary Context, whose
-     * compilation therefore stays exactly the production parser path. compilerContext marks the
+     * Owner-local Source recognition. Null on every ordinary Context, whose compilation
+     * therefore uses the Protos frontend below. compilerContext marks the
      * explicitly authorized private compiler Context: it hosts no Process, yet may bootstrap Core
      * and execute its confined modules while entered.
      */
     private volatile Function<Source, SurfaceSequence> sourceRecognizer;
     private volatile boolean compilerContext;
+    /* The Protos lexer and parser of this Context; idle until something is first recognized. */
+    private final ProtosCompilerFrontend compilerFrontend = new ProtosCompilerFrontend(this);
 
     ProtosLanguageContext(ProtosLanguage language, TruffleLanguage.Env env) {
         this.language = Objects.requireNonNull(language, "language");
@@ -187,14 +189,14 @@ final class ProtosLanguageContext {
     }
 
     /**
-     * I190-A experimental seam: installs the owner-local recognizer that every later compilation of
-     * this Context uses instead of the production parser. It is installed at most once and only
-     * before this Context hosts a Process; nothing in production calls it. With {@code
+     * Installs the owner-local recognizer that every later compilation of this Context uses
+     * instead of its Protos frontend. It is installed at most once and only before this Context
+     * hosts a Process. With {@code
      * compilerOwned} this Context becomes the explicitly authorized private compiler Context: it
      * may bootstrap Core and execute modules while entered without hosting a Process.
      */
     @TruffleBoundary
-    void installSourceRecognizerForExperiment(
+    void installSourceRecognizer(
             Function<Source, SurfaceSequence> recognizer, boolean compilerOwned) {
         Objects.requireNonNull(recognizer, "recognizer");
         synchronized (embeddedProcessLock) {
@@ -214,15 +216,27 @@ final class ProtosLanguageContext {
         }
     }
 
-    /** Whether this is an explicitly authorized private compiler Context (I190-A). */
+    /** Whether this is an explicitly authorized private compiler Context. */
     boolean isCompilerContextForRuntime() {
         return compilerContext;
     }
 
+    /** The Protos frontend owned by this Context; a private compiler Context owns none. */
+    ProtosCompilerFrontend compilerFrontendForRuntime() {
+        if (compilerContext) {
+            throw new IllegalStateException(
+                    "a private compiler Context cannot own another compiler frontend");
+        }
+        return compilerFrontend;
+    }
+
+    void disposeCompilerFrontend() {
+        compilerFrontend.dispose();
+    }
+
     /**
-     * The owner-local I190-A recognizer of this Context, or {@code null} on every ordinary
-     * Context. Its recognized trees still reach the single compile-from-Surface tail. An
-     * implementation must never delegate to the handwritten Java lexer or parser.
+     * The owner-local recognizer of this Context, or {@code null} on every ordinary
+     * Context. Its recognized trees still reach the single compile-from-Surface tail.
      */
     Function<Source, SurfaceSequence> sourceRecognizerOrNullForRuntime() {
         return sourceRecognizer;
@@ -429,6 +443,9 @@ final class ProtosLanguageContext {
 
     Source materializeModuleSource(ProtosModuleSource source) {
         Objects.requireNonNull(source, "source");
+        if (compilerContext) {
+            return compilerSource(source.key().canonicalId(), source.characters());
+        }
         Path physicalPath = source.physicalPath().orElse(null);
         if (physicalPath != null) {
             return materializeFileSource(physicalPath, source.characters());
@@ -436,22 +453,31 @@ final class ProtosLanguageContext {
         return source.literalSource();
     }
 
-    Source materializeFileSource(Path path, CharSequence characters) {
-        Path exact = Objects.requireNonNull(path, "path").toAbsolutePath().normalize();
-        Objects.requireNonNull(characters, "characters");
-        if (compilerContext) {
-            /*
-             * I190-A: the private compiler Context reads only trusted packaged implementation
-             * resources and has no I/O permission. The Source keeps the exact identity and
-             * characters and is never shared through the language's Source cache with an
-             * application Context.
-             */
-            return Source.newBuilder(ProtosLanguage.ID, characters, exact.toString())
-                    .uri(exact.toUri())
+    /**
+     * A source of the private compiler Context, which reads only trusted packaged implementation
+     * resources and has no I/O permission. Its name is its identity. It is never shared through
+     * Truffle's Source cache with an application Context, and is internal: tools never see it.
+     */
+    private static Source compilerSource(String name, CharSequence characters) {
+        try {
+            return Source.newBuilder(ProtosLanguage.ID, characters, name)
+                    .uri(new java.net.URI("protos-compiler", name, null))
                     .mimeType(ProtosLanguage.MIME_TYPE)
                     .cached(false)
+                    .internal(true)
                     .build();
+        } catch (java.net.URISyntaxException invalid) {
+            throw new IllegalArgumentException("compiler source has no URI form", invalid);
         }
+    }
+
+    Source materializeFileSource(Path path, CharSequence characters) {
+        Objects.requireNonNull(path, "path");
+        Objects.requireNonNull(characters, "characters");
+        if (compilerContext) {
+            return compilerSource(path.toString().replace('\\', '/'), characters);
+        }
+        Path exact = path.toAbsolutePath().normalize();
         if (hostExecutionContext == null && standardEmbedding) {
             /*
              * PLAT054: the host owns this Context's I/O policy, which Protos cannot widen. Core and
@@ -480,9 +506,9 @@ final class ProtosLanguageContext {
      * <p>In multi-context mode a cached internal source is resolved through the language-owned
      * import cache, which compiles a miss through the ordinary public parse route with an
      * uncached copy of the admitted Source, so Truffle's own source cache holds no second copy.
-     * Single-context mode, explicitly uncached sources and Contexts whose recognition inputs
-     * differ (an installed I190-A recognizer or the private compiler Context) never consult or
-     * populate the import cache.
+     * Single-context mode, explicitly uncached sources and Contexts with an installed recognizer
+     * never consult or populate the import cache. Private compiler Contexts share their targets
+     * among themselves only.
      */
     @TruffleBoundary
     CallTarget compileAdmittedSource(Source source) {
@@ -490,7 +516,11 @@ final class ProtosLanguageContext {
         if (!ProtosLanguage.ID.equals(source.getLanguage())) {
             throw new IllegalArgumentException("Source belongs to another language");
         }
-        if (sourceRecognizer != null || compilerContext) {
+        if (compilerContext && !language.isSingleContextForRuntime()) {
+            return language.cachedCompilerSourceTarget(
+                    source, admitted -> parsePublic(uncachedCopy(admitted)));
+        }
+        if (sourceRecognizer != null) {
             return parsePublic(source.isCached() ? uncachedCopy(source) : source);
         }
         if (!source.isCached() || language.isSingleContextForRuntime()) {

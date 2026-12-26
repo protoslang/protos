@@ -211,8 +211,8 @@ Parser.parse(source, retainSource: false, maxScalars: 262144,
 `source` must be a semantic String, `retainSource` canonical `true` or `false`,
 and all limits semantic Integers. `maxScalars` admits zero; the other limits
 must be at least one. Invalid arguments signal a fresh ordinary Error.
-No argument is coerced. Parsing requires no authority and never executes source,
-resolves imports or names, or changes the production Java frontend.
+No argument is coerced. Parsing requires no authority and never executes source
+or resolves imports or names.
 
 Each successful invocation answers exactly `{ root, source, pieces }`. `root`
 is a Program covering the entire input, including exterior trivia. With
@@ -324,7 +324,7 @@ grammar continuations instead of growing the host stack.
 
 ## Unicode data
 
-`src/main/resources/com/guillermomolina/protos/lexer/unicode17.bin` remains
+`tools/unicode/unicode17.bin` remains
 the reference binary payload (Unicode 17.0.0 XID_Start, XID_Continue,
 canonical combining classes, canonical decompositions and primary
 compositions). `internal/UnicodeData.protos` is generated data holding the
@@ -382,8 +382,8 @@ separately from installed public acceptance:
 protos protos/SourceWhitebox.protos contracts
 ```
 
-Bounded differential tests use hosted direct-file execution and the unchanged
-Java oracle. Exhaustive gates remain opt-in:
+Bounded differential tests compare the public modules, run as an application,
+with the compiler's use of the same library. Exhaustive gates remain opt-in:
 
 ```sh
 mvn test -Dtest=ProtosI185LexerDifferentialTest,ProtosI189ParserDifferentialTest
@@ -393,10 +393,7 @@ mvn test -Dtest=ProtosI189ParserDifferentialTest -Dprotos.sourceParser.exhaustiv
 
 The differential fixtures retain `return[0].true = x` and
 `return[0].\nname = x`: both are ordinary Assignments under the grammar's
-contextual return mutation-target exclusion. BUG047 corrected the Java oracle's
-lookahead to accept reserved member names and continuation newlines after DOT,
-matching the library parser. The earlier discrepancy is no longer present in
-the inspected source. The [Surface AST lesson](../../../protos/tutorials/17-source-analysis/03-surface-ast.protos)
+contextual return mutation-target exclusion. The [Surface AST lesson](../../../protos/tutorials/17-source-analysis/03-surface-ast.protos)
 demonstrates both forms without executing them.
 
 These inputs remain in the bounded full-tree comparison without a mismatch

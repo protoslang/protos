@@ -164,7 +164,7 @@ class ProtosStandardPathProtocolTest {
             var closure =
                     assertInstanceOf(
                             ProtosClosureValue.class, path.readLocalSlot(selector).orElseThrow());
-            assertNotNull(closure.definition(), selector);
+            assertNotNull(closure.sourceDefinitionOrNullForRuntime(), selector);
             assertTrue(closure.executionPlan().isPresent(), selector);
             assertTrue(closure.nativeBody().isEmpty(), selector);
         }

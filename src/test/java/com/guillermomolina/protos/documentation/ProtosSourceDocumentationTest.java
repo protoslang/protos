@@ -17,6 +17,7 @@
 
 package com.guillermomolina.protos.documentation;
 
+import com.guillermomolina.protos.execution.ProtosTestFrontend;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -36,7 +37,7 @@ class ProtosSourceDocumentationTest {
                 """;
 
         ProtosSourceDocumentation.SourceOwners owners =
-                ProtosSourceDocumentation.owners(source);
+                ProtosSourceDocumentation.owners(source, ProtosTestFrontend.tooling(source));
 
         assertEquals(0, owners.sourceUnitSpan().startOffset());
         assertEquals(source.length(), owners.sourceUnitSpan().endOffset());
@@ -56,7 +57,7 @@ class ProtosSourceDocumentationTest {
                 """;
 
         ProtosSourceDocumentation.SourceOwners owners =
-                ProtosSourceDocumentation.owners(source);
+                ProtosSourceDocumentation.owners(source, ProtosTestFrontend.tooling(source));
 
         assertEquals(
                 List.of("call"),
@@ -75,7 +76,7 @@ class ProtosSourceDocumentationTest {
                 """;
 
         List<ProtosSourceDocumentation.SlotOwner> values =
-                ProtosSourceDocumentation.owners(source).slots().stream()
+                ProtosSourceDocumentation.owners(source, ProtosTestFrontend.tooling(source)).slots().stream()
                         .filter(owner -> owner.name().equals("value"))
                         .toList();
 
@@ -95,26 +96,27 @@ class ProtosSourceDocumentationTest {
 
         assertEquals(
                 "Module documentation.\nSecond line.",
-                ProtosSourceDocumentation.moduleDocumentation(source));
+                ProtosSourceDocumentation.moduleDocumentation(source, ProtosTestFrontend.tooling(source)));
     }
 
     @Test
     void interpreterLineIsNeverDocumentation() {
         for (String line : List.of("#!/usr/bin/env protos\n", "#!! text\n")) {
-            assertNull(ProtosSourceDocumentation.moduleDocumentation(line + "value: 1\n"));
-            assertEquals(
-                    List.of(),
-                    ProtosSourceDocumentation.slotDocumentation(line + "value: 1\n"));
+            String plain = line + "value: 1\n";
+            var tooling = ProtosTestFrontend.tooling(plain);
+            assertNull(ProtosSourceDocumentation.moduleDocumentation(plain, tooling));
+            assertEquals(List.of(), ProtosSourceDocumentation.slotDocumentation(plain, tooling));
+            String documented = line + "//! Module documentation.\nvalue: 1\n";
             assertEquals(
                     "Module documentation.",
                     ProtosSourceDocumentation.moduleDocumentation(
-                            line + "//! Module documentation.\nvalue: 1\n"));
+                            documented, ProtosTestFrontend.tooling(documented)));
         }
     }
 
     @Test
     void returnsNullWhenModuleDocumentationIsAbsent() {
-        assertNull(ProtosSourceDocumentation.moduleDocumentation("value: 1\n"));
+        assertNull(ProtosSourceDocumentation.moduleDocumentation("value: 1\n", ProtosTestFrontend.tooling("value: 1\n")));
     }
 
     @Test
@@ -126,7 +128,7 @@ class ProtosSourceDocumentationTest {
 
         assertThrows(
                 IllegalArgumentException.class,
-                () -> ProtosSourceDocumentation.moduleDocumentation(source));
+                () -> ProtosSourceDocumentation.moduleDocumentation(source, ProtosTestFrontend.tooling(source)));
     }
 
     @Test
@@ -140,7 +142,7 @@ class ProtosSourceDocumentationTest {
 
         assertThrows(
                 IllegalArgumentException.class,
-                () -> ProtosSourceDocumentation.moduleDocumentation(source));
+                () -> ProtosSourceDocumentation.moduleDocumentation(source, ProtosTestFrontend.tooling(source)));
     }
 
     @Test
@@ -151,7 +153,7 @@ class ProtosSourceDocumentationTest {
 
         assertThrows(
                 IllegalArgumentException.class,
-                () -> ProtosSourceDocumentation.moduleDocumentation(source));
+                () -> ProtosSourceDocumentation.moduleDocumentation(source, ProtosTestFrontend.tooling(source)));
     }
 
     @Test
@@ -168,7 +170,7 @@ class ProtosSourceDocumentationTest {
                 """;
 
         List<ProtosSourceDocumentation.SlotDocumentation> documentation =
-                ProtosSourceDocumentation.slotDocumentation(source);
+                ProtosSourceDocumentation.slotDocumentation(source, ProtosTestFrontend.tooling(source));
 
         assertEquals(
                 List.of("top", "nested", "member"),
@@ -193,7 +195,7 @@ class ProtosSourceDocumentationTest {
                 """;
 
         List<ProtosSourceDocumentation.SlotDocumentation> documentation =
-                ProtosSourceDocumentation.slotDocumentation(source);
+                ProtosSourceDocumentation.slotDocumentation(source, ProtosTestFrontend.tooling(source));
 
         assertEquals(1, documentation.size());
         assertEquals("call", documentation.get(0).owner().name());
@@ -212,7 +214,7 @@ class ProtosSourceDocumentationTest {
                 """;
 
         List<ProtosSourceDocumentation.SlotDocumentation> values =
-                ProtosSourceDocumentation.slotDocumentation(source).stream()
+                ProtosSourceDocumentation.slotDocumentation(source, ProtosTestFrontend.tooling(source)).stream()
                         .filter(entry -> entry.owner().name().equals("value"))
                         .toList();
 
@@ -235,7 +237,7 @@ class ProtosSourceDocumentationTest {
 
         assertThrows(
                 IllegalArgumentException.class,
-                () -> ProtosSourceDocumentation.slotDocumentation(source));
+                () -> ProtosSourceDocumentation.slotDocumentation(source, ProtosTestFrontend.tooling(source)));
     }
 
     @Test
@@ -248,7 +250,7 @@ class ProtosSourceDocumentationTest {
 
         assertThrows(
                 IllegalArgumentException.class,
-                () -> ProtosSourceDocumentation.slotDocumentation(source));
+                () -> ProtosSourceDocumentation.slotDocumentation(source, ProtosTestFrontend.tooling(source)));
     }
 
     @Test
@@ -260,7 +262,7 @@ class ProtosSourceDocumentationTest {
 
         assertThrows(
                 IllegalArgumentException.class,
-                () -> ProtosSourceDocumentation.slotDocumentation(source));
+                () -> ProtosSourceDocumentation.slotDocumentation(source, ProtosTestFrontend.tooling(source)));
     }
 
     @Test
@@ -274,7 +276,7 @@ class ProtosSourceDocumentationTest {
 
         assertThrows(
                 IllegalArgumentException.class,
-                () -> ProtosSourceDocumentation.slotDocumentation(source));
+                () -> ProtosSourceDocumentation.slotDocumentation(source, ProtosTestFrontend.tooling(source)));
     }
 
     @Test
@@ -285,7 +287,7 @@ class ProtosSourceDocumentationTest {
 
         assertThrows(
                 IllegalArgumentException.class,
-                () -> ProtosSourceDocumentation.slotDocumentation(source));
+                () -> ProtosSourceDocumentation.slotDocumentation(source, ProtosTestFrontend.tooling(source)));
     }
 
 }

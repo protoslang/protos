@@ -302,7 +302,7 @@ class ProtosAPlusExecutionProjectionTest {
         ProtosPrelude secondPrelude = new ProtosCoreBootstrap().bootstrap(CORE);
         for (ProtosPrelude prelude : List.of(firstPrelude, secondPrelude)) {
             ProtosClosureValue method = prelude.filesystemOpenMethodForRuntime();
-            assertTrue(method.definition() != null);
+            assertTrue(method.hasSourceDefinitionForRuntime());
             assertTrue(method.executionPlan().isPresent());
             assertTrue(method.nativeBody().isEmpty());
             assertFalse(method.isPublishedWithoutPhysicalPlanForRuntime());
@@ -365,8 +365,7 @@ class ProtosAPlusExecutionProjectionTest {
             ProtosClosureExecutionPlan template) {
         int before = languageContext.projectedBytecodeExecutionPlanCountForTesting();
         ProtosClosureExecutionPlan projection =
-                languageContext.bytecodeExecutionPlanForDefinition(
-                        prelude.filesystemOpenMethodForRuntime().definition(), template);
+                languageContext.languageForRuntime().effectiveExecutionPlan(template);
         assertEquals(
                 before,
                 languageContext.projectedBytecodeExecutionPlanCountForTesting(),

@@ -24,7 +24,6 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.guillermomolina.protos.parser.ProtosParser;
 import com.guillermomolina.protos.runtime.ProtosActivation;
 import com.guillermomolina.protos.runtime.ProtosClosureValue;
 import com.guillermomolina.protos.runtime.ProtosNumericValueSupport;
@@ -753,7 +752,7 @@ final class ProtosPerf061ClosureRootEmissionTest {
     private static ProtosBytecodeRootNode lower(String characters, String name) {
         Source source = Source.newBuilder(ProtosLanguage.ID, characters, name).build();
         CanonicalSequence sequence = (CanonicalSequence) new Canonicalizer()
-                .canonicalize(new ProtosParser(characters).parseProgram());
+                .canonicalize(ProtosTestFrontend.parse(characters));
         return new CanonicalToBytecodeLowerer(LANGUAGE_REF.get(null), source).lowerRoot(sequence);
     }
 

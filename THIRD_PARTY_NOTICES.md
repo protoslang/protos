@@ -2,7 +2,7 @@
 
 ## Unicode Character Database 17.0.0
 
-`src/main/resources/com/guillermomolina/protos/lexer/unicode17.bin` is generated
+`tools/unicode/unicode17.bin` is generated
 from the Unicode Character Database, Version 17.0.0.
 
 `protos/lib/source/internal/UnicodeData.protos` is a generated guest data

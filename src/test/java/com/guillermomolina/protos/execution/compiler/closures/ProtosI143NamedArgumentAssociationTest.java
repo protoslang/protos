@@ -190,7 +190,8 @@ class ProtosI143NamedArgumentAssociationTest {
         assertTrue(result.restValues().isEmpty());
         assertArrayEquals(
                 new Object[] {1, 2, 30},
-                result.placedArguments(parameters));
+                result.placedArguments(
+                        ProtosClosureDefinition.Parameter.listOf(parameters)));
     }
 
     @Test
@@ -214,7 +215,8 @@ class ProtosI143NamedArgumentAssociationTest {
                         ProtosNullValue.INSTANCE,
                         ProtosNullValue.INSTANCE,
                         30},
-                result.placedArguments(parameters));
+                result.placedArguments(
+                        ProtosClosureDefinition.Parameter.listOf(parameters)));
     }
 
     @Test
@@ -247,7 +249,7 @@ class ProtosI143NamedArgumentAssociationTest {
             List<?> positional,
             List<NamedValue> named) {
         return ProtosNamedArgumentAssociation.associate(
-                parameters, positional, named);
+                ProtosClosureDefinition.Parameter.listOf(parameters), positional, named);
     }
 
     private static NamedValue named(String name, Object value) {

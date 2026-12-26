@@ -103,9 +103,9 @@ final class ProtosActorPublicApiTest {
         assertTrue(spawn.nativeBody().isPresent());
         assertTrue(current.nativeBody().isPresent());
         assertTrue(group.nativeBody().isPresent());
-        assertNull(spawn.definition());
-        assertNull(current.definition());
-        assertNull(group.definition());
+        assertNull(spawn.sourceDefinitionOrNullForRuntime());
+        assertNull(current.sourceDefinitionOrNullForRuntime());
+        assertNull(group.sourceDefinitionOrNullForRuntime());
     }
 
     @Test

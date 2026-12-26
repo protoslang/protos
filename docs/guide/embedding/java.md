@@ -156,7 +156,8 @@ required. Core resolution order is:
 
 1. the `protos.CoreRoot` option, when set
    (`Context.newBuilder("protos").option("protos.CoreRoot", dir)`); an invalid
-   directory fails explicitly, without fallback;
+   directory fails explicitly, without fallback. Its `Object.protos` must be the
+   standard one, apart from comments and layout;
 2. the Protos language home, when it contains `protos/lib/core`;
 3. the Core packaged in `protos.jar`.
 

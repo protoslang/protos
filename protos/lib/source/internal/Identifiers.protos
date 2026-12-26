@@ -1,0 +1,71 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! Which scalars form an identifier. The ASCII ones are decided here; the
+//! Unicode tables are loaded only when a source has a non-ASCII candidate,
+//! which most sources never have.
+
+Builder: import("./ArrayBuilder.protos")
+
+loaded: {
+    unicode: null
+}
+
+unicode: () => {
+    if(loaded.unicode === null) {
+        loaded.unicode = import("./Unicode.protos")
+    }
+    loaded.unicode
+}
+
+isAsciiLetter: (scalar) => {
+    ((scalar >= 97) && (scalar <= 122)) || ((scalar >= 65) && (scalar <= 90))
+}
+
+// Identifier start: `_` or XID_Start.
+isIdentifierStart: (scalar) => {
+    result: false
+    if(scalar < 128) {
+        result = isAsciiLetter(scalar) || (scalar == 95)
+    } else {
+        result = unicode().isXidStart(scalar)
+    }
+    result
+}
+
+// Identifier continuation: `_` or XID_Continue (XID_Start is a subset).
+isIdentifierContinue: (scalar) => {
+    result: false
+    if(scalar < 128) {
+        result = isAsciiLetter(scalar) || ((scalar >= 48) && (scalar <= 57)) || (scalar == 95)
+    } else {
+        result = unicode().isXidContinue(scalar) || unicode().isXidStart(scalar)
+    }
+    result
+}
+
+// Whether the spelling of an identifier with a non-ASCII scalar is in NFC.
+isNfc: (scalars) => {
+    unicode().isNfc(scalars)
+}
+
+// Derived from the identifier predicate itself, including underscore.
+asciiIdentifierContinue: Builder.sized(128, false)
+asciiScalar: 0
+while(asciiScalar < 128) {
+    asciiIdentifierContinue[asciiScalar] = isIdentifierContinue(asciiScalar)
+    asciiScalar = asciiScalar + 1
+}
+asciiIdentifierContinue.freeze()

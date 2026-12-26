@@ -18,6 +18,9 @@ package com.guillermomolina.protos.execution;
 
 import com.oracle.truffle.api.InternalResource;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -38,7 +41,10 @@ import java.util.List;
  * is never handed to the guest and confers no filesystem authority ({@code PROCESS_IO.md} Standard
  * Polyglot embedding bootstrap and authority).
  */
-@InternalResource.Id(ProtosCoreResource.ID)
+@InternalResource.Id(
+        value = ProtosCoreResource.ID,
+        componentId = ProtosLanguage.ID,
+        optional = true)
 final class ProtosCoreResource implements InternalResource {
     static final String ID = "core";
 
@@ -47,19 +53,25 @@ final class ProtosCoreResource implements InternalResource {
 
     private static final Path RESOURCE_ROOT = Path.of("META-INF", "resources", "protos", ID);
 
+    /** Name of the resource that holds the library source {@code relative}. */
+    static String packagedSourceName(String relative) {
+        return RESOURCE_ROOT.resolve(LIBRARY_DIRECTORY).resolve(relative)
+                .toString()
+                .replace('\\', '/');
+    }
+
     /**
-     * I190-A: the unpacked root of this resource for {@code env}, through the existing
-     * content-addressed Truffle unpacking. Host-side implementation resource only; it is never
-     * handed to the guest and confers no filesystem authority.
+     * The characters of the packaged library source with this {@link #packagedSourceName name},
+     * read from the application itself without unpacking anything.
      */
-    static Path unpackedRootForRuntime(com.oracle.truffle.api.TruffleLanguage.Env env)
-            throws IOException {
-        return Path.of(
-                        env.getInternalResource(ProtosCoreResource.class)
-                                .getAbsoluteFile()
-                                .getPath())
-                .toAbsolutePath()
-                .normalize();
+    static String readPackagedSource(String name) throws IOException {
+        try (InputStream source =
+                ProtosCoreResource.class.getClassLoader().getResourceAsStream(name)) {
+            if (source == null) {
+                throw new NoSuchFileException(name);
+            }
+            return new String(source.readAllBytes(), StandardCharsets.UTF_8);
+        }
     }
 
     @Override

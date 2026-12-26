@@ -17,6 +17,7 @@
 
 package com.guillermomolina.protos.execution;
 
+import com.guillermomolina.protos.execution.ProtosTestFrontend;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -26,7 +27,6 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.guillermomolina.protos.parser.ProtosParser;
 import com.guillermomolina.protos.runtime.ProtosActivation;
 import com.guillermomolina.protos.runtime.ProtosActorExecutionDomain;
 import com.guillermomolina.protos.runtime.ProtosActorModuleState;
@@ -82,7 +82,7 @@ final class ProtosPlat075ProtosFirstImportFeasibilityTest {
             MemoryResolver resolver = new MemoryResolver();
             ProtosPrelude prelude = productionCore(resolver);
             ProtosClosureValue guestCall = importCall(prelude);
-            assertTrue(guestCall.definition() != null, "import.call must be source-defined");
+            assertTrue(guestCall.hasSourceDefinitionForRuntime(), "import.call must be source-defined");
             assertTrue(guestCall.executionPlan().isPresent());
             assertTrue(guestCall.nativeBody().isEmpty(), "import.call must not be native");
             assertNull(
@@ -98,7 +98,7 @@ final class ProtosPlat075ProtosFirstImportFeasibilityTest {
             ProtosPrelude other = productionCore(resolver);
             ProtosClosureValue otherCall = importCall(other);
             assertTrue(otherCall.nativeBody().isEmpty());
-            assertTrue(otherCall.definition() != null);
+            assertTrue(otherCall.hasSourceDefinitionForRuntime());
             assertNotSame(bound, ProtosStandardImportProtocol.runtimeForPrelude(other));
             assertThrows(IllegalStateException.class,
                     () -> prelude.bindModuleRuntimeForRuntime(bound),
@@ -569,7 +569,7 @@ final class ProtosPlat075ProtosFirstImportFeasibilityTest {
             for (String selector : List.of("call", "resolve", "isReference")) {
                 ProtosClosureValue closure = (ProtosClosureValue) facility.readLocalSlot(selector).orElseThrow();
                 assertTrue(closure.nativeBody().isEmpty());
-                assertTrue(closure.definition() != null);
+                assertTrue(closure.hasSourceDefinitionForRuntime());
                 assertTrue(closure.executionPlan().isPresent());
             }
             assertTrue(facility.isFrozen());
@@ -1059,7 +1059,7 @@ final class ProtosPlat075ProtosFirstImportFeasibilityTest {
 
     private static CanonicalSequence canonicalize(String characters) {
         return (CanonicalSequence)
-                new Canonicalizer().canonicalize(new ProtosParser(characters).parseProgram());
+                new Canonicalizer().canonicalize(ProtosTestFrontend.parse(characters));
     }
 
     private static ProtosBytecodeRootNode lowerRoot(

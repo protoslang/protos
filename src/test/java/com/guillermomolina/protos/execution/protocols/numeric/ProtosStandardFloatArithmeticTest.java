@@ -37,7 +37,7 @@ class ProtosStandardFloatArithmeticTest {
                 assertInstanceOf(
                         ProtosClosureValue.class,
                         prelude.floatPrototype().readLocalSlot("negated").orElseThrow());
-        assertNotNull(negated.definition());
+        assertNotNull(negated.sourceDefinitionOrNullForRuntime());
         assertTrue(negated.executionPlan().isPresent());
         assertTrue(negated.nativeBody().isEmpty());
 

@@ -20,7 +20,8 @@ package com.guillermomolina.protos.execution;
 import com.guillermomolina.protos.analysis.ProtosDocumentSnapshot;
 import com.guillermomolina.protos.analysis.ProtosSourceLayoutView;
 import com.guillermomolina.protos.analysis.ProtosStaticAnalysisCore;
-import com.guillermomolina.protos.analysis.ProtosStaticParseResult;
+import com.guillermomolina.protos.lexer.LexicalError;
+import com.guillermomolina.protos.parser.ParseError;
 import com.guillermomolina.protos.runtime.ProtosProcessRuntime;
 import com.guillermomolina.protos.semantic.Canonicalizer;
 import java.io.IOException;
@@ -40,7 +41,8 @@ import java.util.function.Consumer;
  * <p>The formatted text is admitted only after it is parsed again, without
  * executing it, and shown to keep the canonical meaning and the source facts
  * of the original. Otherwise the original text is returned with a failure
- * reason. A check that cannot be completed is reported as an exception.</p>
+ * reason. A check that cannot be completed is reported as an exception. Both
+ * texts are recognized by the caller's analysis owner, once each.</p>
  */
 public final class ProtosWholeDocumentFormatter {
 
@@ -92,26 +94,22 @@ public final class ProtosWholeDocumentFormatter {
             Path coreRoot,
             Path formatterToolRoot,
             ProtosModuleResolver standardLibraryResolver,
+            ProtosStaticAnalysisCore analysis,
             ProtosDocumentSnapshot snapshot,
             Consumer<ProtosProcessRuntime> processObserver,
             ProtosPolyglotRuntimeHost runtimeHost)
             throws IOException {
+        Objects.requireNonNull(analysis, "analysis");
         Objects.requireNonNull(snapshot, "snapshot");
 
-        ProtosStaticAnalysisCore analysis =
-                new ProtosStaticAnalysisCore();
-
-        ProtosStaticParseResult parsed =
-                analysis.parse(snapshot);
-
-        if (parsed instanceof ProtosStaticParseResult.Failed failed) {
+        ProtosSourceLayoutView sourceLayout;
+        try {
+            sourceLayout = analysis.sourceLayout(snapshot);
+        } catch (ParseError | LexicalError rejected) {
             return Result.failure(
                     snapshot.characters(),
-                    failed.message());
+                    rejected.getMessage());
         }
-
-        ProtosSourceLayoutView sourceLayout =
-                analysis.sourceLayout(snapshot);
 
         String formatted =
                 ProtosFormatterToolBootstrap.formatStructural(
@@ -128,15 +126,14 @@ public final class ProtosWholeDocumentFormatter {
                         snapshot.version(),
                         formatted);
 
-        if (analysis.parse(candidate)
-                instanceof ProtosStaticParseResult.Failed failed) {
+        ProtosSourceLayoutView candidateLayout;
+        try {
+            candidateLayout = analysis.sourceLayout(candidate);
+        } catch (ParseError | LexicalError rejected) {
             return Result.failure(
                     snapshot.characters(),
-                    "formatted source is not valid: " + failed.message());
+                    "formatted source is not valid: " + rejected.getMessage());
         }
-
-        ProtosSourceLayoutView candidateLayout =
-                analysis.sourceLayout(candidate);
 
         Canonicalizer canonicalizer = new Canonicalizer();
         if (!canonicalizer.canonicalize(sourceLayout.program())

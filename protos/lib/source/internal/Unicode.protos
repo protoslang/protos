@@ -42,11 +42,6 @@ corrupt: () => {
     Error().signal()
 }
 
-frozen: (array) => {
-    array.freeze()
-    array
-}
-
 xidStartRanges: Data.xidStartRanges
 xidContinueRanges: Data.xidContinueRanges
 combiningRanges: Data.combiningRanges
@@ -206,16 +201,23 @@ canonicalOrder: (sequence) => {
         runStart: index
         ordered: true
         previousClass: 0
-        while((index < count) && (combiningClass(sequence.get(index)) != 0)) {
+        // Each class is computed once: it both ends the run at a starter and
+        // decides whether the run is already ordered.
+        running: true
+        while(running && (index < count)) {
             current: combiningClass(sequence.get(index))
-            if(current < previousClass) {
-                ordered = false
+            if(current == 0) {
+                running = false
+            } else {
+                if(current < previousClass) {
+                    ordered = false
+                }
+                previousClass = current
+                index = index + 1
             }
-            previousClass = current
-            index = index + 1
         }
         if(!ordered) {
-            run: Builder.sized(index - runStart)
+            run: Builder.sized(index - runStart, 0)
             position: runStart
             while(position < index) {
                 run[position - runStart] = sequence.get(position)
@@ -297,49 +299,3 @@ isNfc: (scalars) => {
     }
     result
 }
-
-// ASCII membership derived once from the generated tables, so the lexical hot
-// path avoids a binary search for ASCII scalars without a second table.
-asciiStart: Builder.sized(128)
-asciiContinue: Builder.sized(128)
-asciiScalar: 0
-while(asciiScalar < 128) {
-    asciiStart[asciiScalar] = isXidStart(asciiScalar)
-    asciiContinue[asciiScalar] = isXidContinue(asciiScalar)
-    asciiScalar = asciiScalar + 1
-}
-frozen(asciiStart)
-frozen(asciiContinue)
-
-// Identifier start: `_` or XID_Start.
-isIdentifierStart: (scalar) => {
-    result: false
-    if((scalar >= 0) && (scalar < 128)) {
-        result = (scalar == 95) || asciiStart[scalar]
-    }
-    if(scalar >= 128) {
-        result = isXidStart(scalar)
-    }
-    result
-}
-
-// Identifier continuation: `_` or XID_Continue (XID_Start is a subset).
-isIdentifierContinue: (scalar) => {
-    result: false
-    if((scalar >= 0) && (scalar < 128)) {
-        result = (scalar == 95) || asciiContinue[scalar]
-    }
-    if(scalar >= 128) {
-        result = isXidContinue(scalar) || isXidStart(scalar)
-    }
-    result
-}
-
-// Derived from the identifier predicate itself, including underscore.
-asciiIdentifierContinue: Builder.sized(128)
-asciiScalar = 0
-while(asciiScalar < 128) {
-    asciiIdentifierContinue[asciiScalar] = isIdentifierContinue(asciiScalar)
-    asciiScalar = asciiScalar + 1
-}
-frozen(asciiIdentifierContinue)

@@ -377,6 +377,20 @@ projection: (rootNode) => {
     Encoding.UTF8.decode(bytes)
 }
 
+// Emits one ASCII line of any length. One write to the standard output accepts
+// at most 1 MiB, and the tree of a generated source is longer.
+emitLong: (line) => {
+    part: Encoding.UTF8.encode("")
+    for(octet in Encoding.UTF8.encode(line)) {
+        part.add(octet)
+        if(part.size() == 524288) {
+            writer.writeText(Encoding.UTF8.decode(part)).value()
+            part = Encoding.UTF8.encode("")
+        }
+    }
+    emit(Encoding.UTF8.decode(part))
+}
+
 // Emits the framed parser record of one source.
 parseRecords: (source) => {
     outcome: null
@@ -403,7 +417,7 @@ parseRecords: (source) => {
         outcome = "PARSE LEXICAL " + error.code + " " + decimal(error.start) + " " + decimal(error.end)
         null
     })
-    emit(outcome)
+    emitLong(outcome)
     emit("END")
     null
 }
@@ -464,9 +478,13 @@ publicSurface: () => {
     for(specifier in ["std:source", "std:source/Lexer", "std:source/Parser",
             "std:source/internal", "std:source/internal/Scanner.protos",
             "std:source/internal/ParserEngine.protos", "std:source/tests",
+            "std:source/internal/Frontend.protos",
+            "std:source/internal/WrittenTreeComparison.protos",
             "std:source/parser/module.protos",
             "../../../lib/source/internal/Scanner.protos",
-            "../../../lib/source/internal/ParserEngine.protos"]) {
+            "../../../lib/source/internal/ParserEngine.protos",
+            "../../../lib/source/internal/Frontend.protos",
+            "../../../lib/source/internal/WrittenTreeComparison.protos"]) {
         reached: Error.handle(() => { import(specifier); true }, (error) => { false })
         if(reached) { valid = false }
     }
@@ -512,7 +530,8 @@ parseSmoke: () => {
     check("fresh results", Parser.parse("a").root !== Parser.parse("a").root)
     check("parser module identity", import("std:source/parser") === Parser)
     check("parser Standard Library public surface", publicSurface())
-    check("no parser private surface", !Parser.hasSlot("ParserEngine") && !Parser.hasSlot("Lexer"))
+    check("no parser private surface", !Parser.hasSlot("ParserEngine") && !Parser.hasSlot("Lexer") &&
+        !Parser.hasSlot("Frontend"))
     emit("SOURCE-PARSER-SMOKE PASS")
     0
 }

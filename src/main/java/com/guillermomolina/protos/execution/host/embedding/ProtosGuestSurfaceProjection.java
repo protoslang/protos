@@ -50,6 +50,7 @@ import com.guillermomolina.protos.runtime.ProtosNullValue;
 import com.guillermomolina.protos.runtime.ProtosObjectValue;
 import com.guillermomolina.protos.runtime.ProtosStringValue;
 import com.guillermomolina.protos.source.SourceSpan;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -57,7 +58,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * I190-A typed projection of the written tree answered by the trusted compiler-owned Protos
+ * Typed projection of the written tree answered by the trusted compiler-owned Protos
  * Parser into the existing Java Surface AST records.
  *
  * <p>This is a direct conversion, not a transport: exact own slots of the fresh ordinary records
@@ -69,7 +70,7 @@ import java.util.Optional;
  * null} literal to keep its written spelling.
  *
  * <p>The established structural differences between the guest written representation and the
- * Java records are applied here (see {@code SurfaceParserOracle} for the inverse description):
+ * Java records are applied here:
  * the Program spans the source while the Java sequence spans its expressions (or the EOF point);
  * a written braced body becomes the Java sequence of a parameterless (or binder) Closure; a
  * trailing body becomes the final positional argument; MapTable entries become nested {@link
@@ -77,25 +78,34 @@ import java.util.Optional;
  *
  * <p>Traversal is iterative, so a deep tree cannot exhaust the host stack, and every record shape,
  * field type and range is checked. A record reached twice is rejected: the parser answers a tree.
- * Upstream counterpart: GraalPy {@code AstModuleBuiltins.obj2sst()} with the typed
- * {@code Obj2SstBase.lookupAndConvert*} field and sequence conversions.
+ * Required and optional fields, typed sequences and booleans are converted separately, checking
+ * the expected record family before each conversion.
+ *
+ * <p>Only the inert result crosses the compiler Context boundary.
  */
-final class ProtosI190AGuestSurfaceProjection {
+class ProtosGuestSurfaceProjection {
     /** A guest record that is not a well-formed written record of the trusted parser. */
     static final class MalformedRecordException extends IllegalStateException {
         private static final long serialVersionUID = 1L;
 
         MalformedRecordException(String message) {
-            super("I190-A malformed parser record: " + message);
+            super("malformed parser record: " + message);
         }
     }
 
     private final String source;
     private final int[] utf16;
-    private final int scalars;
-    private final IdentityHashMap<ProtosObjectValue, Object> values = new IdentityHashMap<>();
+    final int scalars;
+    final IdentityHashMap<ProtosObjectValue, Object> values = new IdentityHashMap<>();
+    /**
+     * Each written BracedBody that the projection turned into an attached Closure (trailing Call
+     * body, contextual if/else branch, while/until/for body) and that very Closure. Kept apart
+     * from {@link #values}, whose representation of records is unchanged.
+     */
+    final IdentityHashMap<ProtosObjectValue, SurfaceClosure> attached = new IdentityHashMap<>();
+    ProtosObjectValue programRecord;
 
-    private ProtosI190AGuestSurfaceProjection(String source) {
+    ProtosGuestSurfaceProjection(String source) {
         this.source = source;
         this.utf16 = utf16Offsets(source);
         this.scalars = utf16.length - 1;
@@ -105,8 +115,9 @@ final class ProtosI190AGuestSurfaceProjection {
      * Projects the guest Program {@code root} recognized from exactly {@code source}. Must run while
      * the compiler Context that owns {@code root} is entered; the answer holds no guest value.
      */
+    @TruffleBoundary
     static SurfaceSequence project(Object root, String source) {
-        return new ProtosI190AGuestSurfaceProjection(source).projectProgram(root);
+        return new ProtosGuestSurfaceProjection(source).projectProgram(root);
     }
 
     /** UTF-16 offset of every scalar position 0..scalars of {@code text} (inclusive). */
@@ -122,9 +133,10 @@ final class ProtosI190AGuestSurfaceProjection {
         return offsets;
     }
 
-    private SurfaceSequence projectProgram(Object rootValue) {
+    SurfaceSequence projectProgram(Object rootValue) {
         ProtosObjectValue root = record(rootValue, "Program root");
         requireKind(root, "Program");
+        programRecord = root;
         if (integer(root, "start") != 0 || integer(root, "end") != scalars) {
             throw new MalformedRecordException("Program does not span the source");
         }
@@ -152,14 +164,14 @@ final class ProtosI190AGuestSurfaceProjection {
 
     // Typed own-slot access --------------------------------------------------------------------
 
-    private static ProtosObjectValue record(Object value, String what) {
+    static ProtosObjectValue record(Object value, String what) {
         if (!(value instanceof ProtosObjectValue object) || value instanceof ProtosArrayValue) {
             throw new MalformedRecordException(what + " is not a record");
         }
         return object;
     }
 
-    private static Object field(ProtosObjectValue record, String name) {
+    static Object field(ProtosObjectValue record, String name) {
         Optional<Object> value = record.readLocalSlot(name);
         if (value.isEmpty()) {
             throw new MalformedRecordException("missing field " + name);
@@ -167,25 +179,25 @@ final class ProtosI190AGuestSurfaceProjection {
         return value.get();
     }
 
-    private static boolean isNull(Object value) {
+    static boolean isNull(Object value) {
         return value == null || value instanceof ProtosNullValue;
     }
 
-    private static String text(ProtosObjectValue record, String name) {
+    static String text(ProtosObjectValue record, String name) {
         if (field(record, name) instanceof ProtosStringValue string) {
             return string.value();
         }
         throw new MalformedRecordException("field " + name + " is not a String");
     }
 
-    private static long integer(ProtosObjectValue record, String name) {
+    static long integer(ProtosObjectValue record, String name) {
         if (field(record, name) instanceof Long value) {
             return value;
         }
         throw new MalformedRecordException("field " + name + " is not an Integer");
     }
 
-    private static ProtosObjectValue child(ProtosObjectValue record, String name) {
+    static ProtosObjectValue child(ProtosObjectValue record, String name) {
         return record(field(record, name), "field " + name);
     }
 
@@ -194,7 +206,7 @@ final class ProtosI190AGuestSurfaceProjection {
         return isNull(value) ? null : record(value, "field " + name);
     }
 
-    private static List<ProtosObjectValue> children(ProtosObjectValue record, String name) {
+    static List<ProtosObjectValue> children(ProtosObjectValue record, String name) {
         if (!(field(record, name) instanceof ProtosArrayValue array)) {
             throw new MalformedRecordException("field " + name + " is not an Array");
         }
@@ -206,35 +218,35 @@ final class ProtosI190AGuestSurfaceProjection {
         return items;
     }
 
-    private static String kind(ProtosObjectValue record) {
+    static String kind(ProtosObjectValue record) {
         return text(record, "kind");
     }
 
-    private static ProtosObjectValue requireKind(ProtosObjectValue record, String expected) {
+    static ProtosObjectValue requireKind(ProtosObjectValue record, String expected) {
         if (!expected.equals(kind(record))) {
             throw new MalformedRecordException("expected " + expected + " but found " + kind(record));
         }
         return record;
     }
 
-    private SourceSpan span(long start, long end) {
+    SourceSpan span(long start, long end) {
         if (start < 0 || start > end || end > scalars) {
             throw new MalformedRecordException("invalid span " + start + ":" + end);
         }
         return new SourceSpan(utf16[(int) start], utf16[(int) end]);
     }
 
-    private SourceSpan span(ProtosObjectValue record) {
+    SourceSpan span(ProtosObjectValue record) {
         return span(integer(record, "start"), integer(record, "end"));
     }
 
-    private SourceSpan spanField(ProtosObjectValue record, String name) {
+    SourceSpan spanField(ProtosObjectValue record, String name) {
         ProtosObjectValue region = child(record, name);
         return span(integer(region, "start"), integer(region, "end"));
     }
 
     @SuppressWarnings("unchecked")
-    private <T> T value(ProtosObjectValue record, Class<T> type) {
+    <T> T value(ProtosObjectValue record, Class<T> type) {
         Object projected = values.get(record);
         if (!type.isInstance(projected)) {
             throw new MalformedRecordException(
@@ -553,7 +565,12 @@ final class ProtosI190AGuestSurfaceProjection {
     }
 
     private SurfaceClosure bracedClosure(ProtosObjectValue body, List<SurfaceParameter> parameters) {
-        return new SurfaceClosure(parameters, bodySequence(body), false, span(requireKind(body, "BracedBody")));
+        SurfaceClosure closure =
+                new SurfaceClosure(parameters, bodySequence(body), false, span(requireKind(body, "BracedBody")));
+        if (attached.put(body, closure) != null) {
+            throw new MalformedRecordException("a braced body occurs twice in the tree");
+        }
+        return closure;
     }
 
     /** The Java sequence of a written braced body; an empty body spans between its braces. */

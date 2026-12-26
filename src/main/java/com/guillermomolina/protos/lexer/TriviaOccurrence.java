@@ -17,19 +17,18 @@
 
 package com.guillermomolina.protos.lexer;
 
-/** Unicode 17.0.0 XID and NFC operations used by the Core v0.1 lexer. */
-final class UnicodeXid {
-    private UnicodeXid() {}
+import com.guillermomolina.protos.source.SourceSpan;
+import java.util.Objects;
 
-    static boolean isStart(int codePoint) {
-        return UnicodeData17.isXidStart(codePoint);
-    }
-
-    static boolean isContinue(int codePoint) {
-        return UnicodeData17.isXidContinue(codePoint);
-    }
-
-    static boolean isNfc(String text) {
-        return UnicodeNfc17.isNormalized(text);
+/**
+ * One tooling-only trivia occurrence in the immutable source input.
+ *
+ * <p>The span is the sole raw-source authority. The occurrence deliberately
+ * does not copy the source spelling.</p>
+ */
+public record TriviaOccurrence(TriviaKind kind, SourceSpan span) {
+    public TriviaOccurrence {
+        Objects.requireNonNull(kind, "kind");
+        Objects.requireNonNull(span, "span");
     }
 }

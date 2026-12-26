@@ -26,6 +26,7 @@ import com.guillermomolina.protos.runtime.ProtosPrelude;
 import com.guillermomolina.protos.runtime.ProtosSemanticTransferFamily;
 import com.guillermomolina.protos.runtime.ProtosSignalException;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.Collections;
@@ -88,7 +89,7 @@ public final class ProtosCoreBootstrap {
         Objects.requireNonNull(coreDirectory, "coreDirectory");
         Objects.requireNonNull(moduleResolver, "moduleResolver");
 
-        // I190-A: an explicitly authorized private compiler Context is already entered and must
+        // An explicitly authorized private compiler Context is already entered and must
         // not open a host Context; it reuses this same single Core initialization.
         if (ProtosPolyglotExecutionContext.hasEnteredContextForRuntime()
                 || ProtosPolyglotExecutionContext.hasEnteredCompilerContextForRuntime()) {
@@ -127,6 +128,7 @@ public final class ProtosCoreBootstrap {
 
     private ProtosPrelude bootstrapEntered(
             Path coreDirectory, ProtosModuleResolver moduleResolver) throws IOException {
+        requireStandardObject(coreDirectory);
         publishStandardRoot(coreDirectory);
 
         ProtosObjectValue bootstrapContext =
@@ -796,7 +798,7 @@ public final class ProtosCoreBootstrap {
                                         new IllegalStateException(
                                                 "Core capability method is missing: " + methodSlot));
         if (!(value instanceof ProtosClosureValue method)
-                || method.definition() == null
+                || !method.hasSourceDefinitionForRuntime()
                 || method.executionPlan().isEmpty()
                 || method.nativeBody().isPresent()) {
             throw new IllegalStateException(
@@ -1011,6 +1013,27 @@ public final class ProtosCoreBootstrap {
                                 styledTextFacility)));
     }
 
+
+    /**
+     * The one standard Object is defined by the distribution. A selected Core must carry it, even
+     * when it is already published: its {@code Object.protos} may differ from the distributed one
+     * only in comments and layout. The exact distributed source is known by its prepared code; any
+     * other one is compared by the Protos frontend, before the publication lock is taken.
+     */
+    private static void requireStandardObject(Path coreDirectory) throws IOException {
+        ProtosLanguageContext context = ProtosLanguageContext.current();
+        if (context.isCompilerContextForRuntime()) {
+            return;
+        }
+        Path selected = coreDirectory.resolve("Object.protos");
+        String characters = Files.readString(selected);
+        if (!ProtosPreparedCodeLibrary.isStandardObject(characters)
+                && !context.compilerFrontendForRuntime().isStandardObjectSource(characters)) {
+            throw new IOException(
+                    "the selected Core is incompatible with this Protos: its Object.protos differs"
+                            + " from the standard Object: " + selected);
+        }
+    }
 
     private void publishStandardRoot(Path coreDirectory) throws IOException {
         ProtosObjectValue object = ProtosObjectValue.rootObject();
@@ -1241,7 +1264,7 @@ public final class ProtosCoreBootstrap {
                     pending, object.localSlotsSnapshot().values().toArray());
             if (object instanceof ProtosClosureValue closure) {
                 if (detachExecutables
-                        && closure.definition() != null
+                        && closure.hasSourceDefinitionForRuntime()
                         && closure.preparedExecutionPlanOrNullForRuntime() != null
                         && !closure.hasNativeBody()) {
                     closure.detachExecutionPlanForGlobalPublicationForRuntime();

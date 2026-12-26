@@ -312,7 +312,6 @@ final class CanonicalToBytecodeLowerer {
                 region.parameters(),
                 region.ownLocals(),
                 region.layout(),
-                region.callback().definition(),
                 region.callback().plan());
         emitRegionCreatorActivation(builder, region);
         builder.endPublishInlineCallbackActivation();
@@ -348,6 +347,13 @@ final class CanonicalToBytecodeLowerer {
                     .addInstrumentation(ProtosBytecodeRootNode.InstrumentCall.class)
                     .addInstrumentation(ProtosBytecodeRootNode.InstrumentCallReturn.class)
                     .build();
+
+    /** The configuration every source group is first parsed with. */
+    static BytecodeConfig parseConfig() {
+        return ProtosExperimentalTraceHooks.ENABLED
+                ? EXPERIMENTAL_TRACE_CONFIG
+                : BytecodeConfig.DEFAULT;
+    }
 
     /*
      * I096-B1 (PLAT057-B) per-root lowering state, recomputed from the
@@ -437,7 +443,19 @@ final class CanonicalToBytecodeLowerer {
             ProtosLanguage language,
             Source source,
             CanonicalBindingAnalysis inheritedBindingAnalysis) {
-        this(language, source, inheritedBindingAnalysis, null);
+        this(language, source, inheritedBindingAnalysis, ProtosObjectValue.rootObject().isFrozen());
+    }
+
+    /**
+     * {@code standardObjectPublished}: the publication phase to lower for. Only code that never
+     * executes, or that waits for that phase, is lowered for a phase other than the current one.
+     */
+    CanonicalToBytecodeLowerer(
+            ProtosLanguage language,
+            Source source,
+            CanonicalBindingAnalysis inheritedBindingAnalysis,
+            boolean standardObjectPublished) {
+        this(language, source, inheritedBindingAnalysis, null, standardObjectPublished);
     }
 
     /* {@code declaration}: where the callback literal this lowers is declared, or null. */
@@ -445,12 +463,13 @@ final class CanonicalToBytecodeLowerer {
             ProtosLanguage language,
             Source source,
             CanonicalBindingAnalysis inheritedBindingAnalysis,
-            DeclarationContext declaration) {
+            DeclarationContext declaration,
+            boolean standardObjectPublished) {
         this.currentDeclarationContext = declaration;
         this.language = Objects.requireNonNull(language, "language");
         this.source = Objects.requireNonNull(source, "source");
         this.inheritedBindingAnalysis = inheritedBindingAnalysis;
-        this.standardObjectPublished = ProtosObjectValue.rootObject().isFrozen();
+        this.standardObjectPublished = standardObjectPublished;
     }
 
     /**
@@ -808,7 +827,9 @@ final class CanonicalToBytecodeLowerer {
             CanonicalBindingAnalysis analysis,
             DeclarationContext declaration) {
         CanonicalToBytecodeLowerer lowerer =
-                new CanonicalToBytecodeLowerer(language, source, analysis, declaration);
+                new CanonicalToBytecodeLowerer(
+                        language, source, analysis, declaration,
+                        ProtosObjectValue.rootObject().isFrozen());
         ProtosBytecodeRootNode root = lowerer.lowerClosureActivationRoot(definition);
         return ProtosClosureExecutionPlan.bytecode(
                 definition,
@@ -904,9 +925,7 @@ final class CanonicalToBytecodeLowerer {
             BytecodeRootNodes<ProtosBytecodeRootNode> roots =
                     ProtosBytecodeRootNodeGen.create(
                             language,
-                            ProtosExperimentalTraceHooks.ENABLED
-                                    ? EXPERIMENTAL_TRACE_CONFIG
-                                    : BytecodeConfig.DEFAULT,
+                            parseConfig(),
                             builder -> {
                                 java.util.Set<CanonicalClosure> savedLoweredThisParse =
                                         closureRootsLoweredThisParse;
@@ -3207,7 +3226,7 @@ final class CanonicalToBytecodeLowerer {
             ProtosClosureExecutionPlanCell plan) {
         if (inlineRegionLiteral(closure)) {
             // a callback literal is always declared over this frame.
-            builder.beginMaterializeDeclaredCallback(closure, plan);
+            builder.beginMaterializeDeclaredCallback(plan);
             emitCurrentActivation(builder);
             builder.endMaterializeDeclaredCallback();
             return;
@@ -9676,10 +9695,9 @@ final class CanonicalToBytecodeLowerer {
                     CanonicalCompilationFacts.requiresInheritedLexicalEnvironment(
                             closure, currentRootAnalysis),
                     compilationFacts.mayObserveReturnHome(closure),
-                    closure,
                     plan);
         } else {
-            builder.beginMaterializeClosure(closure, plan);
+            builder.beginMaterializeClosure(plan);
             emitCurrentActivation(builder);
         }
         return cells;
@@ -9747,7 +9765,6 @@ final class CanonicalToBytecodeLowerer {
                         currentInlineContextParameters,
                         currentInlineContextOwnLocals,
                         currentInlineContextLayout,
-                        currentInlineContextCallback.definition(),
                         currentInlineContextCallback.plan());
                 emitRegionCreatorActivation(builder, currentRegionActivation);
                 builder.endPublishInlineCallbackContext();
@@ -11871,7 +11888,7 @@ final class CanonicalToBytecodeLowerer {
     private void emitDeclaredCallback(
             ProtosBytecodeRootNodeGen.Builder builder, CanonicalClosure callback) {
         ProtosClosureExecutionPlanCell plan = bytecodeClosurePlan(builder, callback);
-        builder.beginMaterializeDeclaredCallback(callback, plan);
+        builder.beginMaterializeDeclaredCallback(plan);
         emitCurrentActivation(builder);
         builder.endMaterializeDeclaredCallback();
     }

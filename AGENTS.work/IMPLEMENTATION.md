@@ -13,7 +13,7 @@ specification even during 0.1. Report accidental behavior that contradicts it.
 - Assess scope before coding and throughout. For large, risky, uncertain
   or expanding work, read DECOMPOSITION.md before proceeding. Split
   automatically at independently valid boundaries when warranted.
-- Experimental I190-A frontend, seed or launcher work → BOOTSTRAP.md.
+- Lexer, parser or Surface tree changes, or the frontend seed → BOOTSTRAP.md.
 - Before validation or selecting coverage → VALIDATION.md.
 - Implementation versioning and changelog, including integration
   finalization and archive policy → VERSIONING.md. Ordinary PR fragments

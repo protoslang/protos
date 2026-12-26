@@ -19,7 +19,6 @@ package com.guillermomolina.protos.execution;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.guillermomolina.protos.analysis.ProtosDocumentSnapshot;
-import com.guillermomolina.protos.analysis.ProtosStaticAnalysisCore;
 import com.guillermomolina.protos.runtime.ProtosActivation;
 import com.guillermomolina.protos.runtime.ProtosActor;
 import com.guillermomolina.protos.runtime.ProtosProcessRuntime;
@@ -376,7 +375,7 @@ final class ProtosReplLexicalObservationTest {
 
             // A computed receiver is never a proven site, so nothing runs.
             String computed = "makeProbe().to";
-            assertTrue(new ProtosStaticAnalysisCore().memberCompletionSite(
+            assertTrue(ProtosTestFrontend.analysis().memberCompletionSite(
                     new ProtosDocumentSnapshot("memory:/d228.protos", 0, computed),
                     computed.length()).isEmpty());
 

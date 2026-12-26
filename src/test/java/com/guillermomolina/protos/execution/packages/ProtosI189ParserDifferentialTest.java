@@ -33,7 +33,7 @@ import org.junit.jupiter.api.function.Executable;
 
 /**
  * Differential tests of the Protos-native parser of the source-analysis Standard Library against the
- * existing Java tooling parser, used only as a test oracle through {@link SurfaceParserOracle}.
+ * compiler frontend, used as a test oracle through {@link SurfaceParserOracle}.
  *
  * <p>The guest parser runs through the hosted direct-file route in the independent fixture's
  * {@code parse} modes; many sources are batched into one hosted direct-file execution. Accepted
@@ -128,8 +128,8 @@ final class ProtosI189ParserDifferentialTest extends ProtosI185SourceLexerTestSu
             "return * 2\nobject.return(x)\n(return)(x)\nreturn[0] = x\nreturn[0].name = x",
             "return[0].name: x\nreturn // c\nx\nreturn %{ a: 1 }\nreturn.foo()",
             // Normative mutation exclusion applies to all structural member
-            // suffixes. Keep these visible: the existing Java cursor currently
-            // handles only an immediately following IDENTIFIER after DOT.
+            // suffixes. Keep these visible: the former Java cursor
+            // handled only an immediately following IDENTIFIER after DOT.
             "return[0].true = x",
             "return[0].\nname = x",
             "return[0].this = x\nreturn[0].context = x\nreturn[0].super = x",
@@ -160,7 +160,7 @@ final class ProtosI189ParserDifferentialTest extends ProtosI185SourceLexerTestSu
             "match(s) { b }", "match(s) { a: 1, b: 2 }", "(a, b)", "x: (a, b)", "(a, b).name",
             "a + b: c", "f() = 1", "(a): 1", "((((", ")))", "([)]", "x => { b } until(c)");
 
-    /** Exact guest outcomes fixed by the parser contract, independent of the Java oracle. */
+    /** Exact guest outcomes fixed by the parser contract, independent of the oracle. */
     static final List<String[]> NORMATIVE = List.of(
             new String[] {"a b", "PARSE SYNTAX UNEXPECTED_TOKEN 2 3"},
             new String[] {"f(", "PARSE SYNTAX UNEXPECTED_EOF 2 2"},
@@ -173,7 +173,7 @@ final class ProtosI189ParserDifferentialTest extends ProtosI185SourceLexerTestSu
             new String[] {"x", "PARSE OK (Program 0 1 [(Name 0 1 eA)])"});
 
     @Test
-    void boundedGrammarCorpusMatchesTheJavaOracleInOneHostedRun() throws Exception {
+    void boundedGrammarCorpusMatchesTheFrontendInOneHostedRun() throws Exception {
         List<String> sources = new ArrayList<>();
         sources.addAll(VALID);
         sources.addAll(INVALID);
@@ -204,7 +204,7 @@ final class ProtosI189ParserDifferentialTest extends ProtosI185SourceLexerTestSu
 
     /** Private repository-source contracts; public contracts have canonical library ownership. */
     @Test
-    void privateUnicodeAndArrayBuilderContracts() throws Exception {
+    void privateSourceContracts() throws Exception {
         List<String> lines = run(Path.of("protos"), "SourceWhitebox.protos", List.of("contracts"))
                 .requireCompleted().lines();
         assertTrue(!lines.isEmpty(), "missing contract output");
@@ -212,14 +212,14 @@ final class ProtosI189ParserDifferentialTest extends ProtosI185SourceLexerTestSu
         java.util.regex.Matcher counts = java.util.regex.Pattern.compile(
                 "SUMMARY suites=(\\d+) total=(\\d+) passed=(\\d+) failed=(\\d+)").matcher(summary);
         assertTrue(counts.matches(), "missing or truncated SUMMARY: " + summary);
-        assertEquals(2, Long.parseLong(counts.group(1)), "white-box suite count");
+        assertEquals(3, Long.parseLong(counts.group(1)), "white-box suite count");
         long passed = lines.stream().filter(line -> line.startsWith("PASS ")).count();
         assertTrue(passed > 0, "no contracts executed");
         assertEquals(passed, Long.parseLong(counts.group(2)), "total contract count");
         assertEquals(passed, Long.parseLong(counts.group(3)), "passed contract count");
         assertEquals(0, Long.parseLong(counts.group(4)), "failed contracts");
         assertTrue(lines.stream().noneMatch(line -> line.startsWith("FAIL ")), "contract failure");
-        for (String suite : List.of("UnicodeContract", "ArrayBuilderContract")) {
+        for (String suite : List.of("UnicodeContract", "ArrayBuilderContract", "FrontendMaterialization")) {
             assertTrue(lines.stream().anyMatch(line -> line.startsWith("PASS " + suite + ": ")),
                     "no executed tests for " + suite);
         }
@@ -233,7 +233,7 @@ final class ProtosI189ParserDifferentialTest extends ProtosI185SourceLexerTestSu
     }
 
     @Test
-    void boundedFrontendSourcesMatchTheJavaParser() throws Exception {
+    void boundedFrontendSourcesMatchTheFrontend() throws Exception {
         List<Path> paths = List.of(SOURCE_LIBRARY.resolve("lexer/module.protos"),
                 SOURCE_LIBRARY.resolve("highlight/module.protos"),
                 SOURCE_LIBRARY.resolve("parser/module.protos"),
@@ -251,12 +251,12 @@ final class ProtosI189ParserDifferentialTest extends ProtosI185SourceLexerTestSu
     /**
      * Explicit acceptance gate: every applicable repository {@code .protos} file, including the
      * parser's and lexer's own sources, and every {@code protos} fenced block found by the
-     * Standard Library CommonMark parser, compared with the Java oracle. Enable with
+     * Standard Library CommonMark parser, compared with the compiler frontend. Enable with
      * {@code -Dprotos.sourceParser.exhaustive=true}.
      */
     @Test
     @EnabledIfSystemProperty(named = EXHAUSTIVE, matches = "true")
-    void exhaustiveRepositoryCorpusMatchesTheJavaOracle() throws Exception {
+    void exhaustiveRepositoryCorpusMatchesTheFrontend() throws Exception {
         List<Path> corpus = new ArrayList<>();
         corpus.add(Path.of("protos", "SourceWhitebox.protos"));
         for (Path root : CORPUS_ROOTS) {
@@ -523,10 +523,10 @@ final class ProtosI189ParserDifferentialTest extends ProtosI185SourceLexerTestSu
         SurfaceParserOracle.Outcome oracle = SurfaceParserOracle.parse(source);
         if (expect == Expect.VALID) {
             assertEquals(SurfaceParserOracle.Status.OK, oracle.status(),
-                    label + ": fixture labelled VALID is rejected by the Java parser");
+                    label + ": fixture labelled VALID is rejected by the compiler frontend");
         } else if (expect == Expect.INVALID) {
             assertEquals(SurfaceParserOracle.Status.SYNTAX, oracle.status(),
-                    label + ": fixture labelled INVALID is not a Java syntax rejection");
+                    label + ": fixture labelled INVALID is not a syntax rejection");
         }
         switch (oracle.status()) {
             case OK -> {
@@ -536,9 +536,9 @@ final class ProtosI189ParserDifferentialTest extends ProtosI185SourceLexerTestSu
                 }
             }
             case LEXICAL -> assertTrue(guest.startsWith("PARSE LEXICAL "),
-                    label + ": the Java lexer rejects the source but the guest answered " + guest);
+                    label + ": the compiler frontend rejects the source but the guest answered " + guest);
             case SYNTAX -> assertTrue(guest.startsWith("PARSE SYNTAX "),
-                    label + ": the Java parser rejects the source but the guest answered "
+                    label + ": the compiler frontend rejects the source but the guest answered "
                             + abbreviate(guest));
         }
     }

@@ -71,7 +71,7 @@ final class ProtosPerf006B5ABytecodeDebuggerScopeTest {
                     /* Test-only construction combines the existing deferred supplier with a valid
                      * template. Detachment discards its physical plan before observation. */
                     var constructor = ProtosClosureValue.class.getDeclaredConstructor(
-                            original.definition().getClass(), List.class, Object.class,
+                            ProtosClosureDefinition.class, List.class, Object.class,
                             ProtosObjectValue.class,
                             com.guillermomolina.protos.runtime.control.ProtosReturnHome.class,
                             com.guillermomolina.protos.runtime.ProtosPrelude.class,
@@ -87,7 +87,7 @@ final class ProtosPerf006B5ABytecodeDebuggerScopeTest {
                         throw new AssertionError("debugger observation prepared executable code");
                     };
                     ProtosClosureValue deferred = constructor.newInstance(
-                            original.definition(), List.of(), original.capturedReceiver(), null, null,
+                            original.sourceDefinitionOrNullForRuntime(), List.of(), original.capturedReceiver(), null, null,
                             owner.numericFactoryPreludeForRuntime(), original.executionPlan().orElseThrow(),
                             null, null, rematerializer, null,
                             original.declarationFrameOrNullForRuntime());

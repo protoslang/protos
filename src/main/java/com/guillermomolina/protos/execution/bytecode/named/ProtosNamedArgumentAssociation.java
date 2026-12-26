@@ -19,8 +19,6 @@ package com.guillermomolina.protos.execution;
 
 import com.guillermomolina.protos.runtime.ProtosClosureValue;
 import com.guillermomolina.protos.runtime.ProtosNullValue;
-import com.guillermomolina.protos.semantic.ast.CanonicalClosure;
-import com.guillermomolina.protos.semantic.ast.CanonicalParameter;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.nodes.ExplodeLoop;
 import java.util.ArrayList;
@@ -114,7 +112,7 @@ final class ProtosNamedArgumentAssociation {
          * <p>There is never a rest suffix: positional arguments that reach
          * the rest parameter occupy every other one, so any name collides.
          */
-        Object[] placedArguments(List<CanonicalParameter> parameters) {
+        Object[] placedArguments(List<ProtosClosureDefinition.Parameter> parameters) {
             int length = values.length;
             while (length > 0 && !present[length - 1]) {
                 length--;
@@ -123,7 +121,7 @@ final class ProtosNamedArgumentAssociation {
             for (int index = 0; index < length; index++) {
                 if (present[index]) {
                     placed[index] = values[index];
-                } else if (parameters.get(index).defaultValue().isEmpty()) {
+                } else if (!parameters.get(index).hasDefault()) {
                     placed[index] = ProtosNullValue.INSTANCE;
                 }
             }
@@ -148,7 +146,7 @@ final class ProtosNamedArgumentAssociation {
         }
 
         /** Null when the association is invalid. */
-        static Placement ofOrNull(String[] labels, List<CanonicalParameter> parameters) {
+        static Placement ofOrNull(String[] labels, List<ProtosClosureDefinition.Parameter> parameters) {
             // The indices take the place of the values, so there is one
             // definition of the association rules.
             List<Integer> positional = new ArrayList<>();
@@ -200,7 +198,7 @@ final class ProtosNamedArgumentAssociation {
      * Their ordinals never shift to fill holes left by named arguments.
      */
     static Association associate(
-            List<CanonicalParameter> parameters,
+            List<ProtosClosureDefinition.Parameter> parameters,
             List<?> positional,
             List<NamedValue> named) {
         Objects.requireNonNull(parameters, "parameters");
@@ -357,7 +355,7 @@ final class ProtosNamedArgumentAssociation {
             return null;
         }
 
-        CanonicalClosure definition = selected.definition();
+        ProtosClosureDefinition definition = selected.sourceDefinitionOrNullForRuntime();
         if (definition == null) {
             return null;
         }
