@@ -444,6 +444,9 @@ final class ProtosLanguageContext {
 
     Source materializeModuleSource(ProtosModuleSource source) {
         Objects.requireNonNull(source, "source");
+        if (compilerContext) {
+            return compilerSource(source.key().canonicalId(), source.characters());
+        }
         Path physicalPath = source.physicalPath().orElse(null);
         if (physicalPath != null) {
             return materializeFileSource(physicalPath, source.characters());
@@ -451,23 +454,31 @@ final class ProtosLanguageContext {
         return source.literalSource();
     }
 
-    Source materializeFileSource(Path path, CharSequence characters) {
-        Path exact = Objects.requireNonNull(path, "path").toAbsolutePath().normalize();
-        Objects.requireNonNull(characters, "characters");
-        if (compilerContext) {
-            /*
-             * The private compiler Context reads only trusted packaged implementation
-             * resources and has no I/O permission. The Source keeps the exact identity and
-             * characters, is never shared through the language's Source cache with an
-             * application Context, and is internal: tools never see it.
-             */
-            return Source.newBuilder(ProtosLanguage.ID, characters, exact.toString())
-                    .uri(exact.toUri())
+    /**
+     * A source of the private compiler Context, which reads only trusted packaged implementation
+     * resources and has no I/O permission. Its name is its identity. It is never shared through
+     * Truffle's Source cache with an application Context, and is internal: tools never see it.
+     */
+    private static Source compilerSource(String name, CharSequence characters) {
+        try {
+            return Source.newBuilder(ProtosLanguage.ID, characters, name)
+                    .uri(new java.net.URI("protos-compiler", name, null))
                     .mimeType(ProtosLanguage.MIME_TYPE)
                     .cached(false)
                     .internal(true)
                     .build();
+        } catch (java.net.URISyntaxException invalid) {
+            throw new IllegalArgumentException("compiler source has no URI form", invalid);
         }
+    }
+
+    Source materializeFileSource(Path path, CharSequence characters) {
+        Objects.requireNonNull(path, "path");
+        Objects.requireNonNull(characters, "characters");
+        if (compilerContext) {
+            return compilerSource(path.toString().replace('\\', '/'), characters);
+        }
+        Path exact = path.toAbsolutePath().normalize();
         if (hostExecutionContext == null && standardEmbedding) {
             /*
              * PLAT054: the host owns this Context's I/O policy, which Protos cannot widen. Core and

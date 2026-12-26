@@ -37,7 +37,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
@@ -88,6 +87,8 @@ final class ProtosCompilerFrontend {
             Object parserLimitError,
             Object lexicalError,
             Object lexerLimitError) {}
+
+
 
     private final ProtosLanguageContext owner;
     private final ReentrantLock lock = new ReentrantLock();
@@ -141,7 +142,8 @@ final class ProtosCompilerFrontend {
     @TruffleBoundary
     boolean isStandardObjectSource(CharSequence characters) throws IOException {
         String selected = admit(characters);
-        String standard = Files.readString(library().resolve("core").resolve("Object.protos"));
+        String standard = ProtosCoreResource.readPackagedSource(
+                ProtosCoreResource.packagedSourceName("core/Object.protos"));
         return entered(() -> Boolean.TRUE.equals(
                 invoke(compiler.sameObjectSource(), selected, text(standard), text(selected))));
     }
@@ -191,12 +193,6 @@ final class ProtosCompilerFrontend {
     }
 
     private Compiler initialize() {
-        Path library;
-        try {
-            library = library();
-        } catch (IOException unavailable) {
-            throw new UncheckedIOException("Protos frontend resources unavailable", unavailable);
-        }
         TruffleContext context = owner.env()
                 .newInnerContextBuilder(ProtosLanguage.ID)
                 .initializeCreatorContext(true)
@@ -210,7 +206,7 @@ final class ProtosCompilerFrontend {
                 .err(OutputStream.nullOutputStream())
                 .build();
         try {
-            return callEntered(context, () -> load(context, library));
+            return callEntered(context, () -> load(context));
         } catch (RuntimeException | Error failed) {
             // A cancelled Context completes its own closure.
             if (!context.isCancelling() && !context.isClosed()) {
@@ -220,20 +216,17 @@ final class ProtosCompilerFrontend {
         }
     }
 
-    /** The Standard Library distributed with this application, never the selected one. */
-    private Path library() throws IOException {
-        return ProtosCoreResource.unpackedRootForRuntime(owner.env())
-                .resolve(ProtosCoreResource.LIBRARY_DIRECTORY);
-    }
-
-    private static Compiler load(TruffleContext context, Path library) {
+    private static Compiler load(TruffleContext context) {
         ProtosLanguageContext.current().installSourceRecognizer(
                 ProtosCompilerFrontend::rejectUnprepared, true);
         ProtosActivation activation;
         try {
-            activation = new ProtosCoreBootstrap()
-                    .bootstrap(library.resolve("core"),
-                            new ProtosStandardLibraryModuleResolver(library))
+            // The library distributed in the application, never the selected Core.
+            activation = new ProtosCoreBootstrap(new ProtosSourceFileLoader(
+                            path -> ProtosCoreResource.readPackagedSource(
+                                    path.toString().replace('\\', '/'))))
+                    .bootstrap(Path.of(ProtosCoreResource.packagedSourceName("core")),
+                            ProtosStandardLibraryModuleResolver.packaged())
                     .newModuleActivation();
         } catch (IOException unavailable) {
             throw new UncheckedIOException("Protos frontend resources unavailable", unavailable);

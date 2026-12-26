@@ -63,6 +63,7 @@ public final class ProtosStandardLibraryModuleResolver implements ProtosModuleRe
                     "LPT8",
                     "LPT9");
 
+    /* Null when the library is read from the application itself. */
     private final Path libraryRoot;
 
     public ProtosStandardLibraryModuleResolver(Path libraryRoot) {
@@ -70,6 +71,15 @@ public final class ProtosStandardLibraryModuleResolver implements ProtosModuleRe
                 Objects.requireNonNull(libraryRoot, "libraryRoot")
                         .toAbsolutePath()
                         .normalize();
+    }
+
+    private ProtosStandardLibraryModuleResolver() {
+        this.libraryRoot = null;
+    }
+
+    /** The resolver of the library packaged in the application, read without a filesystem. */
+    static ProtosStandardLibraryModuleResolver packaged() {
+        return new ProtosStandardLibraryModuleResolver();
     }
 
     /** Canonical MODULE identity of {@code std:<logicalName>}; performs no file access. */
@@ -90,17 +100,24 @@ public final class ProtosStandardLibraryModuleResolver implements ProtosModuleRe
                             () -> new IOException("relative SOURCE import requires an importer"));
             String sourcePath =
                     resolveRelativeSourcePath(owningDirectory(importer), exactSpecifier);
-            sourceFile(sourcePath);
+            if (libraryRoot != null) {
+                sourceFile(sourcePath);
+            }
             return ProtosModuleKey.source(PREFIX + sourcePath);
         }
         String logicalName = requireModuleLogicalName(exactSpecifier);
-        moduleInitializer(logicalName);
+        if (libraryRoot != null) {
+            moduleInitializer(logicalName);
+        }
         return moduleKey(logicalName);
     }
 
     @Override
     public ProtosModuleSource loadSource(ProtosModuleKey key) throws IOException {
         Objects.requireNonNull(key, "key");
+        if (libraryRoot == null) {
+            return packagedSource(key);
+        }
         if (key.isModule()) {
             return ProtosModuleSource.fromPath(
                     key, moduleInitializer(requireModuleLogicalName(key.canonicalId())));
@@ -109,6 +126,16 @@ public final class ProtosStandardLibraryModuleResolver implements ProtosModuleRe
             return ProtosModuleSource.fromPath(key, sourceFile(requireSourcePath(key)));
         }
         throw new IOException("standard-library resolver owns only MODULE and SOURCE keys");
+    }
+
+    private static ProtosModuleSource packagedSource(ProtosModuleKey key) throws IOException {
+        String relative = key.isModule()
+                ? requireModuleLogicalName(key.canonicalId()) + "/" + MODULE_INITIALIZER
+                : requireSourcePath(key);
+        return ProtosModuleSource.fromCharacters(
+                key,
+                ProtosCoreResource.readPackagedSource(
+                        ProtosCoreResource.packagedSourceName(relative)));
     }
 
     /** True when {@code key} is a Standard Library MODULE or SOURCE identity. */

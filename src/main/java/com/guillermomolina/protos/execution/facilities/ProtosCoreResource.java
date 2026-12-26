@@ -18,6 +18,9 @@ package com.guillermomolina.protos.execution;
 
 import com.oracle.truffle.api.InternalResource;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -63,6 +66,27 @@ final class ProtosCoreResource implements InternalResource {
                                 .getPath())
                 .toAbsolutePath()
                 .normalize();
+    }
+
+    /** Name of the resource that holds the library source {@code relative}. */
+    static String packagedSourceName(String relative) {
+        return RESOURCE_ROOT.resolve(LIBRARY_DIRECTORY).resolve(relative)
+                .toString()
+                .replace('\\', '/');
+    }
+
+    /**
+     * The characters of the packaged library source with this {@link #packagedSourceName name},
+     * read from the application itself without unpacking anything.
+     */
+    static String readPackagedSource(String name) throws IOException {
+        try (InputStream source =
+                ProtosCoreResource.class.getClassLoader().getResourceAsStream(name)) {
+            if (source == null) {
+                throw new NoSuchFileException(name);
+            }
+            return new String(source.readAllBytes(), StandardCharsets.UTF_8);
+        }
     }
 
     @Override

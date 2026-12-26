@@ -26,11 +26,25 @@ import java.nio.file.Path;
 import java.util.Objects;
 
 public final class ProtosSourceFileLoader {
-    public ProtosSourceFileLoader() {}
+    /** Reads the characters of one Core source. */
+    @FunctionalInterface
+    interface Reader {
+        String read(Path path) throws IOException;
+    }
+
+    private final Reader reader;
+
+    public ProtosSourceFileLoader() {
+        this(path -> Files.readString(path, StandardCharsets.UTF_8));
+    }
+
+    ProtosSourceFileLoader(Reader reader) {
+        this.reader = Objects.requireNonNull(reader, "reader");
+    }
 
     public CallTarget load(Path path) throws IOException {
         Objects.requireNonNull(path, "path");
-        String characters = Files.readString(path, StandardCharsets.UTF_8);
+        String characters = reader.read(path);
 
         ProtosLanguageContext context =
                 ProtosLanguageContext.currentIfEnteredForRuntime();
