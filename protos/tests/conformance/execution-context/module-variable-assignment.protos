@@ -1,0 +1,70 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+Assertions: import("std:test/assertions")
+Test: import("std:test/test")
+
+counter: 0
+module: context
+
+tests: [
+    // One case: each step depends on the state that the previous one leaves in
+    // this module, and the last one freezes it.
+    Test("module variable assignment follows the live module binding", () => {
+        index: 0
+        while(index < 1000) {
+            counter = counter + 1
+            index = index + 1
+        }
+        Assertions.require(counter == 1000)
+
+        counter = 0.5
+        Assertions.require(counter == 0.5)
+        counter = "text"
+        Assertions.require(counter == "text")
+        counter = null
+        Assertions.require(counter === null)
+
+        // The destination is selected before the value is evaluated. Removing it
+        // meanwhile makes the assignment fail without creating it again.
+        assign: (compute) => { counter = compute() }
+        round: 0
+        while(round < 100) {
+            assign(() => { round })
+            round = round + 1
+        }
+        Assertions.require(counter == 99)
+        Assertions.signals(Error, () => {
+            assign(() => {
+                module.removeSlot("counter")
+                5
+            })
+        })
+        Assertions.require(module.hasSlot("counter") === false)
+
+        module.counter: 7
+        assign(() => { 8 })
+        Assertions.require(counter == 8)
+
+        Assertions.signals(Error, () => {
+            assign(() => {
+                module.freeze()
+                9
+            })
+        })
+        Assertions.require(counter == 8)
+    })
+]
+tests.freeze()

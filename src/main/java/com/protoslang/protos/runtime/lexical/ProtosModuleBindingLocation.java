@@ -199,6 +199,18 @@ public final class ProtosModuleBindingLocation {
     }
 
     /**
+     * Assigns {@code value} through the caller's cached {@code putNode} and answers whether it
+     * did. Nothing changes and the answer is {@code false} when the context is frozen, its
+     * storage was replaced or the binding is absent; {@link #assign(Object)} then decides the
+     * outcome.
+     */
+    public boolean assignIfPresent(Object value, DynamicObject.PutNode putNode) {
+        return !context.isFrozen()
+                && hasCurrentStorage()
+                && putNode.executeIfPresent(store, key, value);
+    }
+
+    /**
      * Assigns {@code value} to the binding at this fixed location through
      * the context's authoritative assignment, so the stored representation
      * (an internal {@code long} for a signed-64 Integer), the frozen-context
