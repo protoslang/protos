@@ -16,6 +16,35 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.4.392
+
+- `PERF092`: `slice`, `take` and `drop` of `std:collections/array` no longer copy
+  the whole source Array to read a part of it. Their cost now depends on the size
+  of the result, and the cost of `zip` on the shorter Array. Arrays made by a
+  descendant of `Array`, and Arrays with their own `at`, `size` or `parent` slot,
+  are still copied in full. Results are still fresh, open and shallow.
+
+## 0.4.391
+
+- PERF091: Add an opt-in Regex benchmark, `protos/benchmarks/regex/Run.protos`,
+  that separates subject decoding, impossible start positions, active threads
+  and match construction.
+- PERF091: Speed up `std:regex/regex` searches: skip positions whose scalar
+  cannot begin a match, and stop keeping per-position counters and iteration
+  identities for `+` and `*` over bodies that always consume input. Threads now
+  advance in place, skipping states without effect, and allocate only when they
+  branch or consume a scalar. Matching results are unchanged.
+
+## 0.4.390
+
+- The development and CI image now includes the released Protos 0.4.387 Native
+  executable as `/usr/local/bin/protos`, installed by the official installer at
+  a pinned version. It is meant for repository automation; `bin/protos` still
+  runs the checkout. Python stays in the image.
+- Added `tools/unicode/generate_grapheme_unicode17_data.protos`, a Protos port of
+  the generator of the grapheme and width tables. The Python generator remains
+  the reference.
+
 ## 0.4.389
 
 - `GITHUB039`: a Pull Request can now open the next implementation minor
