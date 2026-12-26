@@ -1,0 +1,42 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// Compute the SHA-256 digest of text and write it in hexadecimal.
+//
+// Run:
+// bin/protos protos/examples/crypto/sha256-digest.protos
+//
+// A digest detects changes. It does not prove who wrote the data (use
+// hmac-sha256.protos) and must never store a password (use
+// password-argon2id.protos).
+
+SHA256: import("std:crypto/sha256")
+
+symbols: "0123456789abcdef"
+hexadecimal: (bytes) => {
+    result: ""
+    bytes.each((octet) => {
+        result = result + symbols[octet >> 4] + symbols[octet & 15]
+    })
+    result
+}
+
+// The digest works on Bytes, so choose the encoding of the text explicitly.
+checksum: (text) => hexadecimal(SHA256.digest(Encoding.UTF8.encode(text)))
+
+published: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+print(checksum("abc"))                          // the published value above
+print(checksum("abc") == published)             // true
+print(checksum("abd") == published)             // false

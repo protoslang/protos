@@ -239,7 +239,8 @@ protos -e 'print(process.args().size())' a b c
 
 `print(value)` is a host-provided convenience installed only in the initial
 CLI entry context, including the initial module of a source file started with
-`--service=<binding>`. It writes a line to Process stdout and is not a Core or
+`--service=<binding>` (there, only on `main` so far: the 0.4.387 prerelease does
+not provide it). It writes a line to Process stdout and is not a Core or
 standard Prelude binding. Closures defined in that context can capture it
 through ordinary lexical lookup. Imported SOURCEs and MODULE initializers have
 their own contexts and do not automatically receive the caller's local
@@ -267,6 +268,9 @@ your `PATH`:
 chmod +x hello
 ./hello first second
 ```
+
+The [`greet` example](../../../protos/examples/scripts/greet.protos) is a complete
+command.
 
 - `#!` must be the first two characters of the file. A byte order mark, a space,
   an empty line or a comment before it is an error.
@@ -803,7 +807,7 @@ refused grant (status `1`) never publishes it.
 |---|---|
 | `0` | The program completed without selecting another status |
 | `0`–`255` | The program completed and selected this status with `process.setExitCode(code)` |
-| `1` | Syntax error, uncaught Error (`Error: ...` on stderr), unreadable source file, or a `--allow-filesystem` directory that cannot be provisioned (with or without the publication assurance) |
+| `1` | Syntax error, uncaught Error (`Error: ...` on stderr), unreadable source file, a `--allow-filesystem` directory that cannot be provisioned (with or without the publication assurance), or an `--allow-execution` grant that cannot be provisioned |
 | `2` | Command-line usage error (`protos: <message>` and `Try 'protos --help'.` on stderr) |
 | `70` | Internal error in the toolchain itself |
 | `130` | The program was interrupted by SIGINT under `--cooperative-interrupt` and did not fail |
@@ -829,12 +833,13 @@ cat main.protos | protos format
 `format` reads one whole UTF-8 document from the file, or from stdin when no
 file is given, and writes its canonical form to stdout. It **never modifies
 files**, never executes the source, and does not resolve imports. There are no
-style options: the canonical style is fixed.
+style options: the canonical style is fixed. Before writing, it checks that the
+result keeps the meaning, comments and other details of the source.
 
 | Status | Meaning |
 |---|---|
 | `0` | Formatted output written |
-| `1` | Invalid source (echoed unchanged on stdout, diagnostic on stderr), or unreadable / non-UTF-8 input |
+| `1` | Invalid source, or a result that would not preserve it (source echoed unchanged on stdout, diagnostic on stderr), or unreadable / non-UTF-8 input |
 | `2` | Usage error (for example more than one file) |
 | `70` | Internal formatter error |
 

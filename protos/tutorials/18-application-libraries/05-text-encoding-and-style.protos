@@ -21,6 +21,8 @@
 
 UTF8: import("std:text/utf8")
 UTF16LE: import("std:text/utf16le")
+UTF16BE: import("std:text/utf16be")
+Latin1: import("std:text/latin1")
 Base64url: import("std:text/base64url")
 Style: import("std:text/style")
 StyledText: import("std:text/styled_text")
@@ -36,6 +38,14 @@ utf16: UTF16LE.encode(text)
 print(utf16.size())                             // 14 bytes: the emoji is a surrogate pair
 print(UTF8.decode(utf8) == text)                // true
 print(UTF16LE.decode(utf16) == text)            // true
+
+// UTF-16BE stores the same units with the high byte first.
+print(utf16[0])                                 // 99: the low byte of "c"
+print(UTF16BE.encode(text)[1])                  // 99, now in second place
+
+// Latin-1 uses one byte per character, but it has no emoji.
+print(Latin1.encode("café").size())             // 4
+print(Error.handle(() => { Latin1.encode(text); "encoded" }, (error) => { "not in Latin-1" }))  // not in Latin-1
 
 // Invalid input is rejected rather than replaced.
 broken: UTF8.encode("a")

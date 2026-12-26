@@ -132,10 +132,9 @@ API. See the [inspection guide](inspect.md) and the
 
 The guides describe the **current source checkout**, not a fixed published
 distribution. Check the version and release notes of your installed toolchain
-before using newer APIs. For example, `std:io/commands` and the Path and file
-extensions were added after the 0.4.272 release baseline; current Screen,
-semantic UI and external-project Test Tool facilities also require a compatible
-toolchain. The [changelog](../../../CHANGELOG.md) and its
+before using newer APIs. For example, `std:text`, `hostPaths`,
+`process.setExitCode` and `execution.startGroup` are in the 0.4.387 prerelease
+but not in 0.4.317. The [changelog](../../../CHANGELOG.md) and its
 [pending fragments](../../../changelog/pending/) distinguish consolidated
 implementation history from changes awaiting release consolidation. Source
 analysis initially existed as the former first-party `protos-source` package

@@ -1,0 +1,57 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// Cut, search, split and join text with std:text.
+//
+// Every operation answers a new value; Strings never change. Positions count
+// Unicode scalars, as text[index] does.
+
+Text: import("std:text")
+Graphemes: import("std:text/graphemes")
+
+file: "package.toml"
+print(Text.endsWith(file, ".toml"))             // true
+print(Text.slice(file, 0, 7))                   // package
+
+// indexOf answers null when nothing is found, and can start later.
+print(Text.indexOf("banana", "an"))             // 1
+print(Text.indexOf("banana", "an", from: 2))    // 3
+print(Text.indexOf("banana", "x") === null)     // true
+
+// split keeps empty fields. splitFirst cuts only at the first separator.
+print(Text.split("a,,b", ",").size())           // 3
+pair: Text.splitFirst("greeting = a = b", "=")
+print(Text.trim(pair[0]))                       // greeting
+print(Text.trim(pair[1]))                       // a = b
+print(Text.splitFirst("no separator", "=") === null)  // true
+
+// lines accepts LF, CRLF and CR; a final line ending adds no empty line.
+rows: Text.lines("one\r\ntwo\n")
+print(rows.size())                              // 2
+print(Text.join(rows, " + "))                   // one + two
+
+// Split and join together replace every occurrence.
+print(Text.join(Text.split("a.b.c", "."), "/")) // a/b/c
+
+// An accent can be its own scalar. Grapheme boundaries say where a cut keeps
+// each visible character whole.
+word: "e\u{301}a"
+print(word.size())                              // 3
+boundaries: Graphemes.boundaries(word)
+print(boundaries.size())                        // 3: offsets 0, 2 and 3
+print(Text.slice(word, boundaries[1], boundaries[2]))  // a
+
+// Nothing is converted or clamped: a position outside the text is an Error.
+print(Error.handle(() => { Text.slice("abc", 0, 9) }, (error) => { "out of range" }))  // out of range

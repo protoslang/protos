@@ -25,6 +25,7 @@ instead.
 | Wait on a monotonic timer and observe work against an absolute deadline (`--allow-timing`) | `timing/deadline.protos` |
 | Hash and verify a password with explicit Argon2id entropy | `crypto/password-argon2id.protos` (requires `--allow-entropy`) |
 | Print a value | `hello-world.protos` |
+| Write a command with an interpreter line, arguments and an exit status | [`scripts/greet.protos`](scripts/greet.protos) |
 | Query the SQLite version with public `std:ffi` (`--foreign-provider-path`, see `ffi/README.md` and the [public guide](../../docs/guide/library/ffi.md)) | `ffi/sqlite-version-public.protos` |
 | Check whether a SQL statement is complete with public `std:ffi` (`--foreign-provider-path`) | `ffi/sqlite-complete-public.protos` |
 | Run a parameterized numeric SQLite query with public `std:ffi` (`--foreign-provider-path`) | `ffi/sqlite-numeric-query-public.protos` |
@@ -96,10 +97,13 @@ instead.
 | Route a request through an ActorGroup | `concurrency/actor-group-request.protos` |
 | Serve messages from the RootActor through a single-member GroupRef (RootActor service entry) | `actors/root-message-service.protos` |
 | Generate secure 16/32-byte secrets without printing secret material (`--allow-entropy`) | `entropy/secure-bytes.protos` |
+| Compute a SHA-256 digest and write it in hexadecimal (`std:crypto/sha256`) | [`crypto/sha256-digest.protos`](crypto/sha256-digest.protos) |
+| Write log lines to standard output, with optional color and your own sink (`std:logging/*`) | [`logging/console-log.protos`](logging/console-log.protos) |
 | Demonstrate complete HMAC-SHA256 authentication of explicit Bytes with a public RFC 4231 test key | `crypto/hmac-sha256.protos` |
 | Broker secure Bytes through a RootActor service and ActorRef (`--allow-entropy --service=service`) | `entropy/actor-broker.protos` |
 | Execute work in an isolated parallel domain | `concurrency/parallel-execution.protos` |
 | Encode, mutate, and decode bytes | `io/encoding-and-bytes.protos` |
+| Group small byte reads and writes in buffers (`std:io/buffered_reader`, `std:io/buffered_writer`) | [`io/buffered-bytes.protos`](io/buffered-bytes.protos) |
 | Answer one HTTP request and observe a rejected request (`std:http/server`) | `io/http-minimal-response.protos` |
 | Perform an HTTP GET over an application-opened TCP connection (`std:http/client`, requires `network`) | `io/http-get.protos` |
 | Host HTTP on loopback with explicit bounds and drain it (`std:http/host`, requires `network`) | `io/http-loopback-hosting.protos` with `io/http-echo-handler.protos` |
@@ -107,7 +111,7 @@ instead.
 | Verify a compact JWT and reject a tampered token without HTTP/network authority | `http/jwt-token-verification.protos` |
 | Dispatch requests by method and path with captured parameters (`std:http/router`) | `io/http-router.protos` |
 | Make one HTTPS request to a URL (`std:http/url_client`, requires `network` and `resolver`, manual) | `io/http-url-client.protos` |
-| Resolve a hostname without TCP (`--allow-resolver`, manual) | `io/resolver-only.protos` |
+| Resolve a hostname without TCP and handle a failed lookup (`std:network/resolvers`, `--allow-resolver`, manual) | `io/resolver-only.protos` |
 | Launch programs directly, read stdout/stderr as Bytes, feed stdin, terminate, wait and end a process group (`--allow-execution`, manual) | `io/external-execution.protos` |
 | Run one external command from a frozen description and report its verified exit status (`std:io/commands`, `--allow-execution`, manual) | `io/external-command.protos` |
 | Read a secret from the environment or a hidden terminal prompt (`--allow-execution`, manual terminal, Linux with `bash`) | `io/hidden-secret.protos` |
@@ -297,9 +301,8 @@ print-example sweep. It provides wall time, not monotonic timing or HTTP deadlin
 Run from the product root with `bin/protos <file>` unless noted. The
 authority-free examples print deterministic results; expected lines are
 written as comments next to their `print` calls, and the standalone-CLI
-learning-material regression executes them. `html/social-card.protos`,
-`markdown/article-preview.protos` and the `source/` examples need a build of
-current `main` (newer than the 0.4.252 distribution).
+learning-material regression executes them. The features they use are all in
+the 0.4.387 prerelease; an older installed version may lack some.
 
 - `modules/resolved-actor/main.protos` runs with `bin/protos`; its
   `worker.protos` is a bootstrap SOURCE, not an entry.
@@ -375,7 +378,7 @@ models, menus, both tab orientations, windows, tiling/cascade, maximize/restore,
 move/resize, scrollbars, keyboard viewport focus, overlays and explicit close
 requests. Menu callbacks record requests; the application processes them after
 `desktop.handle` releases the shared guard. Escape opens the menu; File/Quit
-exits, while closing the last window leaves File/New available. With vertical
+or Ctrl+Q exits, Ctrl+N opens a document, while closing the last window leaves File/New available. With vertical
 tabs, drag the sidebar divider with the left button or choose View/Resize
 sidebar, then use Left/Right to resize, Home/End to reach the limits, Enter to
 confirm and Escape to cancel; Help/About presents a titled overlay with a

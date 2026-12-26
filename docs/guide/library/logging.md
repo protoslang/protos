@@ -152,6 +152,9 @@ ColoredFormatter: import("std:logging/colored_formatter")
 colored: Logger(Level.INFO, TextSink(ColoredFormatter(ColorMode.ALWAYS, false), writer))
 ```
 
+The [console example](../../../protos/examples/logging/console-log.protos) joins
+these pieces: standard output, optional color and a sink of its own.
+
 ## Testing log output
 
 `MemorySink()` keeps the exact events; `events()` answers a fresh frozen Array
