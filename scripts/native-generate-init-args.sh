@@ -18,7 +18,7 @@ main() {
     classes_dir="${1:?classes directory required}"
     output="${2:?output file required}"
 
-    provider="com.guillermomolina.protos.execution.ProtosLanguageProvider"
+    provider="com.protoslang.protos.execution.ProtosLanguageProvider"
 
     provider_path="${classes_dir}/${provider//./\/}.class"
     if [[ ! -f "${provider_path}" ]]; then
@@ -30,8 +30,8 @@ main() {
     # package prefix: the interpreter, generated nodes, dispatchers and runtime
     # objects. CLI, tooling, LSP and third-party packages are not listed.
     build_time_packages=(
-        'com.guillermomolina.protos.execution'
-        'com.guillermomolina.protos.runtime'
+        'com.protoslang.protos.execution'
+        'com.protoslang.protos.runtime'
     )
 
     for package in "${build_time_packages[@]}"; do
@@ -45,9 +45,9 @@ main() {
     # Keep host native linkage and Unicode case tables out of the image heap.
     # Process-provider instances and library loading belong to execution time.
     run_time_classes=(
-        'com.guillermomolina.protos.execution.ProtosPosixProcessHandler'
-        'com.guillermomolina.protos.execution.ProtosLinuxConfinedFilesystemNative$Bridge'
-        'com.guillermomolina.protos.execution.ProtosRegexUnicodeFacility$CaseOrbits'
+        'com.protoslang.protos.execution.ProtosPosixProcessHandler'
+        'com.protoslang.protos.execution.ProtosLinuxConfinedFilesystemNative$Bridge'
+        'com.protoslang.protos.execution.ProtosRegexUnicodeFacility$CaseOrbits'
     )
 
     for class in "${run_time_classes[@]}"; do
@@ -61,7 +61,7 @@ main() {
     # The generic FFM provider, staged only into Native Image classes, is
     # initialized at run time: no Linker, Arena, loaded library or bound native
     # address may be created while the image is generated.
-    ffm_provider_package='com.guillermomolina.protos.ffm'
+    ffm_provider_package='com.protoslang.protos.ffm'
     if [[ -d "${classes_dir}/${ffm_provider_package//./\/}" ]]; then
         run_time_classes+=("${ffm_provider_package}")
     fi

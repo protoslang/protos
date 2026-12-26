@@ -140,7 +140,7 @@ driver could change command organization without moving package or test policy
 into Core or the host runtime.
 
 The current dispatch boundary can be inspected in
-[`ProtosCli.java`](../../../src/main/java/com/guillermomolina/protos/cli/ProtosCli.java).
+[`ProtosCli.java`](../../../src/main/java/com/protoslang/protos/cli/ProtosCli.java).
 
 ## Tool-local modules are private implementation structure
 
@@ -171,7 +171,7 @@ should be designed and published as an appropriate library surface rather than
 exposing Tool internals by accident.
 
 The current confinement mechanism is implemented by
-[`ProtosBundledToolModuleResolver`](../../../src/main/java/com/guillermomolina/protos/execution/modules/ProtosBundledToolModuleResolver.java).
+[`ProtosBundledToolModuleResolver`](../../../src/main/java/com/protoslang/protos/execution/modules/ProtosBundledToolModuleResolver.java).
 
 ## Policy belongs in Protos; irreducible mechanism stays below it
 

@@ -3,7 +3,7 @@
   "description": "Exact topology of every determinate PE-safe LocalRangeAccessor sink (receiver and BytecodeNode provenance). Risks are never baselined.",
   "entries": [
     {
-      "path": "src/main/java/com/guillermomolina/protos/execution/bytecode/activation/ProtosBytecodeLexicalFrameView.java",
+      "path": "src/main/java/com/protoslang/protos/execution/bytecode/activation/ProtosBytecodeLexicalFrameView.java",
       "class": "ProtosBytecodeLexicalFrameView",
       "method": "removeBinding(String)",
       "operation": "clear",
@@ -15,7 +15,7 @@
       "pe_reachability": "BOUNDARY_CUT"
     },
     {
-      "path": "src/main/java/com/guillermomolina/protos/execution/bytecode/activation/ProtosBytecodeRootNode.java",
+      "path": "src/main/java/com/protoslang/protos/execution/bytecode/activation/ProtosBytecodeRootNode.java",
       "class": "ProtosBytecodeRootNode.CopySuppliedArguments",
       "method": "perform(LocalRangeAccessor,VirtualFrame,BytecodeNode)",
       "operation": "setObject",
@@ -27,7 +27,7 @@
       "pe_reachability": "PE_REACHABLE"
     },
     {
-      "path": "src/main/java/com/guillermomolina/protos/execution/bytecode/activation/ProtosBytecodeRootNode.java",
+      "path": "src/main/java/com/protoslang/protos/execution/bytecode/activation/ProtosBytecodeRootNode.java",
       "class": "ProtosBytecodeRootNode.ResetInlineCallbackLocals",
       "method": "perform(LocalRangeAccessor,VirtualFrame,BytecodeNode)",
       "operation": "clear",

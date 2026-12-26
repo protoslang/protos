@@ -52,34 +52,34 @@ PACKAGE_PREFIXES = (
 TEST_TOOL_PREFIXES = ("protos/tools/test/",)
 
 PACKAGE_TEST_GLOBS = (
-    "src/test/java/com/guillermomolina/protos/execution/tools/package/ProtosPackage*Test.java",
-    "src/test/java/com/guillermomolina/protos/execution/integration/packages/ProtosPackage*Test.java",
-    "src/test/java/com/guillermomolina/protos/execution/integration/modules/ProtosPackage*Test.java",
-    "src/test/java/com/guillermomolina/protos/execution/tools/test/execution/ProtosTestToolPackage*Test.java",
-    "src/test/java/com/guillermomolina/protos/execution/packages/ProtosPackage*Test.java",
-    "src/test/java/com/guillermomolina/protos/execution/packages/ProtosExternalPackage*Test.java",
-    "src/test/java/com/guillermomolina/protos/execution/workspace/ProtosWorkspace*Test.java",
-    "src/test/java/com/guillermomolina/protos/execution/ProtosPackage*Test.java",
-    "src/test/java/com/guillermomolina/protos/execution/ProtosExternalPackage*Test.java",
-    "src/test/java/com/guillermomolina/protos/execution/ProtosWorkspace*Test.java",
-    "src/test/java/com/guillermomolina/protos/cli/ProtosWorkspace*Test.java",
+    "src/test/java/com/protoslang/protos/execution/tools/package/ProtosPackage*Test.java",
+    "src/test/java/com/protoslang/protos/execution/integration/packages/ProtosPackage*Test.java",
+    "src/test/java/com/protoslang/protos/execution/integration/modules/ProtosPackage*Test.java",
+    "src/test/java/com/protoslang/protos/execution/tools/test/execution/ProtosTestToolPackage*Test.java",
+    "src/test/java/com/protoslang/protos/execution/packages/ProtosPackage*Test.java",
+    "src/test/java/com/protoslang/protos/execution/packages/ProtosExternalPackage*Test.java",
+    "src/test/java/com/protoslang/protos/execution/workspace/ProtosWorkspace*Test.java",
+    "src/test/java/com/protoslang/protos/execution/ProtosPackage*Test.java",
+    "src/test/java/com/protoslang/protos/execution/ProtosExternalPackage*Test.java",
+    "src/test/java/com/protoslang/protos/execution/ProtosWorkspace*Test.java",
+    "src/test/java/com/protoslang/protos/cli/ProtosWorkspace*Test.java",
 )
 
 TEST_TOOL_TEST_GLOBS = (
-    "src/test/java/com/guillermomolina/protos/execution/tools/test/*/ProtosTestTool*Test.java",
-    "src/test/java/com/guillermomolina/protos/execution/ProtosTestTool*Test.java",
-    "src/test/java/com/guillermomolina/protos/cli/ProtosTestTool*Test.java",
+    "src/test/java/com/protoslang/protos/execution/tools/test/*/ProtosTestTool*Test.java",
+    "src/test/java/com/protoslang/protos/execution/ProtosTestTool*Test.java",
+    "src/test/java/com/protoslang/protos/cli/ProtosTestTool*Test.java",
 )
 
 # Production Java that is exclusively owned by the bundled Test Tool. Keep
 # ProtosCli.java itself outside this list: it is shared CLI surface and receives
 # a narrower method-body check in classify_delta().
 TEST_TOOL_SOURCE_GLOBS = (
-    "src/main/java/com/guillermomolina/protos/execution/tools/test/*/ProtosTestTool*.java",
-    "src/main/java/com/guillermomolina/protos/cli/ProtosTestCorpusRegistry.java",
-    "src/main/java/com/guillermomolina/protos/cli/ProtosTestExecutionRequirementRegistry.java",
-    "src/main/java/com/guillermomolina/protos/cli/ProtosTestTool*.java",
-    "src/main/java/com/guillermomolina/protos/execution/ProtosTestTool*.java",
+    "src/main/java/com/protoslang/protos/execution/tools/test/*/ProtosTestTool*.java",
+    "src/main/java/com/protoslang/protos/cli/ProtosTestCorpusRegistry.java",
+    "src/main/java/com/protoslang/protos/cli/ProtosTestExecutionRequirementRegistry.java",
+    "src/main/java/com/protoslang/protos/cli/ProtosTestTool*.java",
+    "src/main/java/com/protoslang/protos/execution/ProtosTestTool*.java",
 )
 
 # AUD007: gitignored roots that Maven still reads from the checkout. Git does
@@ -87,7 +87,7 @@ TEST_TOOL_SOURCE_GLOBS = (
 # explicitly.
 IGNORED_OBSERVABLE_PREFIXES = (".mvn/",)
 
-PROTOS_CLI_PATH = "src/main/java/com/guillermomolina/protos/cli/ProtosCli.java"
+PROTOS_CLI_PATH = "src/main/java/com/protoslang/protos/cli/ProtosCli.java"
 PROTOS_CLI_TEST_TOOL_METHOD = "    private int runBundledTestTool("
 
 
@@ -116,7 +116,7 @@ LIBRARY_DEPENDENTS = {
     "ffi": ("terminal",),
 }
 SHARED_LIBRARIES = frozenset(("collections", "text", "test", "runtime", "inspect"))
-CORE_PREFIXES = tuple("src/main/java/com/guillermomolina/protos/" + part + "/"
+CORE_PREFIXES = tuple("src/main/java/com/protoslang/protos/" + part + "/"
                       for part in ("analysis", "lexer", "parser", "runtime", "semantic", "source", "execution/bytecode", "execution/runtime")) + (
     "protos/lib/core/", "protos/tests/conformance/",
 )

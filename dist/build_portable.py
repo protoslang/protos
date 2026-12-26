@@ -94,7 +94,7 @@ def verify_protos_classfile(
     jar_bytes: bytes,
     expected_release: int,
 ) -> None:
-    class_name = "com/guillermomolina/protos/cli/ProtosCli.class"
+    class_name = "com/protoslang/protos/cli/ProtosCli.class"
 
     try:
         with zipfile.ZipFile(io.BytesIO(jar_bytes)) as jar:

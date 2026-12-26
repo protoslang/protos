@@ -2223,7 +2223,7 @@ accepted: listener.accept().value()
 
 Only TCP over numeric IPv4/IPv6 endpoints is standardized. The operations follow
 [`spec/io/NETWORK.md`](../../spec/io/NETWORK.md); the embedding tests in
-[`ProtosEmbeddedNetworkTest.java`](../../src/test/java/com/guillermomolina/protos/execution/integration/network/ProtosEmbeddedNetworkTest.java)
+[`ProtosEmbeddedNetworkTest.java`](../../src/test/java/com/protoslang/protos/execution/integration/network/ProtosEmbeddedNetworkTest.java)
 exercise them.
 
 ## Practical authority flow

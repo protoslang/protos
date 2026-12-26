@@ -1,0 +1,111 @@
+/*
+ * THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+ * ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+ * DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+ * DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+ * OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+ * THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+ * OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+ * THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+ * FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+ * https://github.com/protoslang/protos
+ *
+ * Software distributed under the License is distributed on an "AS IS" basis,
+ * WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+ * the specific language governing rights and limitations under the License.
+ */
+package com.protoslang.protos.execution;
+
+import com.protoslang.protos.execution.ProtosTestFrontend;
+import com.protoslang.protos.runtime.ProtosActivation;
+import com.protoslang.protos.runtime.ProtosClosureValue;
+import com.protoslang.protos.runtime.ProtosTask;
+import com.protoslang.protos.semantic.Canonicalizer;
+import com.protoslang.protos.semantic.ast.CanonicalSequence;
+import com.oracle.truffle.api.TruffleLanguage.LanguageReference;
+import com.oracle.truffle.api.source.Source;
+import java.util.Objects;
+
+public final class ProtosPerf006BytecodeTestSupport {
+    private static final LanguageReference<ProtosLanguage> LANGUAGE_REF =
+            LanguageReference.create(ProtosLanguage.class);
+
+    private ProtosPerf006BytecodeTestSupport() {}
+
+    public static final class Dependency implements ProtosTask.WaitDependency {
+        private ProtosTask task;
+        private boolean ready;
+
+        public synchronized void register(ProtosTask owner) {
+            Objects.requireNonNull(owner, "owner");
+            if (task != null) {
+                throw new IllegalStateException("dependency registered twice");
+            }
+            task = owner;
+        }
+
+        @Override
+        public synchronized boolean isReady() {
+            return ready;
+        }
+
+        public boolean complete() {
+            ProtosTask owner;
+            synchronized (this) {
+                if (task == null) {
+                    throw new IllegalStateException("dependency was never registered");
+                }
+                if (ready) {
+                    throw new IllegalStateException("dependency completed twice");
+                }
+                ready = true;
+                owner = task;
+            }
+            return owner.resume(this);
+        }
+    }
+
+
+    public static ProtosClosureValue parsedBytecodeClosure(
+            String characters,
+            String name,
+            ProtosActivation activation) {
+        Objects.requireNonNull(characters, "characters");
+        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(activation, "activation");
+
+        /*
+         * B6A6A1 deliberately keeps parsePublic() on the AST/public path until B6B.
+         * For this backend integration test, lower the exact characters through the
+         * production Bytecode lowerer just as the retained B6A3B canonical-coverage
+         * tests do, so the selected Actor handler is genuinely Bytecode/C-prime.
+         */
+        Source source =
+                Source.newBuilder(ProtosLanguage.ID, characters, name)
+                        .mimeType(ProtosLanguage.MIME_TYPE)
+                        .build();
+        CanonicalSequence canonical =
+                (CanonicalSequence)
+                        new Canonicalizer()
+                                .canonicalize(
+                                        ProtosTestFrontend.parse(source.getCharacters()
+                                                                .toString()));
+        Object result =
+                new CanonicalToBytecodeLowerer(
+                                LANGUAGE_REF.get(null),
+                                source)
+                        .lowerRoot(canonical)
+                        .getCallTarget()
+                        .call(activation);
+        if (!(result instanceof ProtosClosureValue closure)) {
+            throw new AssertionError(
+                    "expected Bytecode-lowered Closure, got "
+                            + (result == null ? "null" : result.getClass().getName()));
+        }
+        if (closure.executionPlan().isEmpty()) {
+            throw new AssertionError(
+                    "explicit Bytecode lowering did not produce a Closure execution plan");
+        }
+        return closure;
+    }
+}

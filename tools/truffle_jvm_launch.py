@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Callable, List, Optional, Sequence, Tuple
 
 JVM_OPTIONS = ("--enable-native-access=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow")
-MAIN_CLASS = "com.guillermomolina.protos.cli.ProtosCli"
+MAIN_CLASS = "com.protoslang.protos.cli.ProtosCli"
 
 
 class CheckError(Exception):

@@ -16,12 +16,12 @@
  */
 package i085b.opaque;
 
-import com.guillermomolina.protos.spi.foreign.ProtosForeignArgumentValue;
-import com.guillermomolina.protos.spi.foreign.ProtosForeignPluginEnvironment;
-import com.guillermomolina.protos.spi.foreign.ProtosForeignPluginSession;
-import com.guillermomolina.protos.spi.foreign.ProtosForeignProviderPlugin;
-import com.guillermomolina.protos.spi.foreign.ProtosForeignValueClass;
-import com.guillermomolina.protos.spi.foreign.ProtosForeignValueOperations;
+import com.protoslang.protos.spi.foreign.ProtosForeignArgumentValue;
+import com.protoslang.protos.spi.foreign.ProtosForeignPluginEnvironment;
+import com.protoslang.protos.spi.foreign.ProtosForeignPluginSession;
+import com.protoslang.protos.spi.foreign.ProtosForeignProviderPlugin;
+import com.protoslang.protos.spi.foreign.ProtosForeignValueClass;
+import com.protoslang.protos.spi.foreign.ProtosForeignValueOperations;
 import java.math.BigInteger;
 import java.util.List;
 import java.util.Set;

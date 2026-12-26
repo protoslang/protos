@@ -119,7 +119,7 @@ if [ "$MODE" = distribution ]; then
     exec "$JAVA_BIN" --enable-native-access=ALL-UNNAMED \
         --sun-misc-unsafe-memory-access=allow \
         -cp "$JAR:$ROOT/lib/runtime/*" \
-        com.guillermomolina.protos.cli.ProtosCli "$@"
+        com.protoslang.protos.cli.ProtosCli "$@"
 fi
 
 RUNTIME_DIR=$ROOT/target/runtime
@@ -142,4 +142,4 @@ compiler_count=$(find "$RUNTIME_DIR" -maxdepth 1 -type f -name '*truffle-compile
 exec "$JAVA_BIN" --enable-native-access=ALL-UNNAMED \
     --sun-misc-unsafe-memory-access=allow \
     -cp "$JAR:$RUNTIME_DIR/*" \
-    com.guillermomolina.protos.cli.ProtosCli "$@"
+    com.protoslang.protos.cli.ProtosCli "$@"

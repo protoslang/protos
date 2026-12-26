@@ -11,9 +11,9 @@ rather than memory:
 
 - GitHub repository: protoslang/protos
 - Durable project-record repository: protoslang/protos-project-docs
-- Maven groupId: com.guillermomolina
-- Java package root: com.guillermomolina.protos
-- Java source/test package path root: com/guillermomolina/protos
+- Maven groupId: com.protoslang
+- Java package root: com.protoslang.protos
+- Java source/test package path root: com/protoslang/protos
 
 In particular, `guillermolina` (one `mo` sequence) is not a valid current
 coordinate for this project. If authoritative sources disagree, report the

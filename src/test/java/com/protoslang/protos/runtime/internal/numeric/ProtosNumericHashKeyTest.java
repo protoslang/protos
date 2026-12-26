@@ -1,0 +1,190 @@
+/*
+ * THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+ * ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+ * DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+ * DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+ * OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+ * THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+ * OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+ * THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+ * FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+ * https://github.com/protoslang/protos
+ *
+ * Software distributed under the License is distributed on an "AS IS" basis,
+ * WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+ * the specific language governing rights and limitations under the License.
+ */
+package com.protoslang.protos.runtime;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.protoslang.protos.runtime.numeric.ProtosNumericHashKey;
+import java.math.BigInteger;
+import org.junit.jupiter.api.Test;
+
+final class ProtosNumericHashKeyTest {
+    @Test
+    void signed64BoundariesRemainExact() {
+        for (long value : new long[] {
+                Long.MIN_VALUE, -1L, 0L, 1L, Long.MAX_VALUE
+        }) {
+            assertEquals(
+                    ProtosNumericHashKey.ofLong(value),
+                    ProtosNumericHashKey.fromSemanticInteger(Long.valueOf(value)));
+            assertEquals(
+                    ProtosNumericHashKey.ofLong(value),
+                    ProtosNumericHashKey.fromSemanticInteger(
+                            com.protoslang.protos.runtime.ProtosNumericValueSupport.integerWithPrototype(BigInteger.valueOf(value), com.protoslang.protos.runtime.ProtosObjectValue.rootObject())));
+        }
+    }
+
+    @Test
+    void arbitraryPrecisionHashesDoNotTruncateOrCollideByLowWord() {
+        BigInteger huge = BigInteger.ONE.shiftLeft(200).add(BigInteger.valueOf(7));
+
+        ProtosNumericHashKey positive =
+                ProtosNumericHashKey.fromSemanticInteger(com.protoslang.protos.runtime.ProtosNumericValueSupport.integerWithPrototype(huge, com.protoslang.protos.runtime.ProtosObjectValue.rootObject()));
+        // A separately minted large Integer of the same value yields an equal key.
+        ProtosNumericHashKey same =
+                ProtosNumericHashKey.fromSemanticInteger(
+                        com.protoslang.protos.runtime.ProtosNumericValueSupport.integerWithPrototype(BigInteger.ONE.shiftLeft(200).add(
+                                BigInteger.valueOf(7)), com.protoslang.protos.runtime.ProtosObjectValue.rootObject()));
+        ProtosNumericHashKey opposite =
+                ProtosNumericHashKey.fromSemanticInteger(
+                        com.protoslang.protos.runtime.ProtosNumericValueSupport.integerWithPrototype(huge.negate(), com.protoslang.protos.runtime.ProtosObjectValue.rootObject()));
+
+        assertEquals(positive, same);
+        assertEquals(positive.hashCode(), same.hashCode());
+        assertNotEquals(positive, opposite);
+        assertNotEquals(positive, ProtosNumericHashKey.ofLong(7));
+        assertNotEquals(ProtosNumericHashKey.ofLong(7), positive);
+        assertNotEquals(
+                ProtosNumericHashKey.fromSemanticInteger(
+                        com.protoslang.protos.runtime.ProtosNumericValueSupport.integerWithPrototype(BigInteger.ONE.shiftLeft(63), com.protoslang.protos.runtime.ProtosObjectValue.rootObject())),
+                ProtosNumericHashKey.ofLong(Long.MIN_VALUE));
+    }
+
+    @Test
+    void onlySemanticIntegersHaveIntegerKeys() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> ProtosNumericHashKey.fromSemanticInteger(new ProtosFloatValue(1.0)));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> ProtosNumericHashKey.fromSemanticInteger(BigInteger.ONE.shiftLeft(80)));
+    }
+
+    @Test
+    void largeKeysAreValueKeysIndependentOfTheMintingPrototype() {
+        BigInteger value = BigInteger.ONE.shiftLeft(130).negate().add(BigInteger.valueOf(5L));
+        ProtosObjectValue otherPrototype = new ProtosObjectValue(ProtosObjectValue.rootObject());
+        ProtosNumericHashKey first = ProtosNumericHashKey.fromSemanticInteger(
+                ProtosNumericValueSupport.integerWithPrototype(value, ProtosObjectValue.rootObject()));
+        ProtosNumericHashKey rematerialized = ProtosNumericHashKey.fromSemanticInteger(
+                ProtosNumericValueSupport.integerWithPrototype(value, otherPrototype));
+        assertEquals(first, rematerialized);
+        assertEquals(first.hashCode(), rematerialized.hashCode());
+        assertEquals(value.hashCode(), first.hashCode());
+    }
+
+    @Test
+    void equalLowBitsWithDifferentMagnitudesStayDistinct() {
+        BigInteger low = BigInteger.valueOf(0x1234_5678_9abc_def0L);
+        ProtosNumericHashKey small = ProtosNumericHashKey.ofLong(low.longValueExact());
+        for (int shift : new int[] {64, 65, 128, 1000}) {
+            BigInteger high = BigInteger.ONE.shiftLeft(shift);
+            ProtosNumericHashKey above = ProtosNumericHashKey.fromSemanticInteger(
+                    com.protoslang.protos.runtime.ProtosNumericValueSupport.integerWithPrototype(high.add(low), com.protoslang.protos.runtime.ProtosObjectValue.rootObject()));
+            ProtosNumericHashKey below = ProtosNumericHashKey.fromSemanticInteger(
+                    com.protoslang.protos.runtime.ProtosNumericValueSupport.integerWithPrototype(high.negate().add(low), com.protoslang.protos.runtime.ProtosObjectValue.rootObject()));
+            assertNotEquals(small, above);
+            assertNotEquals(above, small);
+            assertNotEquals(small, below);
+            assertNotEquals(above, below);
+        }
+    }
+
+    @Test
+    void keysRetainNoGuestObjectAndStaySeparateFromIdentityKeys() throws Exception {
+        for (java.lang.reflect.Field field : ProtosNumericHashKey.class.getDeclaredFields()) {
+            if (!java.lang.reflect.Modifier.isStatic(field.getModifiers())) {
+                assertTrue(java.lang.reflect.Modifier.isFinal(field.getModifiers()), field.getName());
+                assertFalse(ProtosObjectValue.class.isAssignableFrom(field.getType()),
+                        field.getName());
+                assertTrue(field.getType() == long.class || field.getType() == BigInteger.class,
+                        field.getName());
+            }
+        }
+        Object large = com.protoslang.protos.runtime.ProtosNumericValueSupport.integerWithPrototype(BigInteger.ONE.shiftLeft(90), com.protoslang.protos.runtime.ProtosObjectValue.rootObject());
+        ProtosNumericHashKey byValue = ProtosNumericHashKey.fromSemanticInteger(large);
+        ProtosNumericHashKey byIdentity = ProtosNumericHashKey.fromIdentity(large);
+        assertNotEquals(byValue, byIdentity);
+        assertEquals(ProtosNumericHashKey.ofLong(ProtosIdentity.identityHash(large)), byIdentity);
+        ProtosObjectValue mutable = new ProtosObjectValue(ProtosObjectValue.rootObject());
+        ProtosNumericHashKey identityKey = ProtosNumericHashKey.fromIdentity(mutable);
+        mutable.createLocalSlot("changed", ProtosNullValue.INSTANCE);
+        assertEquals(identityKey, ProtosNumericHashKey.fromIdentity(mutable));
+    }
+
+    private static ProtosNumericHashKey largeKey(BigInteger value) {
+        return ProtosNumericHashKey.fromSemanticInteger(
+                ProtosNumericValueSupport.integerWithPrototype(
+                        value, ProtosObjectValue.rootObject()));
+    }
+
+    @Test
+    void smallKeysUseTheExactLongHash() {
+        for (long value : new long[] {0L, 1L, -1L, 1L << 40, Long.MAX_VALUE, Long.MIN_VALUE}) {
+            assertEquals(Long.hashCode(value), ProtosNumericHashKey.ofLong(value).hashCode());
+        }
+    }
+
+    @Test
+    void largeKeysUseTheExactBigIntegerHash() {
+        BigInteger value = BigInteger.ONE.shiftLeft(130).subtract(BigInteger.TEN);
+        assertEquals(value.hashCode(), largeKey(value).hashCode());
+    }
+
+    @Test
+    void distinctLargeValuesWithEqualJavaHashesStayUnequal() {
+        // Magnitudes [1, 0, 0] and [1, 1, -31] share the BigInteger hash 961.
+        BigInteger first = BigInteger.ONE.shiftLeft(64);
+        BigInteger second = BigInteger.ONE.shiftLeft(64)
+                .add(BigInteger.ONE.shiftLeft(32))
+                .add(BigInteger.valueOf(0xFFFFFFE1L));
+        assertEquals(first.hashCode(), second.hashCode());
+        assertNotEquals(first, second);
+
+        ProtosNumericHashKey left = largeKey(first);
+        ProtosNumericHashKey right = largeKey(second);
+
+        assertEquals(left.hashCode(), right.hashCode());
+        assertNotEquals(left, right);
+        assertEquals(left, largeKey(BigInteger.ONE.shiftLeft(64)));
+    }
+
+    @Test
+    void smallAndLargeKeysWithEqualHashesStayUnequal() {
+        BigInteger large = BigInteger.ONE.shiftLeft(64);
+        ProtosNumericHashKey largeHashKey = largeKey(large);
+        ProtosNumericHashKey small = ProtosNumericHashKey.ofLong(large.hashCode());
+
+        assertEquals(small.hashCode(), largeHashKey.hashCode());
+        assertNotEquals(small, largeHashKey);
+        assertNotEquals(largeHashKey, small);
+    }
+
+    @Test
+    void bigIntegerOperationsAreIsolatedBehindBoundaries() throws Exception {
+        String source = java.nio.file.Files.readString(java.nio.file.Path.of(
+                "src/main/java/com/protoslang/protos/runtime/numeric/ProtosNumericHashKey.java"));
+        assertFalse(source.contains("large.equals(key.large)"));
+        assertFalse(source.contains(": large.hashCode()"));
+        assertTrue(source.contains("@TruffleBoundary\n    private static boolean largeEquals("));
+        assertTrue(source.contains("@TruffleBoundary\n    private static int largeHashCode("));
+    }
+}

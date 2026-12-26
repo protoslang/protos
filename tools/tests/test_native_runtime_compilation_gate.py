@@ -44,14 +44,14 @@ PRELUDE = [
 ]
 METHODS = [
     "****" + gate.METHODS_START + "***",
-    "com.guillermomolina.protos.bytecode.ProtosBytecodeRootNodeGen.execute(VirtualFrame)",
-    "com.guillermomolina.protos.runtime.ProtosObject.lookup(Object)",
+    "com.protoslang.protos.bytecode.ProtosBytecodeRootNodeGen.execute(VirtualFrame)",
+    "com.protoslang.protos.runtime.ProtosObject.lookup(Object)",
     "****" + gate.METHODS_END + "***",
 ]
 TREE = [
     "****" + gate.TREE_START + "***",
-    "com.guillermomolina.protos.bytecode.ProtosBytecodeRootNodeGen.executeInternal",
-    "  -> com.guillermomolina.protos.runtime.ProtosObject.lookup",
+    "com.protoslang.protos.bytecode.ProtosBytecodeRootNodeGen.executeInternal",
+    "  -> com.protoslang.protos.runtime.ProtosObject.lookup",
     "****" + gate.TREE_END + "***",
 ]
 SUCCESS = ["[INFO] BUILD SUCCESS"]
@@ -72,7 +72,7 @@ def violations(count):
     for index in range(count):
         lines += violation("com.example.Blocked.m%d()" % index,
                            ["com.example.Caller%d.call()" % index,
-                            "com.guillermomolina.protos.bytecode.ProtosBytecodeRootNodeGen.execute"])
+                            "com.protoslang.protos.bytecode.ProtosBytecodeRootNodeGen.execute"])
     return lines
 
 
@@ -89,10 +89,10 @@ def npoc(count, blocks=None):
     lines = ["Error: CompilerAsserts.neverPartOfCompilation reachable for runtime compilation "
              "from {:,} places:".format(count)]
     for index in range(blocks):
-        lines += ["called from: com.guillermomolina.protos.runtime.Site%d.slowPath()" % index,
+        lines += ["called from: com.protoslang.protos.runtime.Site%d.slowPath()" % index,
                   "runtime trace:",
-                  "  com.guillermomolina.protos.runtime.Site%d.slowPath()" % index,
-                  "  com.guillermomolina.protos.bytecode.ProtosBytecodeRootNodeGen.execute"]
+                  "  com.protoslang.protos.runtime.Site%d.slowPath()" % index,
+                  "  com.protoslang.protos.bytecode.ProtosBytecodeRootNodeGen.execute"]
     return lines
 
 
@@ -104,9 +104,9 @@ def text(*parts):
 
 
 CLEAN = text(PRELUDE, METHODS, TREE, SUCCESS)
-TRACE_A = ["java.util.HashMap.put(Object,Object)", "com.guillermomolina.protos.runtime.Table.store",
-           "com.guillermomolina.protos.bytecode.ProtosBytecodeRootNodeGen.execute"]
-TRACE_B = ["java.lang.Thread.sleep(long)", "com.guillermomolina.protos.runtime.Clock.pause"]
+TRACE_A = ["java.util.HashMap.put(Object,Object)", "com.protoslang.protos.runtime.Table.store",
+           "com.protoslang.protos.bytecode.ProtosBytecodeRootNodeGen.execute"]
+TRACE_B = ["java.lang.Thread.sleep(long)", "com.protoslang.protos.runtime.Clock.pause"]
 
 
 class FakeStdout(object):
@@ -753,9 +753,9 @@ HOSTED_FRAMES = [
     ".validateGraph(RuntimeCompilationParsingSupport.java:60)",
 ]
 CONTEXTS = [
-    "parsing com.guillermomolina.protos.compiler.CanonicalToBytecodeLowerer"
+    "parsing com.protoslang.protos.compiler.CanonicalToBytecodeLowerer"
     ".primitiveNumberLiteralOrNull(CanonicalToBytecodeLowerer.java:900)",
-    "parsing com.guillermomolina.protos.compiler.CanonicalBindingAnalyzer"
+    "parsing com.protoslang.protos.compiler.CanonicalBindingAnalyzer"
     ".analyze(CanonicalBindingAnalyzer.java:40)",
 ]
 
@@ -860,7 +860,7 @@ class GraphFailureClassificationTest(GateCase):
         native = profiles.profile_plugin("native")
         native_args = [a.text for a in native.findall("m:configuration/m:buildArgs/m:buildArg", ns)]
         deferred_init = ("--initialize-at-run-time="
-                         "com.guillermomolina.protos.execution.ProtosNioCapturedTreeFilesystemBackend")
+                         "com.protoslang.protos.execution.ProtosNioCapturedTreeFilesystemBackend")
         self.assertEqual([a for a in native_args if not a.startswith("@")],
                          ["-march=compatibility", "--enable-native-access=ALL-UNNAMED",
                           deferred_init])
@@ -874,11 +874,11 @@ class GraphFailureClassificationTest(GateCase):
         self.assertFalse(any((a or "").startswith("-H:") for a in native_args))
 
 
-LOWERER = "com.guillermomolina.protos.compiler.CanonicalToBytecodeLowerer"
+LOWERER = "com.protoslang.protos.compiler.CanonicalToBytecodeLowerer"
 REACH_FRAMES = [
     LOWERER + ".primitiveNumberLiteralOrNull%%R(CanonicalToBytecodeLowerer.java:900)",
     LOWERER + ".lower(CanonicalToBytecodeLowerer.java:100)",
-    "com.guillermomolina.protos.bytecode.ProtosBytecodeRootNodeGen.execute(Gen.java:10)",
+    "com.protoslang.protos.bytecode.ProtosBytecodeRootNodeGen.execute(Gen.java:10)",
 ]
 
 
@@ -1121,7 +1121,7 @@ class InterruptedExecutionTest(InventoryCase):
         self.assertFalse(report["graalvm_analysis_complete"])
 
     def test_i10_builder_unexpected_error_heading_is_classified(self):
-        backend = "com.guillermomolina.protos.execution.ProtosNioCapturedTreeFilesystemBackend"
+        backend = "com.protoslang.protos.execution.ProtosNioCapturedTreeFilesystemBackend"
         failure = [
             "Failed generating 'protos-native-analysis' after 30.1s.",
             "",
@@ -1138,7 +1138,7 @@ class InterruptedExecutionTest(InventoryCase):
             "  parsing method " + backend + ".<init>(Backend.java:291) reachable via the "
             "parsing context",
             "    at " + backend + "$Builder.complete(Backend.java:179)",
-            "    at com.guillermomolina.protos.cli.ProtosCli.dispatchCommand(ProtosCli.java:444)",
+            "    at com.protoslang.protos.cli.ProtosCli.dispatchCommand(ProtosCli.java:444)",
             "    at static root method.(Unknown Source)",
             "",
             "",
@@ -1540,7 +1540,7 @@ class PomProfileTest(unittest.TestCase):
         self.assertFalse(any((a or "").startswith("-O") for a in args))
         self.assertFalse(any("protos.native.tls.optimization" in (a or "") for a in args))
         self.assertEqual(config.findtext("m:mainClass", namespaces=self.NS),
-                         "com.guillermomolina.protos.cli.ProtosCli")
+                         "com.protoslang.protos.cli.ProtosCli")
         self.assertEqual(config.findtext("m:classesDirectory", namespaces=self.NS),
                          "${protos.native.classes}")
 

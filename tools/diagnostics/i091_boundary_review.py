@@ -26,7 +26,7 @@ from pathlib import Path
 import numeric_dependency_census as census
 
 
-ROOT = Path("src/main/java/com/guillermomolina/protos")
+ROOT = Path("src/main/java/com/protoslang/protos")
 TARGET = Path("target")
 
 

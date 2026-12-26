@@ -1,0 +1,981 @@
+/*
+ * THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+ * ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+ * DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+ * DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+ * OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+ * THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+ * OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+ * THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+ * FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+ * https://github.com/protoslang/protos
+ *
+ * Software distributed under the License is distributed on an "AS IS" basis,
+ * WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+ * the specific language governing rights and limitations under the License.
+ */
+
+package com.protoslang.protos.execution;
+
+import com.protoslang.protos.execution.ProtosTestFrontend;
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.protoslang.protos.runtime.*;
+import com.protoslang.protos.runtime.ProtosBytesValue;
+import com.protoslang.protos.runtime.callables.ProtosSuspensionCapableNativeClosureBody;
+import com.protoslang.protos.runtime.control.ProtosNonLocalReturnException;
+import com.protoslang.protos.runtime.control.ProtosReturnHome;
+import com.protoslang.protos.semantic.Canonicalizer;
+import com.protoslang.protos.semantic.ast.CanonicalClosure;
+import com.protoslang.protos.semantic.ast.CanonicalSequence;
+import com.oracle.truffle.api.TruffleLanguage.LanguageReference;
+import com.oracle.truffle.api.nodes.ControlFlowException;
+import com.oracle.truffle.api.source.Source;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import org.graalvm.polyglot.Context;
+import org.junit.jupiter.api.Test;
+
+final class ProtosPerf006Plat029TextWriterCallbackTest {
+    private static final LanguageReference<ProtosLanguage> LANGUAGE_REF =
+            LanguageReference.create(ProtosLanguage.class);
+
+    @Test
+    void compatibleWritersSharePlanButKeepSuspendedOutputAndCompletionLocal() throws Exception {
+        try (var engine = org.graalvm.polyglot.Engine.create();
+                Context first = Context.newBuilder(ProtosLanguage.ID).allowCreateThread(true).engine(engine).build();
+                Context second = Context.newBuilder(ProtosLanguage.ID).allowCreateThread(true).engine(engine).build()) {
+            Fixture[] fixtures = new Fixture[2];
+            ProtosObjectValue[] writers = new ProtosObjectValue[2];
+            ProtosFutureValue[] gates = new ProtosFutureValue[2];
+            ProtosFutureValue[] lower = new ProtosFutureValue[2];
+            ProtosFutureValue[] outer = new ProtosFutureValue[2];
+            Object[] plans = new Object[2];
+            AtomicInteger[] flushes = {new AtomicInteger(), new AtomicInteger()};
+            List<List<List<Object>>> outputs = List.of(new java.util.ArrayList<>(), new java.util.ArrayList<>());
+            int installation = 0;
+            for (Context context : List.of(first, second)) {
+                context.initialize(ProtosLanguage.ID);
+                context.enter();
+                try {
+                    int index = installation++;
+                    Fixture f = fixture();
+                    fixtures[index] = f;
+                    gates[index] = future(f);
+                    lower[index] = future(f);
+                    lower[index].resolve(f.target, f.module);
+                    f.module.context().createLocalSlot("gate", gates[index]);
+                    f.module.context().createLocalSlot("lower", lower[index]);
+                    f.module.context().createLocalSlot("probe", ProtosClosureValue.externalClosure( (activation, supplied) -> {
+                        assertTrue(activation.task().isEmpty());
+                        assertTrue(activation.deferredCPrimeOperationForRuntime().isPresent());
+                        ProtosBytesValue payload = assertInstanceOf(ProtosBytesValue.class, supplied.get(0));
+                        outputs.get(index).add(payload.indexedSnapshot());
+                        return ProtosNullValue.INSTANCE;
+                    }));
+                    f.target.createLocalSlot("write", sourceClosure(LANGUAGE_REF.get(null), f.module,
+                            "(payload) => { probe(payload)\ngate.value()\nlower }", "shared-writer-target.protos"));
+                    writers[index] = writer(f, false);
+                    f.module.context().createLocalSlot("writer", writers[index]);
+                    plans[index] = ProtosLanguageContext.current().textWriterCPrimePlanForRuntime();
+                    outer[index] = invokeCPrimeReturningFuture(LANGUAGE_REF.get(null), f,
+                            (index == 0 ? "writer.writeText(\"A\")" : "writer.writeText(\"B\")"), "shared-writer-pending.protos");
+                    assertTrue(f.domain.dispatchOne());
+                    assertEquals(ProtosFutureValue.State.PENDING, outer[index].state());
+                    assertEquals(List.of(List.of(65L + index)), outputs.get(index));
+                } finally {
+                    context.leave();
+                }
+            }
+            assertSame(plans[0], plans[1]);
+            assertNotSame(writers[0], writers[1]);
+            assertNotSame(fixtures[0].target, fixtures[1].target);
+            assertNotSame(fixtures[0].domain, fixtures[1].domain);
+            second.enter();
+            try {
+                Fixture f = fixtures[1];
+                assertTrue(gates[1].resolve(ProtosNullValue.INSTANCE, f.module));
+                assertEquals(ProtosFutureValue.State.PENDING, outer[1].state());
+                for (int step = 0; step < 32 && f.domain.dispatchOne(); step++) {
+                    // Only the second writer is runnable.
+                }
+                assertEquals(ProtosFutureValue.State.RESOLVED, outer[1].state());
+                assertSame(writers[1], outer[1].resolvedValue().orElseThrow());
+
+                assertFalse(f.domain.dispatchOne());
+            } finally {
+                second.leave();
+            }
+            assertEquals(ProtosFutureValue.State.PENDING, outer[0].state());
+            assertEquals(List.of(List.of(65L)), outputs.get(0));
+            first.enter();
+            try {
+                Fixture f = fixtures[0];
+                assertTrue(gates[0].resolve(ProtosNullValue.INSTANCE, f.module));
+                for (int step = 0; step < 32 && f.domain.dispatchOne(); step++) {
+                    // Resume the first writer without replaying its prefix.
+                }
+                assertEquals(ProtosFutureValue.State.RESOLVED, outer[0].state());
+                assertSame(writers[0], outer[0].resolvedValue().orElseThrow());
+                assertEquals(List.of(List.of(65L)), outputs.get(0));
+                assertEquals(List.of(List.of(66L)), outputs.get(1));
+                assertFalse(f.domain.dispatchOne());
+                assertEquals(0, f.domain.liveTaskCount());
+            } finally {
+                first.leave();
+            }
+        }
+    }
+
+    @Test
+    void writeTextGuestCallbackAndLowerFutureBothResumeOnlyThroughActorDomain()
+            throws Exception {
+        try (LanguageScope scope = languageScope()) {
+            Fixture f = fixture();
+            ProtosFutureValue gate = future(f);
+            ProtosFutureValue lower = future(f);
+            lower.resolve(f.target, f.module);
+            AtomicInteger prefixCalls = new AtomicInteger();
+
+            f.module.context().createLocalSlot("gate", gate);
+            f.module.context().createLocalSlot("lower", lower);
+            f.module.context().createLocalSlot(
+                    "probe",
+                    ProtosClosureValue.externalClosure(
+                            (activation, supplied) -> {
+                                prefixCalls.incrementAndGet();
+                                return ProtosNullValue.INSTANCE;
+                            }));
+            f.target.createLocalSlot(
+                    "write",
+                    sourceClosure(
+                            scope.language(),
+                            f.module,
+                            "(bytes) => { probe()\ngate.value()\nlower }",
+                            "plat029-text-writer-write-callback.protos"));
+            ProtosObjectValue writer = writer(f, false);
+            f.module.context().createLocalSlot("writer", writer);
+
+            ProtosFutureValue outer =
+                    invokeCPrimeReturningFuture(
+                            scope.language(),
+                            f,
+                            "writer.writeText(\"A\")",
+                            "plat029-text-writer-write-top.protos");
+            assertEquals(ProtosFutureValue.State.PENDING, outer.state());
+            assertEquals(0, prefixCalls.get());
+            assertEquals(
+                    0,
+                    f.domain.liveTaskCount(),
+                    "caller Task must be terminal before operation-owned TextWriter C-prime runs");
+
+            assertTrue(f.domain.dispatchOne());
+            assertEquals(1, prefixCalls.get());
+            assertEquals(ProtosFutureValue.State.PENDING, outer.state());
+            assertEquals(0, f.domain.liveTaskCount());
+
+            Long gateValue =
+                    Long.valueOf(7);
+            assertTrue(gate.resolve(gateValue, f.module));
+            assertEquals(
+                    1,
+                    prefixCalls.get(),
+                    "Future terminalization must not re-enter guest TextWriter callback inline");
+            assertEquals(ProtosFutureValue.State.PENDING, outer.state());
+
+            assertTrue(f.domain.dispatchOne());
+            assertEquals(ProtosFutureValue.State.RESOLVED, outer.state());
+            assertSame(writer, outer.resolvedValue().orElseThrow());
+            assertEquals(1, prefixCalls.get(), "callback prefix must not replay");
+            assertEquals(0, f.domain.liveTaskCount());
+            assertFalse(f.domain.dispatchOne());
+        }
+
+        System.out.println("PLAT029_TEXT_WRITER_WRITE_CALLBACK_CPRIME=PASS");
+        System.out.println("PLAT029_TEXT_WRITER_WRITE_CALLBACK_REPLAY=NO");
+        System.out.println("PLAT029_TEXT_WRITER_WRITE_BACKEND_INLINE_GUEST_REENTRY=NO");
+    }
+
+    @Test
+    void pendingLowerWriteFutureUsesOperationWaitWithoutHiddenTask()
+            throws Exception {
+        try (LanguageScope scope = languageScope()) {
+            Fixture f = fixture();
+            ProtosFutureValue lower = future(f);
+            AtomicInteger writes = new AtomicInteger();
+            f.target.createLocalSlot(
+                    "write",
+                    ProtosClosureValue.externalClosure(
+                            (activation, supplied) -> {
+                                writes.incrementAndGet();
+                                assertEquals(1, supplied.size());
+                                assertInstanceOf(ProtosBytesValue.class, supplied.get(0));
+                                assertTrue(activation.task().isEmpty());
+                                assertTrue(
+                                        activation.deferredCPrimeOperationForRuntime().isPresent());
+                                return lower;
+                            }));
+            ProtosObjectValue writer = writer(f, false);
+            f.module.context().createLocalSlot("writer", writer);
+
+            ProtosTask caller =
+                    execute(
+                            f.domain,
+                            f.module,
+                            lowerRoot(
+                                    scope.language(),
+                                    "writer.writeLine(\"B\")",
+                                    "plat029-text-writer-lower-wait.protos"));
+            assertTrue(f.domain.dispatchOne());
+            ProtosFutureValue outer =
+                    assertInstanceOf(
+                            ProtosFutureValue.class,
+                            caller.result().orElseThrow());
+
+            assertTrue(f.domain.dispatchOne());
+            assertEquals(1, writes.get());
+            assertEquals(ProtosFutureValue.State.PENDING, outer.state());
+            assertEquals(0, f.domain.liveTaskCount());
+
+            assertTrue(lower.resolve(f.target, f.module));
+            assertEquals(
+                    ProtosFutureValue.State.PENDING,
+                    outer.state(),
+                    "lower Future completion may only make the owning operation runnable");
+            assertEquals(1, writes.get());
+
+            assertTrue(f.domain.dispatchOne());
+            assertEquals(ProtosFutureValue.State.RESOLVED, outer.state());
+            assertSame(writer, outer.resolvedValue().orElseThrow());
+            assertEquals(0, f.domain.liveTaskCount());
+        }
+
+        System.out.println("PLAT029_TEXT_WRITER_LOWER_FUTURE_WAIT_CPRIME=PASS");
+        System.out.println("PLAT029_TEXT_WRITER_LOWER_WAIT_HIDDEN_TASK=NO");
+    }
+
+    @Test
+    void lowerFailureIdentityPoisonsLaterOutputAndCancelledLowerMapsToIoError()
+            throws Exception {
+        try (LanguageScope scope = languageScope()) {
+            /*
+             * Failed lower Future: preserve the exact Error and use that exact same
+             * permanent writer failure for later write/flush.
+             */
+            Fixture failedFixture = fixture();
+            ProtosObjectValue exact =
+                    ProtosCoreErrors.newOccurrence(
+                            failedFixture.module,
+                            ProtosCoreErrors.StandardError.I_O_ERROR);
+            ProtosFutureValue failedLower = future(failedFixture);
+            failedLower.fail(exact);
+            AtomicInteger failedWrites = new AtomicInteger();
+            failedFixture.target.createLocalSlot(
+                    "write",
+                    ProtosClosureValue.externalClosure(
+                            (activation, supplied) -> {
+                                failedWrites.incrementAndGet();
+                                return failedLower;
+                            }));
+            failedFixture.target.createLocalSlot(
+                    "flush",
+                    ProtosClosureValue.externalClosure(
+                            (activation, supplied) ->
+                                    fail("poisoned TextWriter must not reach target.flush")));
+            ProtosObjectValue failedWriter = writer(failedFixture, false);
+            failedFixture.module.context().createLocalSlot("writer", failedWriter);
+
+            ProtosFutureValue first =
+                    invokeCPrimeReturningFuture(
+                            scope.language(),
+                            failedFixture,
+                            "writer.writeText(\"A\")",
+                            "plat029-text-writer-failed-lower.protos");
+            assertTrue(failedFixture.domain.dispatchOne());
+            assertEquals(ProtosFutureValue.State.FAILED, first.state());
+            assertSame(exact, first.failedError().orElseThrow());
+            assertEquals(1, failedWrites.get());
+
+            ProtosActivation sibling = siblingModule(failedFixture.module);
+            ProtosFutureValue later =
+                    invokeCPrimeReturningFuture(
+                            scope.language(),
+                            failedFixture.withModule(sibling),
+                            "writer.writeText(\"B\")",
+                            "plat029-text-writer-poisoned-later.protos");
+            assertFalse(
+                    failedFixture.domain.dispatchOne(),
+                    "poisoned later write must fail during caller dispatch without enqueuing C-prime work");
+            assertEquals(ProtosFutureValue.State.FAILED, later.state());
+            assertSame(exact, later.failedError().orElseThrow());
+            assertEquals(1, failedWrites.get());
+
+            ProtosActivation flushModule = siblingModule(failedFixture.module);
+            ProtosFutureValue flush =
+                    invokeCPrimeReturningFuture(
+                            scope.language(),
+                            failedFixture.withModule(flushModule),
+                            "writer.flush()",
+                            "plat029-text-writer-poisoned-flush.protos");
+            assertFalse(
+                    failedFixture.domain.dispatchOne(),
+                    "poisoned flush must fail during caller dispatch without reaching target.flush");
+            assertEquals(ProtosFutureValue.State.FAILED, flush.state());
+            assertSame(exact, flush.failedError().orElseThrow());
+
+            /*
+             * Cancelled lower Future: wrapper output has already committed, so the
+             * TextWriter maps that lower cancellation to one fresh IOError and
+             * permanently records that exact Error for later operations.
+             */
+            Fixture cancelledFixture = fixture();
+            ProtosFutureValue cancelledLower = future(cancelledFixture);
+            assertTrue(cancelledLower.cancelTerminal());
+            AtomicInteger cancelledWrites = new AtomicInteger();
+            cancelledFixture.target.createLocalSlot(
+                    "write",
+                    ProtosClosureValue.externalClosure(
+                            (activation, supplied) -> {
+                                cancelledWrites.incrementAndGet();
+                                return cancelledLower;
+                            }));
+            ProtosObjectValue cancelledWriter = writer(cancelledFixture, false);
+            cancelledFixture.module.context().createLocalSlot("writer", cancelledWriter);
+
+            ProtosFutureValue cancelled =
+                    invokeCPrimeReturningFuture(
+                            scope.language(),
+                            cancelledFixture,
+                            "writer.writeText(\"C\")",
+                            "plat029-text-writer-cancelled-lower.protos");
+            assertTrue(cancelledFixture.domain.dispatchOne());
+            assertEquals(ProtosFutureValue.State.FAILED, cancelled.state());
+            ProtosObjectValue mapped = cancelled.failedError().orElseThrow();
+            assertErrorParent(
+                    cancelledFixture.prelude,
+                    mapped,
+                    "IOError");
+            assertEquals(1, cancelledWrites.get());
+
+            ProtosActivation cancelledSibling = siblingModule(cancelledFixture.module);
+            ProtosFutureValue cancelledLater =
+                    invokeCPrimeReturningFuture(
+                            scope.language(),
+                            cancelledFixture.withModule(cancelledSibling),
+                            "writer.writeText(\"D\")",
+                            "plat029-text-writer-cancelled-poison.protos");
+            assertFalse(
+                    cancelledFixture.domain.dispatchOne(),
+                    "lower-cancellation poison must reject later write without enqueuing C-prime work");
+            assertEquals(ProtosFutureValue.State.FAILED, cancelledLater.state());
+            assertSame(mapped, cancelledLater.failedError().orElseThrow());
+            assertEquals(1, cancelledWrites.get());
+        }
+
+        System.out.println("PLAT029_TEXT_WRITER_LOWER_FAILURE_IDENTITY=PASS");
+        System.out.println("PLAT029_TEXT_WRITER_CANCELLED_LOWER_TO_IOERROR=PASS");
+        System.out.println("PLAT029_TEXT_WRITER_PERMANENT_OUTPUT_POISON=PASS");
+    }
+
+    @Test
+    void guestInvocationFailureMapsToIoErrorBeforeLowerFutureProjection()
+            throws Exception {
+        try (LanguageScope scope = languageScope()) {
+            Fixture f = fixture();
+            ProtosObjectValue signalled =
+                    ProtosCoreErrors.newOccurrence(
+                            f.module,
+                            ProtosCoreErrors.StandardError.ERROR);
+            AtomicInteger writes = new AtomicInteger();
+            f.target.createLocalSlot(
+                    "write",
+                    ProtosClosureValue.externalClosure(
+                            (activation, supplied) -> {
+                                writes.incrementAndGet();
+                                throw new ProtosSignalException(signalled);
+                            }));
+            ProtosObjectValue writer = writer(f, false);
+            f.module.context().createLocalSlot("writer", writer);
+
+            ProtosFutureValue outer =
+                    invokeCPrimeReturningFuture(
+                            scope.language(),
+                            f,
+                            "writer.writeText(\"E\")",
+                            "plat029-text-writer-invocation-failure.protos");
+            assertTrue(f.domain.dispatchOne());
+            assertEquals(ProtosFutureValue.State.FAILED, outer.state());
+            ProtosObjectValue mapped = outer.failedError().orElseThrow();
+            assertNotSame(signalled, mapped);
+            assertErrorParent(f.prelude, mapped, "IOError");
+            assertEquals(1, writes.get());
+
+            ProtosActivation sibling = siblingModule(f.module);
+            ProtosFutureValue later =
+                    invokeCPrimeReturningFuture(
+                            scope.language(),
+                            f.withModule(sibling),
+                            "writer.writeText(\"F\")",
+                            "plat029-text-writer-invocation-failure-poison.protos");
+            assertFalse(
+                    f.domain.dispatchOne(),
+                    "invocation-failure poison must reject later write without enqueuing C-prime work");
+            assertEquals(ProtosFutureValue.State.FAILED, later.state());
+            assertSame(mapped, later.failedError().orElseThrow());
+            assertEquals(1, writes.get());
+        }
+
+        System.out.println("PLAT029_TEXT_WRITER_INVOCATION_FAILURE_TO_IOERROR=PASS");
+    }
+
+    @Test
+    void flushGuestCallbackMaySuspendAndCloseRemainsOutsideThisSlice()
+            throws Exception {
+        try (LanguageScope scope = languageScope()) {
+            Fixture f = fixture();
+            ProtosFutureValue gate = future(f);
+            ProtosFutureValue lower = future(f);
+            lower.resolve(f.target, f.module);
+            AtomicInteger flushPrefix = new AtomicInteger();
+
+            /* TextWriter construction still requires ByteWritable even for this flush-only proof. */
+            f.target.createLocalSlot(
+                    "write",
+                    ProtosClosureValue.externalClosure(
+                            (activation, supplied) -> {
+                                ProtosFutureValue immediate = future(f);
+                                immediate.resolve(f.target, activation);
+                                return immediate;
+                            }));
+            f.module.context().createLocalSlot("gate", gate);
+            f.module.context().createLocalSlot("lower", lower);
+            f.module.context().createLocalSlot(
+                    "flushProbe",
+                    ProtosClosureValue.externalClosure(
+                            (activation, supplied) -> {
+                                flushPrefix.incrementAndGet();
+                                return ProtosNullValue.INSTANCE;
+                            }));
+            f.target.createLocalSlot(
+                    "flush",
+                    sourceClosure(
+                            scope.language(),
+                            f.module,
+                            "() => { flushProbe()\ngate.value()\nlower }",
+                            "plat029-text-writer-flush-callback.protos"));
+
+            ProtosObjectValue writer = writer(f, false);
+            f.module.context().createLocalSlot("writer", writer);
+
+            Object writeSlot = writer.readLocalSlot("writeText").orElseThrow();
+            Object lineSlot = writer.readLocalSlot("writeLine").orElseThrow();
+            Object flushSlot = writer.readLocalSlot("flush").orElseThrow();
+            Object closeSlot = writer.readLocalSlot("close").orElseThrow();
+            assertInstanceOf(
+                    ProtosSuspensionCapableNativeClosureBody.class,
+                    assertInstanceOf(ProtosClosureValue.class, writeSlot).nativeBody().orElseThrow());
+            assertInstanceOf(
+                    ProtosSuspensionCapableNativeClosureBody.class,
+                    assertInstanceOf(ProtosClosureValue.class, lineSlot).nativeBody().orElseThrow());
+            assertInstanceOf(
+                    ProtosSuspensionCapableNativeClosureBody.class,
+                    assertInstanceOf(ProtosClosureValue.class, flushSlot).nativeBody().orElseThrow());
+            assertFalse(
+                    assertInstanceOf(ProtosClosureValue.class, closeSlot).nativeBody().orElseThrow()
+                            instanceof ProtosSuspensionCapableNativeClosureBody);
+
+            ProtosTask caller =
+                    execute(
+                            f.domain,
+                            f.module,
+                            lowerRoot(
+                                    scope.language(),
+                                    "writer.flush()",
+                                    "plat029-text-writer-flush-top.protos"));
+            assertTrue(f.domain.dispatchOne());
+            ProtosFutureValue outer =
+                    assertInstanceOf(
+                            ProtosFutureValue.class,
+                            caller.result().orElseThrow());
+            assertTrue(f.domain.dispatchOne());
+            assertEquals(1, flushPrefix.get());
+            assertEquals(ProtosFutureValue.State.PENDING, outer.state());
+
+            assertTrue(gate.resolve(ProtosNullValue.INSTANCE, f.module));
+            assertEquals(1, flushPrefix.get());
+            assertEquals(ProtosFutureValue.State.PENDING, outer.state());
+            assertTrue(f.domain.dispatchOne());
+            assertEquals(ProtosFutureValue.State.RESOLVED, outer.state());
+            assertSame(writer, outer.resolvedValue().orElseThrow());
+            assertEquals(1, flushPrefix.get());
+        }
+
+        System.out.println("PLAT029_TEXT_WRITER_FLUSH_CALLBACK_CPRIME=PASS");
+        System.out.println("PLAT029_TEXT_WRITER_CLOSE_INCLUDED=NO");
+    }
+
+    @Test
+    void flushSendsZeroArgumentsAndPreparedArgumentsAreIndependentOfSuppliedArray()
+            throws Exception {
+        try (LanguageScope scope = languageScope()) {
+            Fixture f = fixture();
+            AtomicInteger flushes = new AtomicInteger();
+            AtomicReference<ProtosIoOperation> captured = new AtomicReference<>();
+            f.target.createLocalSlot(
+                    "write",
+                    ProtosClosureValue.externalClosure(
+                            (activation, supplied) -> {
+                                ProtosFutureValue immediate = future(f);
+                                immediate.resolve(f.target, activation);
+                                return immediate;
+                            }));
+            f.target.createLocalSlot(
+                    "flush",
+                    ProtosClosureValue.externalClosure(
+                            (activation, supplied) -> {
+                                flushes.incrementAndGet();
+                                assertEquals(0, supplied.size());
+                                captured.set(
+                                        activation.deferredCPrimeOperationForRuntime()
+                                                .orElseThrow());
+                                ProtosFutureValue immediate = future(f);
+                                immediate.resolve(f.target, activation);
+                                return immediate;
+                            }));
+            ProtosObjectValue writer = writer(f, false);
+            f.module.context().createLocalSlot("writer", writer);
+
+            ProtosFutureValue outer =
+                    invokeCPrimeReturningFuture(
+                            scope.language(),
+                            f,
+                            "writer.flush()",
+                            "text-writer-flush-zero-arguments.protos");
+            assertTrue(f.domain.dispatchOne());
+            assertEquals(ProtosFutureValue.State.RESOLVED, outer.state());
+            assertSame(writer, outer.resolvedValue().orElseThrow());
+            assertEquals(1, flushes.get());
+            assertFalse(f.domain.dispatchOne());
+
+            ProtosTextWriterCPrimeExecution.Completion inert =
+                    new ProtosTextWriterCPrimeExecution.Completion() {
+                        @Override public void lowerResolved() {}
+                        @Override public void lowerFailed(ProtosObjectValue error) {}
+                        @Override public void lowerCancelled() {}
+                        @Override public void invalidLowerFuture() {}
+                        @Override public void invocationFailed() {}
+                    };
+            Object first = new ProtosStringValue("first");
+            Object[] supplied = {first};
+            ProtosTextWriterCPrimeExecution.CallState state =
+                    new ProtosTextWriterCPrimeExecution.CallState(
+                            captured.get(), f.target, "write", supplied, inert);
+            supplied[0] = new ProtosStringValue("replaced");
+            Object[] prepared = state.arguments();
+            assertNotSame(supplied, prepared);
+            assertEquals(1, prepared.length);
+            assertSame(first, prepared[0]);
+            assertThrows(
+                    NullPointerException.class,
+                    () -> new ProtosTextWriterCPrimeExecution.CallState(
+                            captured.get(), f.target, "write", new Object[] {null}, inert));
+        }
+    }
+
+    /*
+     * PLAT070: an internal control transfer escaping the guest target callback unwinds directly
+     * through the operation-owned C-prime. Its TryFinally applies Completion.invocationFailed()
+     * exactly once, which maps to IOError and poisons later output exactly as a guest invocation
+     * failure does; the transfer keeps its identity and the callback is never replayed.
+     */
+    @Test
+    void plat070DirectNonLocalReturnDuringWriteAppliesInvocationFailureOnce()
+            throws Exception {
+        try (LanguageScope scope = languageScope()) {
+            Fixture f = fixture();
+            ProtosReturnHome home = new ProtosReturnHome();
+            AtomicInteger writes = probe(f, "writeProbe");
+            f.module.context().createLocalSlot(
+                    "returnToOwner",
+                    homedSourceClosure(
+                            scope.language(), f.module, "() => { ^1 }",
+                            "plat070-text-writer-return-write-outer.protos", home));
+            f.target.createLocalSlot(
+                    "write",
+                    sourceClosure(
+                            scope.language(), f.module, "(text) => { writeProbe()\nreturnToOwner() }",
+                            "plat070-text-writer-return-write.protos"));
+            ProtosObjectValue writer = writer(f, false);
+            f.module.context().createLocalSlot("writer", writer);
+
+            ProtosFutureValue outer =
+                    invokeCPrimeReturningFuture(
+                            scope.language(), f, "writer.writeText(\"A\")",
+                            "plat070-text-writer-nlr.protos");
+            ControlFlowException escaped = dispatchCapturingTransfer(f.domain);
+
+            assertNotNull(escaped, "the original transfer leaves the dispatch");
+            assertSame(home, ((ProtosNonLocalReturnException) escaped).target());
+            assertEquals(1, writes.get());
+            ProtosObjectValue mapped = assertIoErrorFailure(f, outer);
+            assertLaterOutputPoisoned(scope.language(), f, mapped);
+            assertEquals(1, writes.get(), "no duplicate write");
+        }
+
+        System.out.println("PLAT070_TEXT_WRITER_NLR_WRITE_ACCOUNTED=PASS");
+    }
+
+    @Test
+    void plat070CancellationDuringFlushKeepsIdentityAndAppliesInvocationFailureOnce()
+            throws Exception {
+        try (LanguageScope scope = languageScope()) {
+            Fixture f = fixture();
+            ProtosTaskCancellationException cancellation = new ProtosTaskCancellationException();
+            AtomicInteger flushes = new AtomicInteger();
+            /* TextWriter construction requires ByteWritable even for a flush-only proof. */
+            f.target.createLocalSlot(
+                    "write",
+                    ProtosClosureValue.externalClosure(
+                            (activation, supplied) -> {
+                                ProtosFutureValue immediate = future(f);
+                                immediate.resolve(f.target, activation);
+                                return immediate;
+                            }));
+            f.target.createLocalSlot(
+                    "flush",
+                    ProtosClosureValue.externalClosure(
+                            (activation, supplied) -> {
+                                flushes.incrementAndGet();
+                                throw cancellation;
+                            }));
+            ProtosObjectValue writer = writer(f, false);
+            f.module.context().createLocalSlot("writer", writer);
+
+            ProtosFutureValue outer =
+                    invokeCPrimeReturningFuture(
+                            scope.language(), f, "writer.flush()",
+                            "plat070-text-writer-cancel-flush.protos");
+
+            assertSame(cancellation, dispatchCapturingTransfer(f.domain));
+            assertEquals(1, flushes.get(), "no duplicate flush");
+            assertIoErrorFailure(f, outer);
+            assertFalse(f.domain.dispatchOne(), "no operation is left pending");
+        }
+
+        System.out.println("PLAT070_TEXT_WRITER_CANCELLATION_FLUSH_ACCOUNTED=PASS");
+    }
+
+    @Test
+    void plat070GuestSourceErrorDuringWriteKeepsTheInvocationFailureLane() throws Exception {
+        try (LanguageScope scope = languageScope()) {
+            Fixture f = fixture();
+            ProtosObjectValue failure = ProtosCoreErrors.newError(f.module);
+            f.module.context().createLocalSlot("failure", failure);
+            AtomicInteger writes = probe(f, "writeProbe");
+            f.target.createLocalSlot(
+                    "write",
+                    sourceClosure(
+                            scope.language(), f.module,
+                            "(text) => { writeProbe()\nfailure.signal() }",
+                            "plat070-text-writer-error-write.protos"));
+            f.module.context().createLocalSlot("writer", writer(f, false));
+
+            ProtosFutureValue outer =
+                    invokeCPrimeReturningFuture(
+                            scope.language(), f, "writer.writeText(\"E\")",
+                            "plat070-text-writer-error.protos");
+
+            assertNull(dispatchCapturingTransfer(f.domain), "a guest Error is not a transfer");
+            assertEquals(1, writes.get());
+            ProtosObjectValue mapped = assertIoErrorFailure(f, outer);
+            assertNotSame(failure, mapped);
+        }
+
+        System.out.println("PLAT070_TEXT_WRITER_GUEST_ERROR_LANE=UNCHANGED");
+    }
+
+    @Test
+    void plat070NonLocalReturnAfterSuspendedWriteCallbackAppliesInvocationFailureOnce()
+            throws Exception {
+        try (LanguageScope scope = languageScope()) {
+            Fixture f = fixture();
+            ProtosReturnHome home = new ProtosReturnHome();
+            ProtosFutureValue gate = future(f);
+            AtomicInteger writes = probe(f, "writeProbe");
+            f.module.context().createLocalSlot(
+                    "writeGate",
+                    ProtosClosureValue.externalClosure( (activation, supplied) -> gate));
+            f.module.context().createLocalSlot(
+                    "returnToOwner",
+                    homedSourceClosure(
+                            scope.language(), f.module, "() => { ^1 }",
+                            "plat070-text-writer-suspended-write-outer.protos", home));
+            f.target.createLocalSlot(
+                    "write",
+                    sourceClosure(
+                            scope.language(), f.module,
+                            "(text) => { writeProbe()\nwriteGate().value()\nreturnToOwner() }",
+                            "plat070-text-writer-suspended-write.protos"));
+            ProtosObjectValue writer = writer(f, false);
+            f.module.context().createLocalSlot("writer", writer);
+
+            ProtosFutureValue outer =
+                    invokeCPrimeReturningFuture(
+                            scope.language(), f, "writer.writeText(\"S\")",
+                            "plat070-text-writer-suspended.protos");
+            assertNull(dispatchCapturingTransfer(f.domain));
+            assertEquals(1, writes.get());
+            assertEquals(ProtosFutureValue.State.PENDING, outer.state());
+
+            assertTrue(gate.resolve(ProtosNullValue.INSTANCE, f.module));
+            ControlFlowException escaped = dispatchCapturingTransfer(f.domain);
+            assertNotNull(escaped);
+            assertSame(home, ((ProtosNonLocalReturnException) escaped).target());
+            assertEquals(1, writes.get(), "the suspended write prefix is never replayed");
+            ProtosObjectValue mapped = assertIoErrorFailure(f, outer);
+            assertLaterOutputPoisoned(scope.language(), f, mapped);
+        }
+
+        System.out.println("PLAT070_TEXT_WRITER_NLR_AFTER_SUSPENSION=PASS");
+    }
+
+    private static AtomicInteger probe(Fixture f, String name) {
+        AtomicInteger count = new AtomicInteger();
+        f.module.context().createLocalSlot(
+                name,
+                ProtosClosureValue.externalClosure(
+                        (activation, supplied) -> {
+                            count.incrementAndGet();
+                            return ProtosNullValue.INSTANCE;
+                        }));
+        return count;
+    }
+
+    private static ProtosObjectValue assertIoErrorFailure(Fixture f, ProtosFutureValue outer) {
+        assertEquals(ProtosFutureValue.State.FAILED, outer.state());
+        ProtosObjectValue mapped = outer.failedError().orElseThrow();
+        assertErrorParent(f.prelude, mapped, "IOError");
+        return mapped;
+    }
+
+    /** The invocation-failure poison rejects later output without enqueuing C-prime work. */
+    private static void assertLaterOutputPoisoned(
+            ProtosLanguage language, Fixture f, ProtosObjectValue mapped) throws Exception {
+        ProtosFutureValue later =
+                invokeCPrimeReturningFuture(
+                        language,
+                        f.withModule(siblingModule(f.module)),
+                        "writer.writeText(\"L\")",
+                        "plat070-text-writer-later.protos");
+        assertFalse(f.domain.dispatchOne(), "no later C-prime work is enqueued");
+        assertEquals(ProtosFutureValue.State.FAILED, later.state());
+        assertSame(mapped, later.failedError().orElseThrow());
+    }
+
+    /** Dispatches until idle; answers the internal transfer that left a dispatch, or null. */
+    private static ControlFlowException dispatchCapturingTransfer(
+            ProtosActorExecutionDomain domain) {
+        ControlFlowException escaped = null;
+        for (int dispatches = 0; dispatches < 32; dispatches++) {
+            try {
+                if (!domain.dispatchOne()) {
+                    return escaped;
+                }
+            } catch (ControlFlowException transfer) {
+                escaped = transfer;
+            }
+        }
+        throw new AssertionError("TextWriter C-prime did not become idle");
+    }
+
+    /** A source Closure whose ^ targets {@code home} (a Task-free home: a valid transfer). */
+    private static ProtosClosureValue homedSourceClosure(
+            ProtosLanguage language,
+            ProtosActivation creator,
+            String characters,
+            String sourceName,
+            ProtosReturnHome home)
+            throws Exception {
+        CanonicalClosure definition = closureDefinition(characters);
+        ProtosClosureExecutionPlan plan =
+                ProtosClosureExecutionPlan.bytecode(
+                        definition, language, source(characters, sourceName));
+        return new ProtosClosureValue(
+                definition,
+                creator.lexicalContextsForClosureCapture(),
+                creator.receiver(),
+                creator.methodHome().orElse(null),
+                home,
+                creator.prelude().orElseThrow(),
+                plan);
+    }
+
+    private static ProtosFutureValue invokeCPrimeReturningFuture(
+            ProtosLanguage language,
+            Fixture fixture,
+            String characters,
+            String sourceName)
+            throws Exception {
+        ProtosTask caller =
+                execute(
+                        fixture.domain,
+                        fixture.module,
+                        lowerRoot(language, characters, sourceName));
+        assertTrue(fixture.domain.dispatchOne());
+        assertEquals(ProtosTask.State.COMPLETED, caller.state());
+        return assertInstanceOf(
+                ProtosFutureValue.class,
+                caller.result().orElseThrow());
+    }
+
+    private static ProtosObjectValue writer(Fixture f, boolean owning) {
+        return assertInstanceOf(
+                ProtosObjectValue.class,
+                ProtosInvocation.invokeMessage(
+                        f.prelude.bindings()
+                                .readLocalSlot("TextWriter")
+                                .orElseThrow(),
+                        owning ? "owning" : "call",
+                        List.of(f.target, f.encoding),
+                        f.module));
+    }
+
+    private static ProtosFutureValue future(Fixture f) {
+        return new ProtosFutureValue(
+                f.prelude.futurePrototype(),
+                f.domain);
+    }
+
+    private static Fixture fixture() throws Exception {
+        ProtosPrelude prelude =
+                new ProtosCoreBootstrap().bootstrap(Path.of("protos", "lib", "core"));
+        ProtosActorExecutionDomain domain = new ProtosActorExecutionDomain();
+        ProtosActivation module =
+                prelude.newModuleActivation(
+                        new ProtosActorModuleState(),
+                        null,
+                        prelude.newExecutionContext(),
+                        domain);
+        ProtosObjectValue target =
+                new ProtosObjectValue(ProtosObjectValue.rootObject());
+        ProtosEncodingValue encoding =
+                assertInstanceOf(
+                        ProtosEncodingValue.class,
+                        prelude.encodingPrototype().readLocalSlot("UTF8").orElseThrow());
+        return new Fixture(prelude, domain, module, target, encoding);
+    }
+
+    private static ProtosActivation siblingModule(ProtosActivation module) {
+        return module.prelude().orElseThrow().newModuleActivation(
+                module.actorModuleState(),
+                module.currentModuleKey().orElse(null),
+                module.context(),
+                module.executionDomain());
+    }
+
+    private static ProtosClosureValue sourceClosure(
+            ProtosLanguage language,
+            ProtosActivation creator,
+            String characters,
+            String sourceName)
+            throws Exception {
+        CanonicalClosure definition = closureDefinition(characters);
+        ProtosClosureExecutionPlan plan =
+                ProtosClosureExecutionPlan.bytecode(
+                        definition,
+                        language,
+                        source(characters, sourceName));
+        return new ProtosClosureValue(
+                definition,
+                creator.lexicalContextsForClosureCapture(),
+                creator.receiver(),
+                creator.methodHome().orElse(null),
+                creator.returnHome().orElse(null),
+                creator.prelude().orElseThrow(),
+                plan);
+    }
+
+    private static ProtosTask execute(
+            ProtosActorExecutionDomain domain,
+            ProtosActivation activation,
+            ProtosBytecodeRootNode root) {
+        return domain.createTask(
+                null,
+                current ->
+                        ProtosBytecodeTaskExecution.execute(
+                                current,
+                                root.getCallTarget(),
+                                activation));
+    }
+
+    private static ProtosBytecodeRootNode lowerRoot(
+            ProtosLanguage language,
+            String characters,
+            String sourceName)
+            throws Exception {
+        return new CanonicalToBytecodeLowerer(
+                        language,
+                        source(characters, sourceName))
+                .lowerRoot(canonicalize(characters));
+    }
+
+    private static CanonicalClosure closureDefinition(String characters) {
+        CanonicalSequence sequence = canonicalize(characters);
+        assertEquals(1, sequence.expressions().size());
+        return (CanonicalClosure) sequence.expressions().get(0);
+    }
+
+    private static CanonicalSequence canonicalize(String characters) {
+        return (CanonicalSequence)
+                new Canonicalizer()
+                        .canonicalize(
+                                ProtosTestFrontend.parse(characters));
+    }
+
+    private static Source source(String characters, String sourceName)
+            throws Exception {
+        return Source.newBuilder(
+                        ProtosLanguage.ID,
+                        characters,
+                        sourceName)
+                .build();
+    }
+
+    private static void assertErrorParent(
+            ProtosPrelude prelude,
+            ProtosObjectValue error,
+            String name) {
+        assertSame(
+                prelude.bindings().readLocalSlot(name).orElseThrow(),
+                error.parent().orElseThrow());
+    }
+
+    private static LanguageScope languageScope() {
+        Context context = Context.newBuilder(ProtosLanguage.ID).allowCreateThread(true).build();
+        context.initialize(ProtosLanguage.ID);
+        context.enter();
+        return new LanguageScope(context, LANGUAGE_REF.get(null));
+    }
+
+    private record Fixture(
+            ProtosPrelude prelude,
+            ProtosActorExecutionDomain domain,
+            ProtosActivation module,
+            ProtosObjectValue target,
+            ProtosEncodingValue encoding) {
+        Fixture withModule(ProtosActivation replacement) {
+            return new Fixture(prelude, domain, replacement, target, encoding);
+        }
+    }
+
+    private record LanguageScope(Context context, ProtosLanguage language)
+            implements AutoCloseable {
+        @Override
+        public void close() {
+            context.leave();
+            context.close();
+        }
+    }
+}

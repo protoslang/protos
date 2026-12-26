@@ -713,7 +713,7 @@ hostile Internet traffic.
 The CLI sources run with `bin/protos <file>` from the repository root. The
 embedding sources are not all executed the same way:
 
-- [`ProtosHttpLearningMaterialIntegrationTest.java`](../../../src/test/java/com/guillermomolina/protos/execution/integration/http/ProtosHttpLearningMaterialIntegrationTest.java)
+- [`ProtosHttpLearningMaterialIntegrationTest.java`](../../../src/test/java/com/protoslang/protos/execution/integration/http/ProtosHttpLearningMaterialIntegrationTest.java)
   runs the basic Host/Client learning sources (`03-host-and-client-over-tcp`,
   `http-get`, `http-loopback-hosting`) unchanged. It grants socket access and
   installs the handler modules in the `app:` catalog.
@@ -727,7 +727,7 @@ embedding sources are not all executed the same way:
 
 More exhaustive behavior is exercised by the
 [Protos HTTP tests](../../../protos/tests/library/http/) and the
-[HTTP integration tests](../../../src/test/java/com/guillermomolina/protos/execution/integration/http/).
+[HTTP integration tests](../../../src/test/java/com/protoslang/protos/execution/integration/http/).
 
 ## Normative references
 

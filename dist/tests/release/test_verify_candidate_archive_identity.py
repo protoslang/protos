@@ -95,7 +95,7 @@ class CandidateArchiveIdentityVerifierTest(unittest.TestCase):
         (self.repo / "pom.xml").write_text(
             f"""<project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
-  <groupId>com.guillermomolina</groupId>
+  <groupId>com.protoslang</groupId>
   <artifactId>protos</artifactId>
   <version>{SNAPSHOT}</version>
 </project>

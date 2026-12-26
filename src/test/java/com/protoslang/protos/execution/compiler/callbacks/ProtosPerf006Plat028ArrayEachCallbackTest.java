@@ -1,0 +1,203 @@
+/*
+ * THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+ * ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+ * DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+ * DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+ * OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+ * THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+ * OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+ * THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+ * FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+ * https://github.com/protoslang/protos
+ *
+ * Software distributed under the License is distributed on an "AS IS" basis,
+ * WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+ * the specific language governing rights and limitations under the License.
+ */
+package com.protoslang.protos.execution;
+
+import com.protoslang.protos.execution.ProtosTestFrontend;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.protoslang.protos.runtime.ProtosActivation;
+import com.protoslang.protos.runtime.ProtosActorExecutionDomain;
+import com.protoslang.protos.runtime.ProtosActorModuleState;
+import com.protoslang.protos.runtime.ProtosArrayValue;
+import com.protoslang.protos.runtime.ProtosClosureValue;
+import com.protoslang.protos.runtime.ProtosFutureValue;
+import com.protoslang.protos.runtime.ProtosNullValue;
+import com.protoslang.protos.runtime.ProtosPrelude;
+import com.protoslang.protos.runtime.ProtosTask;
+import com.protoslang.protos.semantic.Canonicalizer;
+import com.protoslang.protos.semantic.ast.CanonicalSequence;
+import com.oracle.truffle.api.TruffleLanguage.LanguageReference;
+import com.oracle.truffle.api.source.Source;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.graalvm.polyglot.Context;
+import org.junit.jupiter.api.Test;
+
+final class ProtosPerf006Plat028ArrayEachCallbackTest {
+    private static final LanguageReference<ProtosLanguage> LANGUAGE_REF =
+            LanguageReference.create(ProtosLanguage.class);
+
+    @Test
+    void arrayEachOwnsSuspendingCallbackLoopInsideCPrime() throws Exception {
+        try (LanguageScope scope = languageScope()) {
+            ProtosPrelude prelude = core();
+            ProtosActorExecutionDomain domain = new ProtosActorExecutionDomain();
+            ProtosActivation module = activation(prelude, domain);
+            ProtosFutureValue gate =
+                    new ProtosFutureValue(prelude.futurePrototype(), domain);
+            ProtosArrayValue array =
+                    prelude.newArray(
+                            List.of(
+                                    Long.valueOf(1L),
+                                    Long.valueOf(2L)));
+            AtomicInteger callbacks = new AtomicInteger();
+
+            module.context().createLocalSlot("gate", gate);
+            module.context().createLocalSlot("array", array);
+            module.context().createLocalSlot(
+                    "probe",
+                    ProtosClosureValue.externalClosure(
+                            (activation, supplied) -> {
+                                callbacks.incrementAndGet();
+                                return ProtosNullValue.INSTANCE;
+                            }));
+
+            ProtosTask task =
+                    execute(
+                            domain,
+                            module,
+                            lowerRoot(
+                                    scope.language(),
+                                    "array.each((element) => { probe(element)\ngate.value() })",
+                                    "perf006-plat028-array-each-suspend.protos"));
+
+            assertTrue(domain.dispatchOne());
+            assertEquals(ProtosTask.State.SUSPENDED, task.state());
+            assertEquals(1, callbacks.get());
+
+            assertTrue(gate.resolve(ProtosNullValue.INSTANCE, module));
+            assertTrue(domain.dispatchOne());
+
+            assertEquals(ProtosTask.State.COMPLETED, task.state());
+            assertSame(array, task.result().orElseThrow());
+            assertEquals(2, callbacks.get());
+        }
+
+        System.out.println("PERF006_PLAT028_ARRAY_EACH_SUSPEND_RESUME=PASS");
+        System.out.println("PERF006_PLAT028_ARRAY_EACH_COMPLETED_PREFIX_REPLAY=NO");
+    }
+
+    @Test
+    void arrayEachKeepsEntrySnapshotAcrossCallbackMutation() throws Exception {
+        try (LanguageScope scope = languageScope()) {
+            ProtosPrelude prelude = core();
+            ProtosActorExecutionDomain domain = new ProtosActorExecutionDomain();
+            ProtosActivation module = activation(prelude, domain);
+            ProtosArrayValue array =
+                    prelude.newArray(
+                            List.of(
+                                    Long.valueOf(1L),
+                                    Long.valueOf(2L)));
+            AtomicInteger callbacks = new AtomicInteger();
+
+            module.context().createLocalSlot("array", array);
+            module.context().createLocalSlot(
+                    "mutate",
+                    ProtosClosureValue.externalClosure(
+                            (activation, supplied) -> {
+                                callbacks.incrementAndGet();
+                                array.indexedPut(
+                                        1,
+                                        Long.valueOf(99));
+                                return ProtosNullValue.INSTANCE;
+                            }));
+
+            ProtosTask task =
+                    execute(
+                            domain,
+                            module,
+                            lowerRoot(
+                                    scope.language(),
+                                    "array.each((element) => mutate(element))",
+                                    "perf006-plat028-array-each-snapshot.protos"));
+
+            assertTrue(domain.dispatchOne());
+            assertEquals(ProtosTask.State.COMPLETED, task.state());
+            assertSame(array, task.result().orElseThrow());
+            assertEquals(2, callbacks.get());
+        }
+
+        System.out.println("PERF006_PLAT028_ARRAY_EACH_SNAPSHOT=PASS");
+        System.out.println("PERF006_PLAT028_ARRAY_EACH_RESULT_RECEIVER_IDENTITY=PASS");
+    }
+
+    private static ProtosTask execute(
+            ProtosActorExecutionDomain domain,
+            ProtosActivation activation,
+            ProtosBytecodeRootNode root) {
+        return domain.createTask(
+                null,
+                current ->
+                        ProtosBytecodeTaskExecution.execute(
+                                current,
+                                root.getCallTarget(),
+                                activation));
+    }
+
+    private static LanguageScope languageScope() {
+        Context context = Context.newBuilder(ProtosLanguage.ID).allowCreateThread(true).build();
+        context.initialize(ProtosLanguage.ID);
+        context.enter();
+        return new LanguageScope(context, LANGUAGE_REF.get(null));
+    }
+
+    private static ProtosPrelude core() throws Exception {
+        return new ProtosCoreBootstrap().bootstrap(Path.of("protos", "lib", "core"));
+    }
+
+    private static ProtosActivation activation(
+            ProtosPrelude prelude,
+            ProtosActorExecutionDomain domain) {
+        return prelude.newModuleActivation(
+                new ProtosActorModuleState(),
+                null,
+                prelude.newExecutionContext(),
+                domain);
+    }
+
+    private static CanonicalSequence canonicalize(String characters) {
+        return (CanonicalSequence)
+                new Canonicalizer()
+                        .canonicalize(ProtosTestFrontend.parse(characters));
+    }
+
+    private static Source source(String characters, String name) throws Exception {
+        return Source.newBuilder(ProtosLanguage.ID, characters, name).build();
+    }
+
+    private static ProtosBytecodeRootNode lowerRoot(
+            ProtosLanguage language,
+            String characters,
+            String sourceName)
+            throws Exception {
+        Source source = source(characters, sourceName);
+        return new CanonicalToBytecodeLowerer(language, source)
+                .lowerRoot(canonicalize(characters));
+    }
+
+    private record LanguageScope(Context context, ProtosLanguage language)
+            implements AutoCloseable {
+        @Override
+        public void close() {
+            context.leave();
+            context.close();
+        }
+    }
+}

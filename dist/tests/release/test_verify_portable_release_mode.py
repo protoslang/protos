@@ -32,7 +32,7 @@ import zipfile
 
 POM = """<project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
-  <groupId>com.guillermomolina</groupId>
+  <groupId>com.protoslang</groupId>
   <artifactId>protos</artifactId>
   <version>{version}</version>
 </project>

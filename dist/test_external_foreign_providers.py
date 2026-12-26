@@ -157,7 +157,7 @@ DOC024_LEARNING = (
     ("DOC024_EXAMPLE_NUMERIC", ROOT / "protos/examples/ffi/sqlite-prepared-numeric.protos"),
     ("DOC024_EXAMPLE_COPIED_VALUES", ROOT / "protos/examples/ffi/sqlite-copied-values.protos"),
 )
-SERVICE = "META-INF/services/com.guillermomolina.protos.spi.foreign.ProtosForeignProviderPlugin"
+SERVICE = "META-INF/services/com.protoslang.protos.spi.foreign.ProtosForeignProviderPlugin"
 TRACE = "I085-B-TRACE "
 OPAQUE = "i085b-opaque"
 LIBC = "i085b-libc"
@@ -951,7 +951,7 @@ def plan_lib032(runner: Runner, install: Path, provider: Path, plan: list) -> No
     payload = [runner.tool("java"), "--enable-native-access=ALL-UNNAMED",
                "--sun-misc-unsafe-memory-access=allow", "-cp",
                os.pathsep.join((str(install / "lib/protos.jar"), str(install / "lib/runtime/*"))),
-               "com.guillermomolina.protos.cli.ProtosCli",
+               "com.protoslang.protos.cli.ProtosCli",
                "--foreign-provider-path", str(provider)]
     for scenario in terminal_screen_pty.STANDALONE_TERMINAL:
         key = "I211_STANDALONE_" + scenario.upper().replace("-", "_")
@@ -1679,7 +1679,7 @@ def run_foreign_plan(args: argparse.Namespace, archive: Path, runner: Runner) ->
         with zipfile.ZipFile(protos_jar) as packaged:
             product_major = classfile_major(
                 packaged.read(
-                    "com/guillermomolina/protos/cli/ProtosCli.class"
+                    "com/protoslang/protos/cli/ProtosCli.class"
                 )
             )
         runner.record(

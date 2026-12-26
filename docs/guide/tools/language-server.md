@@ -10,7 +10,7 @@ guesses. When it cannot prove an answer it returns an empty result rather than
 a plausible-looking one.
 
 The implementation is under
-[`src/main/java/com/guillermomolina/protos/lsp/`](../../../src/main/java/com/guillermomolina/protos/lsp/).
+[`src/main/java/com/protoslang/protos/lsp/`](../../../src/main/java/com/protoslang/protos/lsp/).
 
 ## Starting it from an editor
 

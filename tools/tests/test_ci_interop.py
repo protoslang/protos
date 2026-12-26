@@ -355,7 +355,7 @@ class PrebuiltProviderTests(unittest.TestCase):
         install = self.root / "install"
         (install / "lib").mkdir(parents=True)
         with zipfile.ZipFile(install / "lib/protos.jar", "w") as handle:
-            handle.writestr("com/guillermomolina/protos/cli/ProtosCli.class", bytes.fromhex("cafebabe00000045"))
+            handle.writestr("com/protoslang/protos/cli/ProtosCli.class", bytes.fromhex("cafebabe00000045"))
         with ExitStack() as stack:
             stack.enter_context(patch.object(sys, "argv", ["foreign", "--archive", str(self.runner.input_archive)]))
             stack.enter_context(patch.object(foreign.tempfile, "mkdtemp", return_value=str(self.root)))
@@ -388,7 +388,7 @@ class PrebuiltProviderTests(unittest.TestCase):
         install = self.root / "install"
         (install / "lib").mkdir(parents=True)
         with zipfile.ZipFile(install / "lib/protos.jar", "w") as handle:
-            handle.writestr("com/guillermomolina/protos/cli/ProtosCli.class", bytes.fromhex("cafebabe00000045"))
+            handle.writestr("com/protoslang/protos/cli/ProtosCli.class", bytes.fromhex("cafebabe00000045"))
         self.runner.results["EXTERNAL_JAR_COMPILE"] = foreign.FAIL
         (self.runner.evidence / "compiler.log").write_text("actual compiler diagnostic\n")
         (self.runner.evidence / "nested").mkdir()
@@ -500,7 +500,7 @@ class ForeignPlanTests(unittest.TestCase):
             self.install / "lib/protos.jar", "w"
         ) as handle:
             handle.writestr(
-                "com/guillermomolina/protos/cli/ProtosCli.class",
+                "com/protoslang/protos/cli/ProtosCli.class",
                 bytes.fromhex("cafebabe00000045"),
             )
 
@@ -1016,7 +1016,7 @@ def synthetic_archive(directory, profile, source_change=None, runtime_change=Non
     else:
         jar = io.BytesIO()
         with zipfile.ZipFile(jar, "w") as handle:
-            handle.writestr("com/guillermomolina/protos/cli/ProtosCli.class", bytes.fromhex("cafebabe00000045"))
+            handle.writestr("com/protoslang/protos/cli/ProtosCli.class", bytes.fromhex("cafebabe00000045"))
         payload["lib/protos.jar"] = (jar.getvalue(), 0o644)
         for name in ("truffle-runtime", "truffle-compiler", "dap"):
             payload[f"lib/runtime/{name}-{graal['release']}.jar"] = (b"fixture", 0o644)
@@ -1461,7 +1461,7 @@ class JavaBuildTransferTests(unittest.TestCase):
         self.bundle = self.source / "ci-java-build"
 
         payload = {
-            "classes/com/guillermomolina/protos/cli/ProtosCli.class":
+            "classes/com/protoslang/protos/cli/ProtosCli.class":
                 (bytes.fromhex("cafebabe00000045"), 0o644),
             "classes/example/Resource.txt":
                 (b"compiled resource", 0o644),

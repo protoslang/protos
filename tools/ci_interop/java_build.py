@@ -52,7 +52,7 @@ def owned_names():
 
 def required_files():
     return (
-        "classes/com/guillermomolina/protos/cli/ProtosCli.class",
+        "classes/com/protoslang/protos/cli/ProtosCli.class",
         "maven-archiver/pom.properties",
         "native-libs/libprotos_posix_process.so",
         jar_name(),

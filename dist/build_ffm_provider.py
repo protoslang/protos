@@ -45,7 +45,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PROVIDER = ROOT / "providers" / "ffm" / "src" / "main"
-SERVICE = "META-INF/services/com.guillermomolina.protos.spi.foreign.ProtosForeignProviderPlugin"
+SERVICE = "META-INF/services/com.protoslang.protos.spi.foreign.ProtosForeignProviderPlugin"
 JAR_NAME = "protos-ffm-provider.jar"
 RELEASE = 25
 CLASSFILE_MAJOR = RELEASE + 44
