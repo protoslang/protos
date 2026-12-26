@@ -43,6 +43,15 @@ else
     JAVA_BIN=java
 fi
 
+# A test run keeps loading new code, and each discarded Graal compilation of the
+# bytecode interpreter leaves the JVM interpreting it for seconds. C2 compiles the
+# Java code of `protos test`; Truffle still compiles Protos code with Graal.
+HOST_COMPILER=
+if [ "${1:-}" = test ] ||
+    { [ "${1:-}" = --foreign-provider-path ] && [ "${3:-}" = test ]; }; then
+    HOST_COMPILER='-XX:+UnlockExperimentalVMOptions -XX:-UseJVMCICompiler'
+fi
+
 if [ -f "$ROOT/lib/protos.jar" ]; then
     MODE=distribution
     JAR=$ROOT/lib/protos.jar
@@ -117,7 +126,7 @@ if [ "$MODE" = distribution ]; then
     fi
 
     exec "$JAVA_BIN" --enable-native-access=ALL-UNNAMED \
-        --sun-misc-unsafe-memory-access=allow \
+        --sun-misc-unsafe-memory-access=allow $HOST_COMPILER \
         -cp "$JAR:$ROOT/lib/runtime/*" \
         com.protoslang.protos.cli.ProtosCli "$@"
 fi
@@ -140,6 +149,6 @@ compiler_count=$(find "$RUNTIME_DIR" -maxdepth 1 -type f -name '*truffle-compile
 }
 
 exec "$JAVA_BIN" --enable-native-access=ALL-UNNAMED \
-    --sun-misc-unsafe-memory-access=allow \
+    --sun-misc-unsafe-memory-access=allow $HOST_COMPILER \
     -cp "$JAR:$RUNTIME_DIR/*" \
     com.protoslang.protos.cli.ProtosCli "$@"
