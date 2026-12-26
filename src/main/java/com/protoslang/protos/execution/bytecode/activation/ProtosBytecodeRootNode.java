@@ -6341,8 +6341,11 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
         public static Object perform(
                 ProtosModuleBindingLocation destination,
                 Object value,
-                @Bind VirtualFrame frame) {
-            assignGlobal(frame.getArguments(), destination, value);
+                @Bind VirtualFrame frame,
+                @Cached DynamicObject.PutNode putNode) {
+            if (!destination.assignIfPresent(value, putNode)) {
+                assignGlobal(frame.getArguments(), destination, value);
+            }
             return value;
         }
 
