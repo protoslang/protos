@@ -23,6 +23,7 @@ import com.guillermomolina.protos.runtime.ProtosActor;
 import com.guillermomolina.protos.runtime.ProtosClosureValue;
 import com.guillermomolina.protos.runtime.ProtosFutureValue;
 import com.guillermomolina.protos.runtime.ProtosNullValue;
+import com.guillermomolina.protos.runtime.ProtosObjectValue;
 import com.guillermomolina.protos.runtime.ProtosPrelude;
 import com.guillermomolina.protos.runtime.ProtosProcessRuntime;
 import com.oracle.truffle.api.source.Source;
@@ -30,6 +31,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -188,9 +190,20 @@ final class ProtosParallelPolyglotContextRoutingTest {
         }
         assertEquals(ProtosFutureValue.State.RESOLVED, future.state(),
                 () -> "P outcome: " + future.failedError()
-                        .map(error -> error.parent().map(Object::toString).orElse("?")
-                                + " " + error)
+                        .map(error -> describe(error, caller))
                         .orElse("none"));
+    }
+
+    /** The standard name of the error's parent, when it has one, and the error's own slots. */
+    private static String describe(ProtosObjectValue error, ProtosActivation caller) {
+        Object parent = error.parent().orElse(null);
+        String family = caller.prelude().orElseThrow().bindings().localSlotsSnapshot()
+                .entrySet().stream()
+                .filter(binding -> binding.getValue() == parent)
+                .map(Map.Entry::getKey)
+                .findFirst()
+                .orElse("unnamed error " + parent);
+        return family + " " + error.localSlotsSnapshot();
     }
 
     private static void await(CountDownLatch latch) {

@@ -377,6 +377,20 @@ projection: (rootNode) => {
     Encoding.UTF8.decode(bytes)
 }
 
+// Emits one ASCII line of any length. One write to the standard output accepts
+// at most 1 MiB, and the tree of a generated source is longer.
+emitLong: (line) => {
+    part: Encoding.UTF8.encode("")
+    for(octet in Encoding.UTF8.encode(line)) {
+        part.add(octet)
+        if(part.size() == 524288) {
+            writer.writeText(Encoding.UTF8.decode(part)).value()
+            part = Encoding.UTF8.encode("")
+        }
+    }
+    emit(Encoding.UTF8.decode(part))
+}
+
 // Emits the framed parser record of one source.
 parseRecords: (source) => {
     outcome: null
@@ -403,7 +417,7 @@ parseRecords: (source) => {
         outcome = "PARSE LEXICAL " + error.code + " " + decimal(error.start) + " " + decimal(error.end)
         null
     })
-    emit(outcome)
+    emitLong(outcome)
     emit("END")
     null
 }
