@@ -19,14 +19,16 @@ package com.protoslang.protos.execution;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.Map;
 
 /**
  * Mechanical lookup of the installed toolchain roots shared by tool adapters.
  *
  * <p>The base is {@code PROTOS_HOME} when configured, otherwise the current
  * working directory; this class owns no layout policy beyond that existing
- * convention.</p>
+ * convention and the place of the per-user code cache.</p>
  */
 public final class ProtosToolchainRoots {
     private ProtosToolchainRoots() {}
@@ -43,6 +45,24 @@ public final class ProtosToolchainRoots {
                     "cannot locate protos/lib/core; run via bin/protos or set PROTOS_HOME");
         }
         return core;
+    }
+
+    /**
+     * The per-user directory where the launcher keeps prepared code, or null when it keeps none:
+     * {@code PROTOS_CODE_CACHE} is {@code off}, or the user has no absolute cache directory.
+     */
+    public static Path codeCacheOrNull(Map<String, String> environment) {
+        if ("off".equals(environment.get("PROTOS_CODE_CACHE"))) {
+            return null;
+        }
+        String cache = environment.getOrDefault("XDG_CACHE_HOME", "");
+        String home = environment.getOrDefault("HOME", "");
+        try {
+            Path base = cache.isEmpty() ? Path.of(home, ".cache") : Path.of(cache);
+            return base.isAbsolute() ? base.resolve("protos").resolve("code") : null;
+        } catch (InvalidPathException unusable) {
+            return null;
+        }
     }
 
     public static Path formatterTool(Path core) {

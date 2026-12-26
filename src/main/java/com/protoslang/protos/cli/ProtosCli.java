@@ -206,6 +206,12 @@ public final class ProtosCli {
      */
     private boolean executableEntry;
 
+    /**
+     * Where this invocation keeps the prepared code of the application it runs; null for bundled
+     * Tools, source text, the REPL and programmatic {@link #run} invocations.
+     */
+    private Path codeCache;
+
     public static void main(String[] args) {
         ProtosCli cli = new ProtosCli();
         cli.executableEntry = true;
@@ -296,6 +302,7 @@ public final class ProtosCli {
         executionAuthorized = false;
         executionGrantedByDefault = false;
         filesystemGrant = FilesystemGrant.NONE;
+        codeCache = null;
         try {
             // Relative grant roots resolve against the invocation directory, captured once here.
             Path invocationDirectory = Path.of("").toAbsolutePath();
@@ -839,6 +846,7 @@ public final class ProtosCli {
                 if (!restricted && requestedService == null) {
                     selectDefaultGrantsUnlessSelected(invocationDirectory, err);
                 }
+                codeCache = applicationCodeCache();
                 if (args[0].equals("debug")) {
                     if (requestedService != null) {
                         return usage(err, "--service is not supported by debug");
@@ -891,6 +899,7 @@ public final class ProtosCli {
                 return usage(err, "unknown option: " + args[0]);
             }
 
+            codeCache = applicationCodeCache();
             Path sourcePath = Path.of(args[0]).toAbsolutePath().normalize();
             if (requestedService != null) {
                 return evalFileService(
@@ -3555,6 +3564,17 @@ public final class ProtosCli {
                             : ProtosPolyglotRuntimeHost.openWithForeignProviders(
                                     foreignProviderConfiguration(), true);
         }
+        return keepingPreparedCode(runtimeHost);
+    }
+
+    private Path applicationCodeCache() {
+        return executableEntry ? ProtosToolchainRoots.codeCacheOrNull(System.getenv()) : null;
+    }
+
+    private ProtosPolyglotRuntimeHost keepingPreparedCode(ProtosPolyglotRuntimeHost runtimeHost) {
+        if (codeCache != null) {
+            runtimeHost.keepPreparedCodeIn(codeCache);
+        }
         return runtimeHost;
     }
 
@@ -3808,8 +3828,8 @@ public final class ProtosCli {
             FilesystemGrant filesystemGrant)
             throws IOException {
         ProtosPolyglotRuntimeHost runtimeHost =
-                ProtosPolyglotRuntimeHost.openDebug(
-                        diagnostics, foreignProviderConfiguration());
+                keepingPreparedCode(ProtosPolyglotRuntimeHost.openDebug(
+                        diagnostics, foreignProviderConfiguration()));
         ProtosStandaloneProcessBootstrap.Result bootstrap = null;
         boolean handedToBinding = false;
         try {

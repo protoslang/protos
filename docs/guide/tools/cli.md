@@ -251,6 +251,31 @@ The interactive REPL supports line editing, history and TAB completion.
 `:help` lists the REPL commands; `:quit`, `:exit` or Ctrl-D exits.
 Ctrl-C cancels the current input.
 
+### The code cache
+
+Protos keeps the prepared code of the source files you run, so starting the
+same program again does not parse it again. This applies to `protos <file>`,
+`protos run` and `protos debug`, and to the files they import. Source given
+with `-e`, the REPL and `protos test` do not use the cache.
+
+- **Place:** `$XDG_CACHE_HOME/protos/code`, or `~/.cache/protos/code` when that
+  variable is not set. For now, only Linux has this cache.
+- **Turn it off:** set `PROTOS_CODE_CACHE=off`.
+- **Delete it:** you can remove the directory at any time. Protos creates it
+  again. It holds at most 128 MB; the oldest files are deleted first.
+- **Edits and updates:** an edited file, or another version of Protos, never
+  uses old code.
+- **Problems:** if a file in the cache is damaged, or the directory cannot be
+  written, Protos parses the source as usual and prints no message.
+
+> **Keep the directory private.** The files contain code that runs with the
+> permissions of your program. Protos creates them so that only your user can
+> read or write them, and ignores files that belong to another user or that
+> others can change. It cannot detect a file that your own user forged, so do
+> not give a program you do not trust write access to this directory. Text
+> written in a source, including passwords, is also copied to the cache and can
+> stay there after you delete the source.
+
 ### Executable scripts
 
 A source file can begin with an interpreter line. On Linux and macOS, save this

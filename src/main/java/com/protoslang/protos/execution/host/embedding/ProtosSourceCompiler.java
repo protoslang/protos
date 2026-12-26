@@ -38,7 +38,8 @@ public final class ProtosSourceCompiler {
      * Compiles {@code source} through the single proof-optimized Bytecode DSL lowering
      * (PLAT067-B). The result does not depend on whether the host enables a debugger: source,
      * tag and instrumentation information is materialized on demand by Truffle. A source the
-     * build already lowered uses that prepared code instead of being lowered again.
+     * build already lowered uses that prepared code instead of being lowered again, and so does
+     * an application source that an earlier launch left in the cache of its Context.
      */
     @TruffleBoundary
     RootCallTarget compileBytecode(Source source, ProtosLanguage language) {
@@ -49,8 +50,25 @@ public final class ProtosSourceCompiler {
         if (prepared != null) {
             return language.preparedGroup(prepared).entryRoot().getCallTarget();
         }
+        ProtosPreparedCodeCache cache =
+                ProtosLanguageContext.current().preparedCodeCacheOrNull(source);
+        if (cache != null) {
+            return compileCached(source, language, cache);
+        }
         SurfaceSequence surface = recognize(source);
         return compileSurface(source, language, surface);
+    }
+
+    /** Runs the cached code of {@code source}, or lowers it and leaves its code in {@code cache}. */
+    private RootCallTarget compileCached(
+            Source source, ProtosLanguage language, ProtosPreparedCodeCache cache) {
+        ProtosPreparedCode.Group cached = cache.read(source, language);
+        if (cached != null) {
+            return cached.entryRoot().getCallTarget();
+        }
+        ProtosBytecodeRootNode entry = lower(source, language, recognize(source), true);
+        cache.write(entry, source);
+        return entry.getCallTarget();
     }
 
     /**

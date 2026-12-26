@@ -17,6 +17,16 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.5
+
+- Starting the same program again no longer parses it again. `protos <file>`,
+  `protos run` and `protos debug` keep the prepared code of the program and of
+  the files it imports in `$XDG_CACHE_HOME/protos/code`, or in
+  `~/.cache/protos/code`. The cache is private to the user, holds at most
+  128 MB and can be deleted at any time. `PROTOS_CODE_CACHE=off` turns it off.
+  Linux only for now; embedded Protos, `-e`, the REPL and `protos test` do not
+  use it.
+
 ## 0.5.4
 
 - `protos test` on the JVM now compiles the Java code of the runtime with C2.

@@ -19,6 +19,7 @@ package com.protoslang.protos.execution;
 
 import com.protoslang.protos.parser.ast.SurfaceSequence;
 import com.protoslang.protos.runtime.ProtosClosureValue;
+import com.protoslang.protos.runtime.ProtosObjectValue;
 import com.protoslang.protos.runtime.ProtosPrelude;
 import com.protoslang.protos.runtime.process.ProtosProcessExecutionHost;
 import com.protoslang.protos.runtime.ProtosActorExecutionDomain;
@@ -106,10 +107,26 @@ final class ProtosLanguageContext {
     private volatile boolean compilerContext;
     /* The Protos lexer and parser of this Context; idle until something is first recognized. */
     private final ProtosCompilerFrontend compilerFrontend = new ProtosCompilerFrontend(this);
+    /* Null unless the host chose a directory. */
+    private final ProtosPreparedCodeCache preparedCodeCache;
 
     ProtosLanguageContext(ProtosLanguage language, TruffleLanguage.Env env) {
         this.language = Objects.requireNonNull(language, "language");
         this.env = Objects.requireNonNull(env, "env");
+        String codeCache = env.getOptions().get(ProtosLanguage.CODE_CACHE);
+        this.preparedCodeCache =
+                codeCache.isEmpty() ? null : new ProtosPreparedCodeCache(Path.of(codeCache));
+    }
+
+    /**
+     * The disk cache that keeps the code of {@code source}, or null when none does. Only files
+     * are kept, never source text given to the launcher, and only code lowered after the standard
+     * Object is published.
+     */
+    ProtosPreparedCodeCache preparedCodeCacheOrNull(Source source) {
+        return source.getPath() != null && ProtosObjectValue.rootObject().isFrozen()
+                ? preparedCodeCache
+                : null;
     }
 
     /**

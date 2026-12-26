@@ -115,14 +115,15 @@ public final class ProtosPolyglotExecutionContext implements AutoCloseable {
             OutputStream err,
             Runnable closedCallback,
             boolean inspectionAuthorized) {
-        return open(engine, in, out, err, closedCallback, inspectionAuthorized, null);
+        return open(engine, in, out, err, closedCallback, inspectionAuthorized, null, null);
     }
 
     /**
      * As above; a non-null {@code processProvider} additionally permits native process creation
      * through it in this Context only, for a Process that holds an execution grant. It
      * does not widen the source-readability IO access, all access or any other permission. Every
-     * Context opened here permits thread creation, for the stack-preserving Task threads.
+     * Context opened here permits thread creation, for the stack-preserving Task threads. A
+     * non-null {@code codeCache} is the directory that keeps the prepared code of source files.
      */
     @com.oracle.truffle.api.CompilerDirectives.TruffleBoundary
     static ProtosPolyglotExecutionContext open(
@@ -132,7 +133,8 @@ public final class ProtosPolyglotExecutionContext implements AutoCloseable {
             OutputStream err,
             Runnable closedCallback,
             boolean inspectionAuthorized,
-            ProtosPosixProcessHandler processProvider) {
+            ProtosPosixProcessHandler processProvider,
+            Path codeCache) {
         Objects.requireNonNull(in, "in");
         Objects.requireNonNull(out, "out");
         Objects.requireNonNull(err, "err");
@@ -154,6 +156,9 @@ public final class ProtosPolyglotExecutionContext implements AutoCloseable {
         }
         if (inspectionAuthorized) {
             builder.option("protos.Inspect", "true");
+        }
+        if (codeCache != null) {
+            builder.option("protos.CodeCache", codeCache.toString());
         }
         if (processProvider != null) {
             builder.processHandler(processProvider);

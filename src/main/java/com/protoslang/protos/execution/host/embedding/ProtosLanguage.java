@@ -141,6 +141,14 @@ public final class ProtosLanguage extends TruffleLanguage<ProtosLanguageContext>
             help = "Explicitly grant external OS execution to the initial RootActor of this Context.")
     static final OptionKey<Boolean> ALLOW_EXECUTION = new OptionKey<>(false);
 
+    /** Set by the launcher; an embedded Context keeps nothing on disk unless its host asks. */
+    @Option(
+            name = "CodeCache",
+            category = OptionCategory.INTERNAL,
+            stability = OptionStability.STABLE,
+            help = "Private directory that keeps the prepared code of application source files.")
+    static final OptionKey<String> CODE_CACHE = new OptionKey<>("");
+
     private static final LanguageReference<ProtosLanguage> REFERENCE =
             LanguageReference.create(ProtosLanguage.class);
 
@@ -248,7 +256,8 @@ public final class ProtosLanguage extends TruffleLanguage<ProtosLanguageContext>
                 && firstOptions.get(ALLOW_ENTROPY).equals(newOptions.get(ALLOW_ENTROPY))
                 && firstOptions.get(ALLOW_CLOCK).equals(newOptions.get(ALLOW_CLOCK))
                 && firstOptions.get(ALLOW_TIMING).equals(newOptions.get(ALLOW_TIMING))
-                && firstOptions.get(ALLOW_EXECUTION).equals(newOptions.get(ALLOW_EXECUTION));
+                && firstOptions.get(ALLOW_EXECUTION).equals(newOptions.get(ALLOW_EXECUTION))
+                && firstOptions.get(CODE_CACHE).equals(newOptions.get(CODE_CACHE));
     }
 
     /*
