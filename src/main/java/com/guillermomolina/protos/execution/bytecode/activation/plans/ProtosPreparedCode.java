@@ -160,9 +160,8 @@ final class ProtosPreparedCode {
         return source;
     }
 
-    /** Whether this code may run now; see the phase rule of its roots. */
-    boolean admissibleForCurrentStandardPublication() {
-        return loweredAfterStandardPublication == ProtosObjectValue.rootObject().isFrozen();
+    boolean loweredAfterStandardPublication() {
+        return loweredAfterStandardPublication;
     }
 
     // Writing
@@ -617,6 +616,32 @@ final class ProtosPreparedCode {
                 throw new IllegalArgumentException("a Closure of other prepared code");
             }
             return closures[member.index()].plan();
+        }
+
+        /**
+         * The plan that runs a Closure created by the code of the same source for the other
+         * publication phase. The literal is the same one, so its {@code template} is kept.
+         */
+        ProtosClosureExecutionPlan projectedPlan(ProtosClosureExecutionPlan.Template template) {
+            for (int index = 0; index < closures.length; index++) {
+                ProtosClosureExecutionPlan.Template candidate = code.templates[index];
+                if (candidate != null
+                        && candidate.sourceDefinition().span()
+                                .equals(template.sourceDefinition().span())) {
+                    // The Closure already captured its bindings under the other code's layout.
+                    if (!candidate.capturedBindingsForTooling()
+                                    .equals(template.capturedBindingsForTooling())
+                            || candidate.declaredInCreatorScopeForTooling()
+                                    != template.declaredInCreatorScopeForTooling()) {
+                        break;
+                    }
+                    return ProtosClosureExecutionPlan.prepared(
+                            template, language, nodes.getNode(index));
+                }
+            }
+            throw new IllegalStateException(
+                    "prepared code of " + code.source.getName()
+                            + " has no equivalent Closure for this publication phase");
         }
 
         /**

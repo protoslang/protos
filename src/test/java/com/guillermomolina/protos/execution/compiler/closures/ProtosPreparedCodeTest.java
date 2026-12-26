@@ -198,14 +198,10 @@ final class ProtosPreparedCodeTest {
             module();
             for (String name : names) {
                 Source source = source(Files.readString(library.resolve(name)), name);
-                try (InputStream resource = ProtosPreparedCode.class.getClassLoader()
-                        .getResourceAsStream(ProtosPreparedCodeLibrary.resourceName(name))) {
-                    assertNotNull(resource, name);
-                    assertArrayEquals(
-                            ProtosPreparedCode.capture(lower(source, true), source),
-                            resource.readAllBytes(),
-                            name);
-                }
+                assertArrayEquals(
+                        ProtosPreparedCode.capture(lower(source, true), source),
+                        preparedResource(name),
+                        name);
             }
         });
     }
@@ -222,11 +218,44 @@ final class ProtosPreparedCodeTest {
             assertNull(fail.definition());
 
             Source elsewhere = source(characters, "elsewhere.protos");
-            assertSame(elsewhere, ProtosPreparedCodeLibrary.find(elsewhere).source());
+            assertSame(elsewhere, ProtosPreparedCodeLibrary.find(elsewhere, true).source());
             String changed = (characters.startsWith("/") ? "\n" : "/") + characters.substring(1);
             assertEquals(characters.length(), changed.length());
-            assertNull(ProtosPreparedCodeLibrary.find(source(changed, name)));
-            assertNull(ProtosPreparedCodeLibrary.find(source(characters + "\n", name)));
+            assertNull(ProtosPreparedCodeLibrary.find(source(changed, name), true));
+            assertNull(ProtosPreparedCodeLibrary.find(source(characters + "\n", name), true));
+        });
+    }
+
+    /** Object.protos runs before the standard Object is published, and its methods afterwards. */
+    @Test
+    void objectMethodsPreparedBeforePublicationRunTheirLaterCode() throws Exception {
+        Source source = source(
+                Files.readString(CORE.resolve("Object.protos")), "Object.protos");
+        inContext(() -> {
+            ProtosActivation module = module();
+            ProtosPreparedCode before = ProtosPreparedCodeLibrary.find(source, false);
+            assertArrayEquals(
+                    ProtosPreparedCode.capture(lower(source, false), source),
+                    preparedResource(ProtosPreparedCodeLibrary.entryName("core/Object.protos", false)));
+            group(before).entryRoot().getCallTarget().call(module);
+
+            ProtosActivation ordinary = module();
+            lower(source, true).getCallTarget().call(ordinary);
+            for (String name : List.of("_coreObjectInit", "_coreObjectEquals", "_coreObjectMatch",
+                    "_coreObjectCreateSlot", "_coreObjectUpdateSlot", "ifNull", "ifNotNull")) {
+                ProtosClosureExecutionPlan created =
+                        closure(module, name).executionPlan().orElseThrow();
+                ProtosClosureExecutionPlan projected = language().effectiveExecutionPlan(created);
+                assertNotSame(created, projected, name);
+                assertSame(created.templateForRuntime(), projected.templateForRuntime(), name);
+                assertTrue(projected.admissibleForCurrentStandardPublication(), name);
+                assertSame(projected, language().effectiveExecutionPlan(created), name);
+                assertSameRoot(
+                        closure(ordinary, name).executionPlan().orElseThrow()
+                                .bytecodeActivationRootForTesting(),
+                        projected.bytecodeActivationRootForTesting(),
+                        name);
+            }
         });
     }
 
@@ -376,6 +405,14 @@ final class ProtosPreparedCodeTest {
             assertEquals(expectedLayout.scopeSlot(index), layout.scopeSlot(index), name);
             assertEquals(expectedLayout.isParameter(index), layout.isParameter(index), name);
             assertEquals(expectedLayout.ordinal(index), layout.ordinal(index), name);
+        }
+    }
+
+    private static byte[] preparedResource(String entryName) throws Exception {
+        try (InputStream resource = ProtosPreparedCode.class.getClassLoader()
+                .getResourceAsStream(ProtosPreparedCodeLibrary.resourceName(entryName))) {
+            assertNotNull(resource, entryName);
+            return resource.readAllBytes();
         }
     }
 

@@ -52,20 +52,23 @@ final class ProtosPreparedCodeLibrary {
 
     private static final ProtosPreparedCodeLibrary INSTANCE = open();
 
-    /* By source length, so an unrelated source is rarely hashed. */
+    /* By source length, so an unrelated source is rarely hashed; then by content and phase. */
     private final Map<Integer, Map<String, String>> names = new HashMap<>();
     private final Map<String, byte[]> contents = new ConcurrentHashMap<>();
 
     private ProtosPreparedCodeLibrary() {}
 
-    /** The prepared code of {@code source}, or null when the build wrote none for its content. */
-    static ProtosPreparedCode find(Source source) {
+    /**
+     * The prepared code of {@code source} for the given publication phase of the standard Object,
+     * or null when the build wrote none for its content.
+     */
+    static ProtosPreparedCode find(Source source, boolean afterStandardPublication) {
         Map<String, String> candidates = INSTANCE.names.get(source.getLength());
         if (candidates == null) {
             return null;
         }
         byte[] digest = ProtosPreparedCode.contentDigest(source);
-        String name = candidates.get(HexFormat.of().formatHex(digest));
+        String name = candidates.get(key(digest, afterStandardPublication));
         return name == null
                 ? null
                 : ProtosPreparedCode.read(
@@ -74,15 +77,24 @@ final class ProtosPreparedCodeLibrary {
                         digest);
     }
 
-    static String resourceName(String sourceName) {
-        return RESOURCE_ROOT + sourceName + ".bin";
+    /** Names the prepared code of a source for one publication phase. */
+    static String entryName(String sourceName, boolean afterStandardPublication) {
+        return afterStandardPublication ? sourceName : sourceName + ".unpublished";
     }
 
-    /** The index line of the prepared code of {@code source}. */
-    static String indexLine(Source source, String name) {
+    static String resourceName(String entryName) {
+        return RESOURCE_ROOT + entryName + ".bin";
+    }
+
+    /** The index line of the prepared code of {@code source} for one publication phase. */
+    static String indexLine(Source source, String entryName, boolean afterStandardPublication) {
         return source.getLength()
-                + " " + HexFormat.of().formatHex(ProtosPreparedCode.contentDigest(source))
-                + " " + name;
+                + " " + key(ProtosPreparedCode.contentDigest(source), afterStandardPublication)
+                + " " + entryName;
+    }
+
+    private static String key(byte[] digest, boolean afterStandardPublication) {
+        return HexFormat.of().formatHex(digest) + (afterStandardPublication ? "" : "-unpublished");
     }
 
     /** Identifies the compiled classes below {@code directory} by name and content. */

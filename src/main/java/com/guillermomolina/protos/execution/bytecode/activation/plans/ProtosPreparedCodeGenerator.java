@@ -28,7 +28,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Build step that writes the prepared code of the frontend sources as resources of the
+ * Build step that writes the prepared code of Core and the frontend as resources of the
  * application. It runs after compilation, because prepared code belongs to the exact classes that
  * wrote it, and it never executes a source or reads existing prepared code.
  */
@@ -36,7 +36,10 @@ final class ProtosPreparedCodeGenerator {
     private static final String INVENTORY = "source/internal/bootstrap/sources.txt";
     private static final String INVENTORY_PREFIX = "protos/lib/";
 
-    /* Runs before the standard Object is published, and its Closures afterwards. */
+    /* Core also runs this source, which is not part of the frontend inventory. */
+    private static final String CORE_HOST_PATHS = "core/filesystem/HostPaths.protos";
+
+    /* Runs before the standard Object is published, and its Closures also run afterwards. */
     private static final String BEFORE_PUBLICATION = "core/Object.protos";
 
     private ProtosPreparedCodeGenerator() {}
@@ -59,7 +62,10 @@ final class ProtosPreparedCodeGenerator {
             context.callEntered(() -> {
                 try {
                     for (String name : names) {
-                        index.add(write(library.resolve(name), name, output));
+                        index.add(write(library.resolve(name), name, true, output));
+                        if (name.equals(BEFORE_PUBLICATION)) {
+                            index.add(write(library.resolve(name), name, false, output));
+                        }
                     }
                 } catch (IOException failure) {
                     throw new UncheckedIOException(failure);
@@ -83,22 +89,26 @@ final class ProtosPreparedCodeGenerator {
             if (!path.startsWith(INVENTORY_PREFIX)) {
                 throw new IOException("source outside the library: " + path);
             }
-            String name = path.substring(INVENTORY_PREFIX.length());
-            if (!name.equals(BEFORE_PUBLICATION)) {
-                names.add(name);
-            }
+            names.add(path.substring(INVENTORY_PREFIX.length()));
+        }
+        if (!names.contains(CORE_HOST_PATHS)) {
+            names.add(CORE_HOST_PATHS);
         }
         return names;
     }
 
-    private static String write(Path file, String name, Path output) throws IOException {
+    private static String write(
+            Path file, String name, boolean afterStandardPublication, Path output)
+            throws IOException {
         Source source =
                 Source.newBuilder(ProtosLanguage.ID, Files.readString(file), name).build();
         ProtosBytecodeRootNode entry =
-                ProtosLanguageContext.current().languageForRuntime().lowerModule(source, true);
-        Path target = output.resolve(ProtosPreparedCodeLibrary.resourceName(name));
+                ProtosLanguageContext.current().languageForRuntime().lowerModule(
+                        source, afterStandardPublication);
+        String entryName = ProtosPreparedCodeLibrary.entryName(name, afterStandardPublication);
+        Path target = output.resolve(ProtosPreparedCodeLibrary.resourceName(entryName));
         Files.createDirectories(target.getParent());
         Files.write(target, ProtosPreparedCode.capture(entry, source));
-        return ProtosPreparedCodeLibrary.indexLine(source, name);
+        return ProtosPreparedCodeLibrary.indexLine(source, entryName, afterStandardPublication);
     }
 }

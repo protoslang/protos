@@ -16,7 +16,7 @@ WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
 the specific language governing rights and limitations under the License.
 -->
 <!--
-    Writes the prepared code of the frontend sources into the compiled classes.
+    Writes the prepared code of Core and the frontend into the compiled classes.
 
     Prepared code belongs to the exact classes that wrote it: it is written
     again whenever a class, a library source or the dependency set is newer

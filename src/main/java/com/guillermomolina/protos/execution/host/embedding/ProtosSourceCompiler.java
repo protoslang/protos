@@ -45,8 +45,9 @@ public final class ProtosSourceCompiler {
     RootCallTarget compileBytecode(Source source, ProtosLanguage language) {
         Objects.requireNonNull(source, "source");
         Objects.requireNonNull(language, "language");
-        ProtosPreparedCode prepared = ProtosPreparedCodeLibrary.find(source);
-        if (prepared != null && prepared.admissibleForCurrentStandardPublication()) {
+        ProtosPreparedCode prepared =
+                ProtosPreparedCodeLibrary.find(source, ProtosObjectValue.rootObject().isFrozen());
+        if (prepared != null) {
             return language.preparedGroup(prepared).entryRoot().getCallTarget();
         }
         SurfaceSequence surface =

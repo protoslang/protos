@@ -172,6 +172,13 @@ public final class ProtosLanguage extends TruffleLanguage<ProtosLanguageContext>
             new ConcurrentHashMap<>();
 
     /**
+     * By prepared code that ran before the standard Object was published: the group of the same
+     * source for the time after it.
+     */
+    private final ConcurrentHashMap<ProtosPreparedCode, ProtosPreparedCode.Group>
+            preparedProjections = new ConcurrentHashMap<>();
+
+    /**
      * Builtin roots of this language, indexed by their static declaration. Created once, before
      * the first Context of this language runs, and never replaced; a root retains no body,
      * Closure, Context, activation, guest object or resource.
@@ -362,11 +369,12 @@ public final class ProtosLanguage extends TruffleLanguage<ProtosLanguageContext>
         }
         ProtosPreparedCode.Member prepared = key.template().preparedMemberOrNull();
         if (prepared != null) {
-            ProtosClosureExecutionPlan plan = preparedGroup(prepared.code()).plan(prepared);
-            if (!plan.admissibleForCurrentStandardPublication()) {
-                throw new IllegalStateException(
-                        "prepared code was lowered for another publication phase");
-            }
+            ProtosPreparedCode code = prepared.code();
+            ProtosClosureExecutionPlan plan =
+                    code.loweredAfterStandardPublication() == key.afterStandardPublication()
+                            ? preparedGroup(code).plan(prepared)
+                            : preparedProjection(code, key.afterStandardPublication())
+                                    .projectedPlan(key.template());
             sharedBytecodeExecutionPlans.put(key, plan);
             return plan;
         }
@@ -403,6 +411,19 @@ public final class ProtosLanguage extends TruffleLanguage<ProtosLanguageContext>
     ProtosPreparedCode.Group preparedGroup(ProtosPreparedCode code) {
         return preparedGroups.computeIfAbsent(
                 code, prepared -> new ProtosPreparedCode.Group(prepared, this));
+    }
+
+    private ProtosPreparedCode.Group preparedProjection(
+            ProtosPreparedCode code, boolean afterStandardPublication) {
+        return preparedProjections.computeIfAbsent(code, other -> {
+            ProtosPreparedCode projection =
+                    ProtosPreparedCodeLibrary.find(other.source(), afterStandardPublication);
+            if (projection == null) {
+                throw new IllegalStateException(
+                        "prepared code was lowered for another publication phase");
+            }
+            return new ProtosPreparedCode.Group(projection, this);
+        });
     }
 
     /** Lowers {@code source} for the given publication phase, to prepare it or compare with it. */
