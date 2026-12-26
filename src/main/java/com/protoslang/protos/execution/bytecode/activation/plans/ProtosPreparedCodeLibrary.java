@@ -18,10 +18,8 @@
 package com.protoslang.protos.execution;
 
 import com.oracle.truffle.api.source.Source;
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -31,6 +29,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -55,6 +54,7 @@ final class ProtosPreparedCodeLibrary {
     /* By source length, so an unrelated source is rarely hashed; then by content and phase. */
     private final Map<Integer, Map<String, String>> names = new HashMap<>();
     private final Map<String, byte[]> contents = new ConcurrentHashMap<>();
+    private String buildIdentity;
 
     private ProtosPreparedCodeLibrary() {}
 
@@ -88,6 +88,15 @@ final class ProtosPreparedCodeLibrary {
         }
         Source source = Source.newBuilder(ProtosLanguage.ID, characters, "Object.protos").build();
         return candidates.containsKey(key(ProtosPreparedCode.contentDigest(source), false));
+    }
+
+    /**
+     * Identifies everything that decides the prepared code of a source: the compiled classes, the
+     * Truffle version and the library sources, which include the parser. Null when the
+     * application has no usable prepared code.
+     */
+    static String buildIdentityOrNull() {
+        return INSTANCE.buildIdentity;
     }
 
     /** Names the prepared code of a source for one publication phase. */
@@ -134,14 +143,20 @@ final class ProtosPreparedCodeLibrary {
             }
             return library;
         }
-        try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(index.openStream(), StandardCharsets.UTF_8))) {
-            String fingerprint = reader.readLine();
+        try (InputStream input = index.openStream()) {
+            byte[] content = input.readAllBytes();
+            Iterator<String> lines =
+                    new String(content, StandardCharsets.UTF_8).lines().iterator();
+            String fingerprint = lines.next();
             if (!ImageInfo.inImageBuildtimeCode() && !belongsToClasses(index, fingerprint)) {
                 return library;
             }
-            for (String line = reader.readLine(); line != null; line = reader.readLine()) {
-                String[] fields = line.split(" ", 3);
+            // The Truffle version is only part of the identity.
+            lines.next();
+            library.buildIdentity =
+                    HexFormat.of().formatHex(ProtosPreparedCode.sha256().digest(content));
+            while (lines.hasNext()) {
+                String[] fields = lines.next().split(" ", 3);
                 library.names
                         .computeIfAbsent(Integer.valueOf(fields[0]), length -> new HashMap<>())
                         .put(fields[1], fields[2]);

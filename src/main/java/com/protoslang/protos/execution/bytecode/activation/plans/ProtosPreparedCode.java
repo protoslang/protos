@@ -428,9 +428,13 @@ final class ProtosPreparedCode {
 
     /** Identifies the characters of {@code source}. */
     static byte[] contentDigest(Source source) {
+        return sha256()
+                .digest(source.getCharacters().toString().getBytes(StandardCharsets.UTF_16BE));
+    }
+
+    static MessageDigest sha256() {
         try {
-            return MessageDigest.getInstance("SHA-256")
-                    .digest(source.getCharacters().toString().getBytes(StandardCharsets.UTF_16BE));
+            return MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException impossible) {
             throw new IllegalStateException(impossible);
         }

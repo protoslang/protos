@@ -23,6 +23,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -105,6 +106,7 @@ final class ProtosPreparedCodeGenerator {
     private void writeAll() throws IOException {
         List<String> names = sourceNames(library);
         index.add(ProtosPreparedCodeLibrary.classesFingerprint(output));
+        index.add(truffleVersion());
         for (String name : names) {
             Source source = Source.newBuilder(
                     ProtosLanguage.ID, Files.readString(library.resolve(name)), name).build();
@@ -124,6 +126,16 @@ final class ProtosPreparedCodeGenerator {
         Files.write(output.resolve(ProtosPreparedCodeLibrary.INDEX), index);
         System.out.println("Prepared code written for " + (names.size() + toolNames.size()) + " sources, "
                 + recognized + " of them not in the frontend seed");
+    }
+
+    private static String truffleVersion() throws IOException {
+        try (InputStream version =
+                Source.class.getResourceAsStream("/META-INF/graalvm/org.graalvm.truffle/version")) {
+            if (version == null) {
+                throw new IllegalStateException("the Truffle API does not state its version");
+            }
+            return new String(version.readAllBytes(), StandardCharsets.UTF_8).strip();
+        }
     }
 
     private SurfaceSequence program(Source source) {

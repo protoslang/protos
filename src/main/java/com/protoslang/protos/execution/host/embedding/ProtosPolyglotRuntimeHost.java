@@ -31,6 +31,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.net.URLClassLoader;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -61,6 +62,8 @@ public final class ProtosPolyglotRuntimeHost implements AutoCloseable {
      */
     private final boolean inspectionAuthorized;
     private final int actorCarrierParallelism;
+    /** Where hosted Process Contexts keep the prepared code of source files, or null. */
+    private volatile Path codeCache;
     /**
      * Open execution Contexts of this host: hosted Process Contexts and private logical Case
      * discovery Contexts. Each is counted until its effective close.
@@ -359,6 +362,14 @@ public final class ProtosPolyglotRuntimeHost implements AutoCloseable {
         }
     }
 
+    /**
+     * Keeps the prepared code of the source files that later hosted Processes run in {@code
+     * directory}, a private directory of the user. Without this call nothing is kept.
+     */
+    public void keepPreparedCodeIn(Path directory) {
+        codeCache = Objects.requireNonNull(directory, "directory");
+    }
+
     public ProtosPolyglotProcessContext hostProcess(
             ProtosProcessRuntime process,
             InputStream in,
@@ -390,7 +401,8 @@ public final class ProtosPolyglotRuntimeHost implements AutoCloseable {
                             err,
                             activeExecutionContexts::decrementAndGet,
                             inspectionAuthorized,
-                            execution == null ? null : processProvider(execution));
+                            execution == null ? null : processProvider(execution),
+                            codeCache);
             if (execution != null) {
                 // Before any guest code of the Process runs; a Context that cannot create
                 // processes fails hosting, which terminates the Process and retires the grant.
@@ -442,6 +454,7 @@ public final class ProtosPolyglotRuntimeHost implements AutoCloseable {
                     OutputStream.nullOutputStream(),
                     activeExecutionContexts::decrementAndGet,
                     false,
+                    null,
                     null);
         } catch (RuntimeException | Error failure) {
             activeExecutionContexts.decrementAndGet();
