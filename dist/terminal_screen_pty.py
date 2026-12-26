@@ -3569,7 +3569,9 @@ TEST_TOOL_SCENARIOS.update({
         ("key", b"\x1bOC"), ("wait", b"raw 256..512"),
         ("key", b"\x1bOD"), ("wait", b"raw 0..256"),
         ("key", b"q"), ("wait", TEST_TOOL_LIVE), ("release", 8),
-        ("wait", b"FAIL live evidence"), ("key", b"q"),
+        # The live dashboard also lists the failed Case and ignores q. Only the
+        # final inspection shows its output again, in the detail left open.
+        ("wait", b"FAIL live evidence"), ("wait", b"raw 0..256"), ("key", b"q"),
     ), (b"8 passed, 1 failed",)),
     "interrupt-paused": ("controlled", _CONTROL_OPTIONS, 130, (
         ("wait", _CONTROL_RUNNING), ("key", b"p"), ("wait", b"PAUSING"),
