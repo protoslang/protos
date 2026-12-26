@@ -48,7 +48,7 @@ final class ProtosCoreResource implements InternalResource {
     private static final Path RESOURCE_ROOT = Path.of("META-INF", "resources", "protos", ID);
 
     /**
-     * I190-A: the unpacked root of this resource for {@code env}, through the existing
+     * The unpacked root of this resource for {@code env}, through the existing
      * content-addressed Truffle unpacking. Host-side implementation resource only; it is never
      * handed to the guest and confers no filesystem authority.
      */

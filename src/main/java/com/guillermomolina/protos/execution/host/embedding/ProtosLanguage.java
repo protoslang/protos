@@ -620,6 +620,7 @@ public final class ProtosLanguage extends TruffleLanguage<ProtosLanguageContext>
     @Override
     protected void disposeContext(ProtosLanguageContext context) {
         context.disposeEmbeddedProcess();
+        context.disposeCompilerFrontend();
         context.closeHostedTaskThreads();
     }
 
@@ -645,7 +646,7 @@ public final class ProtosLanguage extends TruffleLanguage<ProtosLanguageContext>
                     "Protos top-level parsing does not accept host argument names");
         }
         // PLAT067-B: every Context uses the one proof-optimized lowering. The entered Context
-        // selects recognition: the production parser unless an I190-A experiment installed an
+        // selects recognition: the production parser unless something installed an
         // owner-local recognizer on that Context.
         Source source = request.getSource();
         ProtosLanguageContext context = ProtosLanguageContext.current();

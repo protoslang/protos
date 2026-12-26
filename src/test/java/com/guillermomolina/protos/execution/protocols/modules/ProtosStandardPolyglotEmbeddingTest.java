@@ -166,7 +166,7 @@ final class ProtosStandardPolyglotEmbeddingTest {
     void unknownLexicalOffsetKeepsUnavailableLocationAndSyntaxClassification() {
         try (Context context = builder().build()) {
             context.initialize(ProtosLanguage.ID);
-            languageContext(context).installSourceRecognizerForExperiment(
+            languageContext(context).installSourceRecognizer(
                     source -> { throw new ProtosLexer.LexicalError("unknown lexical position"); },
                     false);
             PolyglotException failure =
@@ -195,7 +195,7 @@ final class ProtosStandardPolyglotEmbeddingTest {
                         ? new ProtosLexer.LexicalError("compiler lexical failure")
                         : new ParseError("compiler parse failure", new SourceSpan(0, 1));
                 ProtosLanguageContext language = languageContext(context);
-                language.installSourceRecognizerForExperiment(source -> { throw original; }, true);
+                language.installSourceRecognizer(source -> { throw original; }, true);
                 context.enter();
                 try {
                     RuntimeException failure = assertThrows(

@@ -97,13 +97,15 @@ final class ProtosLanguageContext {
      */
     private Map<String, String> applicationModules;
     /*
-     * I190-A experimental, owner-local Source recognition. Null on every ordinary Context, whose
-     * compilation therefore stays exactly the production parser path. compilerContext marks the
+     * Owner-local Source recognition. Null on every ordinary Context, whose compilation
+     * therefore stays exactly the production parser path. compilerContext marks the
      * explicitly authorized private compiler Context: it hosts no Process, yet may bootstrap Core
      * and execute its confined modules while entered.
      */
     private volatile Function<Source, SurfaceSequence> sourceRecognizer;
     private volatile boolean compilerContext;
+    /* The Protos lexer and parser of this Context; idle until something is first recognized. */
+    private final ProtosCompilerFrontend compilerFrontend = new ProtosCompilerFrontend(this);
 
     ProtosLanguageContext(ProtosLanguage language, TruffleLanguage.Env env) {
         this.language = Objects.requireNonNull(language, "language");
@@ -187,14 +189,14 @@ final class ProtosLanguageContext {
     }
 
     /**
-     * I190-A experimental seam: installs the owner-local recognizer that every later compilation of
-     * this Context uses instead of the production parser. It is installed at most once and only
-     * before this Context hosts a Process; nothing in production calls it. With {@code
+     * Installs the owner-local recognizer that every later compilation of this Context uses
+     * instead of the production parser. It is installed at most once and only before this Context
+     * hosts a Process. With {@code
      * compilerOwned} this Context becomes the explicitly authorized private compiler Context: it
      * may bootstrap Core and execute modules while entered without hosting a Process.
      */
     @TruffleBoundary
-    void installSourceRecognizerForExperiment(
+    void installSourceRecognizer(
             Function<Source, SurfaceSequence> recognizer, boolean compilerOwned) {
         Objects.requireNonNull(recognizer, "recognizer");
         synchronized (embeddedProcessLock) {
@@ -214,13 +216,26 @@ final class ProtosLanguageContext {
         }
     }
 
-    /** Whether this is an explicitly authorized private compiler Context (I190-A). */
+    /** Whether this is an explicitly authorized private compiler Context. */
     boolean isCompilerContextForRuntime() {
         return compilerContext;
     }
 
+    /** The Protos frontend owned by this Context; a private compiler Context owns none. */
+    ProtosCompilerFrontend compilerFrontendForRuntime() {
+        if (compilerContext) {
+            throw new IllegalStateException(
+                    "a private compiler Context cannot own another compiler frontend");
+        }
+        return compilerFrontend;
+    }
+
+    void disposeCompilerFrontend() {
+        compilerFrontend.dispose();
+    }
+
     /**
-     * The owner-local I190-A recognizer of this Context, or {@code null} on every ordinary
+     * The owner-local recognizer of this Context, or {@code null} on every ordinary
      * Context. Its recognized trees still reach the single compile-from-Surface tail. An
      * implementation must never delegate to the handwritten Java lexer or parser.
      */
@@ -441,7 +456,7 @@ final class ProtosLanguageContext {
         Objects.requireNonNull(characters, "characters");
         if (compilerContext) {
             /*
-             * I190-A: the private compiler Context reads only trusted packaged implementation
+             * The private compiler Context reads only trusted packaged implementation
              * resources and has no I/O permission. The Source keeps the exact identity and
              * characters and is never shared through the language's Source cache with an
              * application Context.
@@ -481,7 +496,7 @@ final class ProtosLanguageContext {
      * import cache, which compiles a miss through the ordinary public parse route with an
      * uncached copy of the admitted Source, so Truffle's own source cache holds no second copy.
      * Single-context mode, explicitly uncached sources and Contexts whose recognition inputs
-     * differ (an installed I190-A recognizer or the private compiler Context) never consult or
+     * differ (an installed recognizer or the private compiler Context) never consult or
      * populate the import cache.
      */
     @TruffleBoundary

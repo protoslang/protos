@@ -205,7 +205,7 @@ final class ProtosI190AFrontend implements AutoCloseable {
         try {
             ProtosLanguageContext languageContext = ProtosLanguageContext.current();
             ProtosI190AFrontend frontend = new ProtosI190AFrontend(languageContext, trustedRoot, seed);
-            languageContext.installSourceRecognizerForExperiment(frontend::recognize, false);
+            languageContext.installSourceRecognizer(frontend::recognize, false);
             return frontend;
         } finally {
             context.leave();
@@ -452,7 +452,7 @@ final class ProtosI190AFrontend implements AutoCloseable {
         if (compiler == owner) {
             throw new IllegalStateException("I190-A compiler Context must not be its owner");
         }
-        compiler.installSourceRecognizerForExperiment(this::recognizeInCompiler, true);
+        compiler.installSourceRecognizer(this::recognizeInCompiler, true);
         compilerContext = compiler;
         try {
             prelude = new ProtosCoreBootstrap()

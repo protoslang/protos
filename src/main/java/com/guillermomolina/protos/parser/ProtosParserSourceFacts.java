@@ -209,6 +209,24 @@ public final class ProtosParserSourceFacts {
         this.contextualUntilOrigins = List.copyOf(contextualUntilOrigins);
     }
 
+    /**
+     * Facts of one recognized written tree, in the order recognition completed them. Every fact
+     * must refer to the Surface instances of that very tree.
+     */
+    public static ProtosParserSourceFacts of(
+            List<SequenceSeparatorFact> sequenceSeparators,
+            List<SingleParameterClosureSourceForm> singleParameterClosureForms,
+            List<TrailingClosureOrigin> trailingClosureOrigins,
+            List<ContextualElseOrigin> contextualElseOrigins,
+            List<ContextualUntilOrigin> contextualUntilOrigins) {
+        return new ProtosParserSourceFacts(
+                sequenceSeparators,
+                singleParameterClosureForms,
+                trailingClosureOrigins,
+                contextualElseOrigins,
+                contextualUntilOrigins);
+    }
+
     public List<SequenceSeparatorFact> sequenceSeparators() {
         return sequenceSeparators;
     }

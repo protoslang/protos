@@ -359,7 +359,7 @@ public final class ProtosPolyglotExecutionContext implements AutoCloseable {
     }
 
     /**
-     * I190-A: whether the entered Context is an explicitly authorized private compiler Context.
+     * Whether the entered Context is an explicitly authorized private compiler Context.
      * Deliberately distinct from {@link #hasEnteredContextForRuntime()}: such a Context hosts no
      * Process and is accepted only at the Core bootstrap and source-loading boundaries.
      */

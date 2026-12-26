@@ -50,8 +50,7 @@ public final class ProtosSourceCompiler {
         if (prepared != null) {
             return language.preparedGroup(prepared).entryRoot().getCallTarget();
         }
-        SurfaceSequence surface =
-                new ProtosParser(source.getCharacters().toString()).parseProgram();
+        SurfaceSequence surface = recognize(source);
         return compileSurface(source, language, surface);
     }
 
@@ -59,9 +58,8 @@ public final class ProtosSourceCompiler {
      * The single compile-from-Surface tail: canonicalization, binding analysis and Bytecode DSL
      * lowering of an already recognized written tree of {@code source}.
      *
-     * <p>I190-A: the production parser above and the experimental recognizers (generated seed
-     * factories and the projected Protos parser tree) all reach this same tail; none of them is a
-     * second canonicalizer or lowering.
+     * <p>Every recognizer reaches this same tail; none of them is a second canonicalizer or
+     * lowering.
      */
     @TruffleBoundary
     RootCallTarget compileSurface(Source source, ProtosLanguage language, SurfaceSequence surface) {
@@ -79,7 +77,7 @@ public final class ProtosSourceCompiler {
         return lower(
                 source,
                 language,
-                new ProtosParser(source.getCharacters().toString()).parseProgram(),
+                recognize(source),
                 standardObjectPublished);
     }
 
@@ -98,21 +96,27 @@ public final class ProtosSourceCompiler {
                 .lowerRoot(canonical);
     }
 
+    /** The written tree of {@code source}, by the recognizer of the entered Context. */
+    private static SurfaceSequence recognize(Source source) {
+        Function<Source, SurfaceSequence> recognizer =
+                ProtosLanguageContext.current().sourceRecognizerOrNullForRuntime();
+        return recognizer == null
+                ? new ProtosParser(source.getCharacters().toString()).parseProgram()
+                : Objects.requireNonNull(recognizer.apply(source), "recognized Surface");
+    }
+
     /**
-     * Compiles {@code source} for the entered language Context {@code context}. Without an
-     * installed I190-A recognizer this is exactly {@link #compileBytecode}; with one, the
-     * recognized tree reaches the same single {@link #compileSurface} tail.
+     * Compiles {@code source} for the entered language Context {@code context}. An application
+     * Context with its own recognizer always recognizes the source; every other Context,
+     * including the private compiler Context, runs prepared code when the build wrote it.
      */
     @TruffleBoundary
     RootCallTarget compileFor(ProtosLanguageContext context, Source source) {
         Objects.requireNonNull(context, "context");
-        Function<Source, SurfaceSequence> recognizer = context.sourceRecognizerOrNullForRuntime();
-        if (recognizer == null) {
+        if (context.sourceRecognizerOrNullForRuntime() == null
+                || context.isCompilerContextForRuntime()) {
             return compileBytecode(source, context.languageForRuntime());
         }
-        return compileSurface(
-                source,
-                context.languageForRuntime(),
-                Objects.requireNonNull(recognizer.apply(source), "recognized Surface"));
+        return compileSurface(source, context.languageForRuntime(), recognize(source));
     }
 }

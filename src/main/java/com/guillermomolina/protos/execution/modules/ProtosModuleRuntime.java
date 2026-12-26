@@ -249,7 +249,7 @@ public final class ProtosModuleRuntime {
         /*
          * The single admitted-source entry: the module body target may be shared by compatible
          * Contexts, while its activation, module instance and Actor-local record stay fresh.
-         * An installed I190-A recognizer still selects recognition for this Context.
+         * An installed recognizer still selects recognition for this Context.
          */
         return (RootCallTarget)
                 languageContext.compileAdmittedSource(
@@ -580,7 +580,7 @@ public final class ProtosModuleRuntime {
                         .orElse(null);
         if (process == null) {
             /*
-             * I190-A: an explicitly authorized private compiler Context is already entered and
+             * An explicitly authorized private compiler Context is already entered and
              * hosts no Process; its confined modules execute in it rather than in a temporary
              * host Context opened per import.
              */
