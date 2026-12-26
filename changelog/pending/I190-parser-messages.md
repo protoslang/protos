@@ -1,0 +1,1 @@
+- Make the Protos source parser name the expected symbols in its detailed syntax errors, as the Java parser does.

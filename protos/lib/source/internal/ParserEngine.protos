@@ -137,25 +137,18 @@ parse: (pieces, sourceSize, maxRecords, maxDepth, facts: null, hostDiagnostics: 
             ParserErrors.signalParse(diagnosticCode, first, last)
         }
     }
-    // `expectation` names what was required, or is null.
+    // `expectation` names what was required.
     unexpectedFor: (expectation) => {
         token: cursor.current()
-        describe: () => {
-            text: "Unexpected " + token.kind
-            (expectation === null).ifFalse(() => {
-                text = "Expected " + expectation + " but found " + token.kind
-            })
-            text
-        }
+        describe: () => { "Expected " + expectation + " but found " + token.kind }
         if(token.kind == Kinds.EOF) {
             failure(ParserErrors.UNEXPECTED_EOF, sourceSize, sourceSize, describe)
         } else {
             failure(ParserErrors.UNEXPECTED_TOKEN, token.start, token.end, describe)
         }
     }
-    unexpected: () => { unexpectedFor(null) }
     expect: (kind) => {
-        cursor.at(kind).ifFalse(() => { unexpectedFor(kind) })
+        cursor.at(kind).ifFalse(() => { unexpectedFor(Kinds.description(kind)) })
         cursor.advance()
     }
     memberName: () => {
@@ -407,7 +400,8 @@ parse: (pieces, sourceSize, maxRecords, maxDepth, facts: null, hostDiagnostics: 
         first: cursor.current().start
         rest: cursor.at(Kinds.ELLIPSIS)
         if(rest) { cursor.advance(); cursor.skipNewlines() }
-        token: expect(Kinds.IDENTIFIER)
+        cursor.at(Kinds.IDENTIFIER).ifFalse(() => { unexpectedFor("a parameter name") })
+        token: cursor.advance()
         if((!rest) && cursor.at(Kinds.COLON)) {
             cursor.advance()
             cursor.skipNewlines()
@@ -566,7 +560,7 @@ parse: (pieces, sourceSize, maxRecords, maxDepth, facts: null, hostDiagnostics: 
         })
     }
     headerSeparator: () => {
-        cursor.at(Kinds.COMMA).ifFalse(() => { cursor.skipNewlines(); unexpected() })
+        cursor.at(Kinds.COMMA).ifFalse(() => { cursor.skipNewlines(); unexpectedFor(Kinds.description(Kinds.COMMA)) })
         cursor.advance()
         cursor.skipNewlines()
     }
@@ -648,7 +642,7 @@ parse: (pieces, sourceSize, maxRecords, maxDepth, facts: null, hostDiagnostics: 
             recognized = true
             if(cursor.closureParametersAhead()) { parseParameterClosure(done) } else { parseGroup(done) }
         }
-        if(!recognized) { unexpected() }
+        if(!recognized) { unexpectedFor("a primary expression") }
     }
     parseCall: (target, done) => {
         open: cursor.advance()

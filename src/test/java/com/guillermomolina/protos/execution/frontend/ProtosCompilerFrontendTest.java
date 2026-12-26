@@ -39,6 +39,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.graalvm.polyglot.Context;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -121,23 +122,27 @@ final class ProtosCompilerFrontendTest {
         }
     }
 
-    /** Both reject the same programs; the lines printed are the diagnostics that differ. */
+    /** Programs whose failure the Protos parser describes differently, with its description. */
+    private static final Map<String, String> OWN_DESCRIPTIONS = Map.of(
+            "(a, a) => a", "4 5 false Expected a unique parameter name but found IDENTIFIER",
+            "[a,]", "3 4 false Expected a primary expression but found RBRACKET",
+            "%a", "1 2 false Expected '{' but found IDENTIFIER",
+            "match(s) { b }", "13 14 false Expected ':' but found RBRACE");
+
     @Test
-    void syntaxFailuresAreSyntaxFailuresOfTheJavaFrontend() {
+    void syntaxFailuresMatchTheJavaFrontend() {
         for (String source : ProtosI189ParserDifferentialTest.INVALID) {
-            ParseError expected = assertThrows(
-                    ParseError.class, () -> new ProtosParser(source).parseProgram(), source);
-            ParseError actual =
-                    assertThrows(ParseError.class, () -> frontend.recognize(source), source);
-            String java = expected.span() + " " + expected.isUnexpectedEndOfSource() + " "
-                    + expected.getMessage();
-            String protos = actual.span() + " " + actual.isUnexpectedEndOfSource() + " "
-                    + actual.getMessage();
-            if (!java.equals(protos)) {
-                System.out.println("SYNTAX_DIAGNOSTIC " + source.replace("\n", "\\n")
-                        + "\n  java   " + java + "\n  protos " + protos);
-            }
+            String java = described(assertThrows(
+                    ParseError.class, () -> new ProtosParser(source).parseProgram(), source));
+            String protos = described(
+                    assertThrows(ParseError.class, () -> frontend.recognize(source), source));
+            assertEquals(OWN_DESCRIPTIONS.getOrDefault(source, java), protos, source);
         }
+    }
+
+    private static String described(ParseError failure) {
+        return failure.span().startOffset() + " " + failure.span().endOffset() + " "
+                + failure.isUnexpectedEndOfSource() + " " + failure.getMessage();
     }
 
     @Test

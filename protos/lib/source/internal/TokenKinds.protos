@@ -113,9 +113,10 @@ symbolicKeys.freeze()
 
 // Structural punctuation: the single definition of each kind and its fixed
 // ASCII spelling, keyed by that scalar. `...` is recognized first.
+punctuationDefinitions: [["(", LPAREN], [")", RPAREN], ["{", LBRACE], ["}", RBRACE],
+    ["[", LBRACKET], ["]", RBRACKET], [".", DOT], [",", COMMA], [":", COLON], [";", SEMICOLON]]
 structuralPunctuation: Map()
-for(definition in [["(", LPAREN], [")", RPAREN], ["{", LBRACE], ["}", RBRACE], ["[", LBRACKET],
-        ["]", RBRACKET], [".", DOT], [",", COMMA], [":", COLON], [";", SEMICOLON]]) {
+for(definition in punctuationDefinitions) {
     structuralPunctuation[Encoding.UTF8.encode(definition[0])[0]] = {
         kind: definition[1]
         spelling: definition[0]
@@ -125,6 +126,23 @@ structuralPunctuation.freeze()
 
 // The fixed spelling of ELLIPSIS.
 ELLIPSIS_SPELLING: "..."
+
+// How a diagnostic names a required token: its quoted spelling when it has a
+// fixed one.
+description: (kind) => {
+    text: "an identifier"
+    if(kind == EOF) {
+        text = "end of source"
+    }
+    for(definitions in [punctuationDefinitions, symbolicDefinitions]) {
+        for(definition in definitions) {
+            if(definition[1] == kind) {
+                text = "'" + definition[0] + "'"
+            }
+        }
+    }
+    text
+}
 
 // The maximal symbolic candidate alphabet: ! $ % & * + - / < = > ? @ \ ^ | ~
 isOperatorCharacter: (scalar) => {
