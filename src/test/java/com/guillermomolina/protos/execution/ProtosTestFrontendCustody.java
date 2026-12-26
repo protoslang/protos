@@ -26,12 +26,12 @@ import org.junit.jupiter.api.extension.ExtensionContext;
  * ends. Test-only; registered through JUnit extension auto-detection.
  */
 public final class ProtosTestFrontendCustody implements BeforeAllCallback {
-    private static final ExtensionContext.Namespace NAMESPACE =
-            ExtensionContext.Namespace.create(ProtosTestFrontendCustody.class);
-
     @Override
     public void beforeAll(ExtensionContext context) {
-        context.getRoot().getStore(NAMESPACE).getOrComputeIfAbsent(
+        // Not a constant: a Native test image initializes this class while it is built.
+        ExtensionContext.Namespace namespace =
+                ExtensionContext.Namespace.create(ProtosTestFrontendCustody.class);
+        context.getRoot().getStore(namespace).getOrComputeIfAbsent(
                 "shared-frontend",
                 key -> (ExtensionContext.Store.CloseableResource) ProtosTestFrontend::closeShared,
                 ExtensionContext.Store.CloseableResource.class);
