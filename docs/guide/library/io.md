@@ -410,6 +410,8 @@ Close the outermost layer you own, and flush a writer before relying on the
 data having reached its target. Successful writes or flushes do not imply
 durability; file durability is `sync()` on the File.
 
+Example: [`examples/io/buffered-bytes.protos`](../../../protos/examples/io/buffered-bytes.protos).
+
 ## External commands and byte pipelines: `std:io/commands`
 
 `std:io/commands` runs external programs, alone or as a pipeline, over the

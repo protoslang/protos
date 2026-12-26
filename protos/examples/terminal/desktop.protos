@@ -49,8 +49,8 @@ request: (kind) => {
 command: (caption, kind, mnemonic: null, key: null) =>
     MenuItem(caption, () => request(kind), mnemonic: mnemonic, key: key)
 bar: MenuBar(Array(
-    Menu("File", Array(command("New", "new", mnemonic: "n"),
-        command("Close", "close", mnemonic: "c"), command("Quit", "quit", mnemonic: "q")), mnemonic: "f"),
+    Menu("File", Array(command("New", "new", mnemonic: "n", key: "ctrlN"),
+        command("Close", "close", mnemonic: "c"), command("Quit", "quit", mnemonic: "q", key: "ctrlQ")), mnemonic: "f"),
     Menu("View", Array(command("Horizontal tabs", "horizontal", mnemonic: "h"),
         command("Vertical tabs", "vertical", mnemonic: "v"),
         command("Resize sidebar", "sidebar", mnemonic: "r"),
@@ -68,7 +68,8 @@ status: Label("Escape: menu; Enter: choose; move/resize: arrows, Enter or Escape
 mouse: "drag"
 keys: "desktop"
 if(keyboard) { mouse = "none"; keys = "basic" }
-screen: Screen.openControlling(mouse: mouse, keys: keys,
+// controlKeys delivers Ctrl+N and Ctrl+Q to the menu instead of the terminal.
+screen: Screen.openControlling(mouse: mouse, keys: keys, controlKeys: true,
     colorPairs: Terminal.colorPairs())
 (() => {
     // The default modern appearance supplies the colored surfaces, tabs,

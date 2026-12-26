@@ -5,7 +5,7 @@ a real terminal. Run every command from the product root of a source checkout.
 
 | Lesson | What it teaches | Needs |
 |---|---|---|
-| [`01-semantic-widgets.protos`](01-semantic-widgets.protos) | `std:ui` Label, Button, TextBox, CheckBox, Row, Column, Dialog, Panel and ProgressBar as ordinary objects: state, `toggle()`, Button results, weights, frozen child snapshots, validators | nothing; standalone CLI |
+| [`01-semantic-widgets.protos`](01-semantic-widgets.protos) | `std:ui` Label, Button, TextBox, CheckBox, Row, Column, Dialog, Panel and ProgressBar as ordinary objects: state, `toggle()`, Button results, enablement, Label severity, weights, frozen child snapshots, validators | nothing; standalone CLI |
 | [`02-first-screen.protos`](02-first-screen.protos) | `Screen.openControlling()`, `size()`, `clear()`, `put()`, `present()`, Escape with `nextEvent()`, close in `ensure` | controlling terminal and library grants |
 | [`03-unicode-and-presentation.protos`](03-unicode-and-presentation.protos) | `textWidth()` versus String size, combining, wide, fullwidth and bounded modern Hangul text, colors, reverse video and styled spaces | controlling terminal and library grants |
 | [`04-keyboard-and-resize.protos`](04-keyboard-and-resize.protos) | Text, key and resize events, `null` on timeout, recomposing for the current geometry | controlling terminal and library grants |

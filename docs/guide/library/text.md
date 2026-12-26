@@ -57,7 +57,8 @@ Text.join(Text.split("a.b.c", "."), "/")  // replace: "a/b/c"
 Text.indexOf("banana", "nan") !== null    // contains: true
 ```
 
-To split on a pattern, such as a run of spaces, use
+The [text operations lesson](../../../protos/tutorials/18-application-libraries/08-text-operations.protos)
+runs these operations step by step. To split on a pattern, such as a run of spaces, use
 [regular expressions](regex.md). The exact contract is in
 [VALUES_AND_COLLECTIONS.md](../../../spec/semantics/VALUES_AND_COLLECTIONS.md#standard-library-text-operations).
 

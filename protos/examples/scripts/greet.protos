@@ -1,0 +1,50 @@
+#!/usr/bin/env protos
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// A command that you can run by its name, with arguments and an exit status.
+//
+// The first line lets Linux and macOS start this file with the `protos` on your
+// PATH. Copy it to a directory of your PATH as `greet` and make it executable:
+//
+//     cp protos/examples/scripts/greet.protos ~/bin/greet
+//     chmod +x ~/bin/greet
+//     greet Ana Luis      # hello, Ana / hello, Luis; exit status 0
+//     greet --loud        # a message on standard error; exit status 2
+//
+// It also runs as usual: bin/protos protos/examples/scripts/greet.protos
+
+Text: import("std:text")
+ProcessStreams: import("std:io/process_streams")
+
+main: (arguments) => {
+    for(argument in arguments) {
+        if(Text.startsWith(argument, "-")) {
+            errors: ProcessStreams.stderrWriter(process)
+            errors.writeLine("greet: unknown option " + argument).value()
+            return 2
+        }
+    }
+    if(arguments.size() == 0) {
+        print("hello, world")
+        return 0
+    }
+    for(name in arguments) {
+        print("hello, " + name)
+    }
+    0
+}
+
+process.setExitCode(main(process.args()))

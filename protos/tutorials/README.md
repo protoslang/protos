@@ -109,9 +109,8 @@ Unless a grant is listed, run each lesson from the product root with
 `bin/protos <file>`; it needs no host authority, prints deterministic results
 (the expected lines are written as comments next to each `print`), and is
 executed by the standalone-CLI learning-material regression.
-Availability: `16-documents/01`, `03`–`05` (HTML and XML), all of
-`17-source-analysis/` and `09-futures/04` (Timing) need a build of current
-`main`; they are newer than the 0.4.252 distribution.
+Availability: the lessons describe the current source. The features they use
+are all in the 0.4.387 prerelease; an older installed version may lack some.
 
 | Lesson | Purpose | Grant | Guide |
 |---|---|---|---|
@@ -140,13 +139,15 @@ Availability: `16-documents/01`, `03`–`05` (HTML and XML), all of
 | [`18-application-libraries/02-regular-expressions.protos`](18-application-libraries/02-regular-expressions.protos) | Search, named captures, findAll, replacement, split, flags, invalid patterns | none | [regex](../../docs/guide/library/regex.md) |
 | [`18-application-libraries/03-structured-logging.protos`](18-application-libraries/03-structured-logging.protos) | Levels, context fields, memory sink, explicit formatters | none | [logging](../../docs/guide/library/logging.md) |
 | [`18-application-libraries/04-semantic-versions.protos`](18-application-libraries/04-semantic-versions.protos) | Parsing, formatting, precedence, prerelease and build metadata | none | [semver](../../docs/guide/library/semver.md) |
-| [`18-application-libraries/05-text-encoding-and-style.protos`](18-application-libraries/05-text-encoding-and-style.protos) | UTF-8, UTF-16LE, Base64url, styled text, color mode | none | [text](../../docs/guide/library/text.md) |
+| [`18-application-libraries/05-text-encoding-and-style.protos`](18-application-libraries/05-text-encoding-and-style.protos) | UTF-8, UTF-16LE, UTF-16BE, Latin-1, Base64url, styled text, color mode | none | [text](../../docs/guide/library/text.md) |
 | [`18-application-libraries/06-tests-and-assertions.protos`](18-application-libraries/06-tests-and-assertions.protos) | `Test` values, `require`, `signals`, `AssertionFailure`; a standalone lesson, not a registered corpus | none | [Test Tool](../../docs/guide/tools/test-tool.md#writing-tests-with-stdtesttest-and-stdtestassertions) |
 | [`18-application-libraries/07-internationalization.protos`](18-application-libraries/07-internationalization.protos) | Locale normalization, catalogs, ordered translation, named arguments, escaped braces, cardinal plurals | none | [internationalization](../../docs/guide/library/i18n/README.md) |
+| [`18-application-libraries/08-text-operations.protos`](18-application-libraries/08-text-operations.protos) | `std:text`: cut, search, split, trim and join; replacement; grapheme boundaries | none | [text](../../docs/guide/library/text.md#text-operations) |
+| [`12-system-resources/13-exit-status.protos`](12-system-resources/13-exit-status.protos) | `process.setExitCode`: range, last choice, early return, uncaught Errors | none | [exit status](../../docs/guide/11-process-io-filesystems-and-authority.md#choose-the-exit-status) |
 | [`12-system-resources/10-portable-paths.protos`](12-system-resources/10-portable-paths.protos) | `std:io/paths` parse, components, parent, name, extension, stem, join, format; rejected portable text | none | [I/O helpers](../../docs/guide/library/io.md#learning-path-for-paths-and-files) |
 | [`12-system-resources/11-file-and-directory-operations.protos`](12-system-resources/11-file-and-directory-operations.protos) | Directories, exclusive `writeNewText`, reading, metadata versus proven absence, predicates, bounded copy, owned-subtree removal | `--allow-filesystem=<existing disposable dir>`; reports through a Process writer | [I/O helpers](../../docs/guide/library/io.md#learning-path-for-paths-and-files) |
 | [`12-system-resources/12-temporary-files.protos`](12-system-resources/12-temporary-files.protos) | Temporary directory and file, the returned record, writing and closing the owned File, explicit removal | `--allow-filesystem=<existing disposable dir>` and `--allow-entropy`; reports through a Process writer | [I/O helpers](../../docs/guide/library/io.md#temporary-resources-and-explicit-timestamps) |
-| [`19-terminal-and-ui/01-semantic-widgets.protos`](19-terminal-and-ui/01-semantic-widgets.protos) | `std:ui` widgets as ordinary objects, Button results, weights, frozen child snapshots, validators | none | [UI](../../docs/guide/library/ui.md) |
+| [`19-terminal-and-ui/01-semantic-widgets.protos`](19-terminal-and-ui/01-semantic-widgets.protos) | `std:ui` widgets as ordinary objects, Button results, weights, enablement, Label severity, frozen child snapshots, validators | none | [UI](../../docs/guide/library/ui.md) |
 | [`19-terminal-and-ui/02-first-screen.protos`](19-terminal-and-ui/02-first-screen.protos) | Pending drawing, explicit presentation, acquisition and close | manual: controlling terminal and library grants; [invocations](19-terminal-and-ui/README.md#the-terminal-lessons) | [terminal](../../docs/guide/library/terminal.md) |
 | [`19-terminal-and-ui/03-unicode-and-presentation.protos`](19-terminal-and-ui/03-unicode-and-presentation.protos) | Unicode logical widths, colors and styled spaces | manual: controlling terminal and library grants; [invocations](19-terminal-and-ui/README.md#the-terminal-lessons) | [terminal](../../docs/guide/library/terminal.md) |
 | [`19-terminal-and-ui/04-keyboard-and-resize.protos`](19-terminal-and-ui/04-keyboard-and-resize.protos) | Synchronous keyboard input, timeout and resize recomposition | manual: controlling terminal and library grants; [invocations](19-terminal-and-ui/README.md#the-terminal-lessons) | [terminal](../../docs/guide/library/terminal.md) |
@@ -239,6 +240,12 @@ removed the temporary resources
 Both write through `std:io/process_streams`, check their results with assertions
 and exit with status 0. They contain no `print` call, so the print-based
 regression does not launch them.
+
+To work with a file outside the directory you granted, continue with the
+example [`host-paths.protos`](../examples/filesystem/host-paths.protos), which
+uses the `hostPaths` capability. Lesson 09 runs external programs; to end a
+program together with everything it started, see `startGroup` in
+[`external-execution.protos`](../examples/io/external-execution.protos).
 
 The standalone CLI lesson
 [`12-system-resources/03-hmac-sha256.protos`](12-system-resources/03-hmac-sha256.protos)

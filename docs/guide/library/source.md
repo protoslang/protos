@@ -20,7 +20,7 @@ Parser: import("std:source/parser")
 ## Learning path
 
 1. **No package needed.** Import the three modules above; they ship with the
-   Standard Library on `main` after the 0.4.252 distribution. Earlier
+   Standard Library since the 0.4.272 prerelease. Earlier
    `protos-source` package installation, `dep:` imports and workspace
    membership are obsolete.
 2. **Nothing executes.** Lexing, highlighting and parsing only read the String.

@@ -154,7 +154,7 @@ The progressive lessons are
 (namespace-aware queries, serialization and DTD rejection) and
 [`16-documents/04-xml-events.protos`](../../../protos/tutorials/16-documents/04-xml-events.protos)
 (chunked events, terminal reuse, depth budgets and the event writer).
-`std:xml/xml` is available on `main` after the 0.4.252 distribution.
+`std:xml/xml` is available since the 0.4.272 prerelease.
 
 ## External profile acceptance
 

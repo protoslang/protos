@@ -89,6 +89,9 @@ no JWT/JWS parsing, and no password hashing or password storage policy.
 Replay-resistant message formats, secure key custody, password derivation
 and token handling require their own explicit application protocols.
 
+The [SHA-256 example](../../../protos/examples/crypto/sha256-digest.protos)
+writes a digest in hexadecimal.
+
 Try the runnable [HMAC example](../../../protos/examples/crypto/hmac-sha256.protos)
 or the [HMAC tutorial](../../../protos/tutorials/12-system-resources/03-hmac-sha256.protos).
 

@@ -214,8 +214,8 @@ render returns nothing at all, never partial HTML.
 
 ## Learn more
 
-`std:html` is available on `main` after the 0.4.252 distribution; the social
-metadata vocabulary was added after that as well.
+`std:html`, with its social metadata vocabulary, is available since the 0.4.272
+prerelease.
 
 - Tutorials: [`16-documents/01-structured-html.protos`](../../../protos/tutorials/16-documents/01-structured-html.protos)
   (text versus markup, attributes, escaping, URI rejection and limits) and

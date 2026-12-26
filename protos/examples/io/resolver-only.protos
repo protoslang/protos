@@ -17,14 +17,25 @@
 // bin/protos --allow-resolver protos/examples/io/resolver-only.protos
 // No Network, Java or FFI is needed. This file is outside the print-example sweep.
 
+ResolutionError: import("std:network/resolvers").ResolutionError
+ProcessStreams: import("std:io/process_streams")
+out: ProcessStreams.stdoutWriter(process)
+
+// A failed lookup signals ResolutionError. Its kind is "noAddress",
+// "unavailable", "denied" or "limit". Here a failure gives an empty Array.
 addresses: (() => {
-    resolver.lookupAddresses("example.org").value()
+    ResolutionError.handle(() => {
+        resolver.lookupAddresses("example.org").value()
+    }, (error) => {
+        out.writeLine("lookup failed: " + error.kind).value()
+        Array()
+    })
 }).ensure(() => {
     resolver.close().value()
 })
 
 // IpAddress values are ordinary transferable data; inspecting them opens no connection.
 addresses.each((address) => {
-    address.version
+    out.writeLine(if(address.version == 4) { "IPv4 address" } else { "IPv6 address" }).value()
 })
 addresses
