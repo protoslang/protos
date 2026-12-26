@@ -1,1 +1,0 @@
-- Update the source analysis guide: the lexer and parser that run programs are now part of the same library.
