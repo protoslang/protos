@@ -27,9 +27,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.protoslang.protos.analysis.ProtosDocumentSnapshot;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -187,13 +193,19 @@ class ProtosLanguageServerFoundationTest {
 
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         ProtosLanguageServer server = new ProtosLanguageServer(code -> {});
-        Future<Void> listening =
-                ProtosLanguageServerStdio.start(
-                        server,
-                        new ByteArrayInputStream(inputBytes),
-                        output);
+        ExecutorService executor = Executors.newCachedThreadPool();
+        try {
+            Future<Void> listening =
+                    ProtosLanguageServerStdio.start(
+                            server,
+                            new ByteArrayInputStream(inputBytes),
+                            output,
+                            executor);
 
-        listening.get(5, TimeUnit.SECONDS);
+            listening.get(5, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdown();
+        }
         awaitContains(output, "\"id\":1");
         String response = output.toString(StandardCharsets.UTF_8);
 
@@ -201,6 +213,52 @@ class ProtosLanguageServerFoundationTest {
         assertTrue(response.contains("\"jsonrpc\":\"2.0\""));
         assertTrue(response.contains("\"capabilities\""));
         assertTrue(response.contains("\"textDocumentSync\""));
+    }
+
+    /** BUG074: an idle session thread kept the process alive for a minute. */
+    @Test
+    @Timeout(10)
+    void sessionThreadsEndWhenTheInputEndsWithoutExit() throws Exception {
+        assertSessionThreadsEnd(new byte[0]);
+        assertSessionThreadsEnd(frame(
+                "{\"jsonrpc\":\"2.0\",\"id\":1,"
+                        + "\"method\":\"initialize\","
+                        + "\"params\":{\"processId\":null,"
+                        + "\"rootUri\":null,\"capabilities\":{}}}"));
+    }
+
+    private static void assertSessionThreadsEnd(byte[] inputBytes) throws Exception {
+        Set<Thread> sessionThreads = ConcurrentHashMap.newKeySet();
+        InputStream input = new ByteArrayInputStream(inputBytes) {
+            @Override
+            public synchronized int read() {
+                sessionThreads.add(Thread.currentThread());
+                return super.read();
+            }
+
+            @Override
+            public synchronized int read(byte[] target, int offset, int length) {
+                sessionThreads.add(Thread.currentThread());
+                return super.read(target, offset, length);
+            }
+        };
+        OutputStream output = new ByteArrayOutputStream() {
+            @Override
+            public synchronized void write(byte[] source, int offset, int length) {
+                sessionThreads.add(Thread.currentThread());
+                super.write(source, offset, length);
+            }
+        };
+
+        ProtosLanguageServerMain.run(input, output);
+
+        sessionThreads.remove(Thread.currentThread());
+        assertFalse(sessionThreads.isEmpty());
+        for (Thread thread : sessionThreads) {
+            assertTrue(
+                    thread.join(Duration.ofSeconds(2)),
+                    "Session thread still alive: " + thread.getName());
+        }
     }
 
     private static DidOpenTextDocumentParams open(

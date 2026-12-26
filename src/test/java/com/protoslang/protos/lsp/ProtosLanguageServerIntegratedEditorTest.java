@@ -752,19 +752,20 @@ class ProtosLanguageServerIntegratedEditorTest {
         Pipe toClient = Pipe.open();
         AtomicInteger exitCode = new AtomicInteger(-1);
         ProtosLanguageServer server = new ProtosLanguageServer(exitCode::set, canonical(project));
+        ExecutorService executor = Executors.newCachedThreadPool();
         Future<Void> serverListening = ProtosLanguageServerStdio.start(
                 server,
                 Channels.newInputStream(toServer.source()),
-                Channels.newOutputStream(toClient.sink()));
+                Channels.newOutputStream(toClient.sink()),
+                executor);
 
         RecordingClient client = new RecordingClient();
-        ExecutorService clientExecutor = Executors.newCachedThreadPool();
         Launcher<LanguageServer> launcher = new LSPLauncher.Builder<LanguageServer>()
                 .setLocalService(client)
                 .setRemoteInterface(LanguageServer.class)
                 .setInput(Channels.newInputStream(toClient.source()))
                 .setOutput(Channels.newOutputStream(toServer.sink()))
-                .setExecutorService(clientExecutor)
+                .setExecutorService(executor)
                 .create();
         Future<Void> clientListening = launcher.startListening();
 
@@ -778,7 +779,7 @@ class ProtosLanguageServerIntegratedEditorTest {
                 toClient,
                 serverListening,
                 clientListening,
-                clientExecutor);
+                executor);
     }
 
     private static ServerCapabilities initialize(LanguageServer server, Path root)
@@ -891,7 +892,7 @@ class ProtosLanguageServerIntegratedEditorTest {
             Pipe toClient,
             Future<Void> serverListening,
             Future<Void> clientListening,
-            ExecutorService clientExecutor) implements AutoCloseable {
+            ExecutorService executor) implements AutoCloseable {
 
         private void open(String uri, int version, String text) {
             TextDocumentItem item = new TextDocumentItem();
@@ -1007,8 +1008,8 @@ class ProtosLanguageServerIntegratedEditorTest {
             } finally {
                 closeQuietly(toServer.source());
                 closeQuietly(toClient.source());
-                clientExecutor.shutdownNow();
-                clientExecutor.awaitTermination(WAIT_SECONDS, TimeUnit.SECONDS);
+                executor.shutdownNow();
+                executor.awaitTermination(WAIT_SECONDS, TimeUnit.SECONDS);
             }
         }
 
