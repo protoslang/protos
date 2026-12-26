@@ -38,12 +38,17 @@ public final class ProtosSourceCompiler {
     /**
      * Compiles {@code source} through the single proof-optimized Bytecode DSL lowering
      * (PLAT067-B). The result does not depend on whether the host enables a debugger: source,
-     * tag and instrumentation information is materialized on demand by Truffle.
+     * tag and instrumentation information is materialized on demand by Truffle. A source the
+     * build already lowered uses that prepared code instead of being lowered again.
      */
     @TruffleBoundary
     RootCallTarget compileBytecode(Source source, ProtosLanguage language) {
         Objects.requireNonNull(source, "source");
         Objects.requireNonNull(language, "language");
+        ProtosPreparedCode prepared = ProtosPreparedCodeLibrary.find(source);
+        if (prepared != null && prepared.admissibleForCurrentStandardPublication()) {
+            return language.preparedGroup(prepared).entryRoot().getCallTarget();
+        }
         SurfaceSequence surface =
                 new ProtosParser(source.getCharacters().toString()).parseProgram();
         return compileSurface(source, language, surface);

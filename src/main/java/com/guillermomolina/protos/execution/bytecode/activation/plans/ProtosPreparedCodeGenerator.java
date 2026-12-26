@@ -33,9 +33,6 @@ import java.util.List;
  * wrote it, and it never executes a source or reads existing prepared code.
  */
 final class ProtosPreparedCodeGenerator {
-    /** Resource directory of the prepared code, laid out like the library directory. */
-    static final String RESOURCE_ROOT = "META-INF/protos/prepared/";
-
     private static final String INVENTORY = "source/internal/bootstrap/sources.txt";
     private static final String INVENTORY_PREFIX = "protos/lib/";
 
@@ -44,14 +41,16 @@ final class ProtosPreparedCodeGenerator {
 
     private ProtosPreparedCodeGenerator() {}
 
-    /** Arguments: the library directory and the directory that receives the resources. */
+    /** Arguments: the library directory and the classes directory that receives the resources. */
     public static void main(String[] args) throws IOException {
         if (args.length != 2) {
-            throw new IllegalArgumentException("expected <library directory> <output directory>");
+            throw new IllegalArgumentException("expected <library directory> <classes directory>");
         }
         Path library = Path.of(args[0]);
         Path output = Path.of(args[1]);
         List<String> names = sourceNames(library);
+        List<String> index = new ArrayList<>();
+        index.add(ProtosPreparedCodeLibrary.classesFingerprint(output));
         try (ProtosPolyglotExecutionContext context =
                 ProtosPolyglotExecutionContext.open(
                         InputStream.nullInputStream(),
@@ -60,7 +59,7 @@ final class ProtosPreparedCodeGenerator {
             context.callEntered(() -> {
                 try {
                     for (String name : names) {
-                        write(library.resolve(name), name, output.resolve(resourceName(name)));
+                        index.add(write(library.resolve(name), name, output));
                     }
                 } catch (IOException failure) {
                     throw new UncheckedIOException(failure);
@@ -68,6 +67,8 @@ final class ProtosPreparedCodeGenerator {
                 return null;
             });
         }
+        // Last, so an incomplete run leaves no usable library.
+        Files.write(output.resolve(ProtosPreparedCodeLibrary.INDEX), index);
         System.out.println("Prepared code written for " + names.size() + " sources");
     }
 
@@ -90,16 +91,14 @@ final class ProtosPreparedCodeGenerator {
         return names;
     }
 
-    static String resourceName(String sourceName) {
-        return RESOURCE_ROOT + sourceName + ".bin";
-    }
-
-    private static void write(Path file, String name, Path target) throws IOException {
+    private static String write(Path file, String name, Path output) throws IOException {
         Source source =
                 Source.newBuilder(ProtosLanguage.ID, Files.readString(file), name).build();
         ProtosBytecodeRootNode entry =
                 ProtosLanguageContext.current().languageForRuntime().lowerModule(source, true);
+        Path target = output.resolve(ProtosPreparedCodeLibrary.resourceName(name));
         Files.createDirectories(target.getParent());
         Files.write(target, ProtosPreparedCode.capture(entry, source));
+        return ProtosPreparedCodeLibrary.indexLine(source, name);
     }
 }

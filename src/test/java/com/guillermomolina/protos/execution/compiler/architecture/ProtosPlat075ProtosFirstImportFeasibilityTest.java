@@ -82,7 +82,7 @@ final class ProtosPlat075ProtosFirstImportFeasibilityTest {
             MemoryResolver resolver = new MemoryResolver();
             ProtosPrelude prelude = productionCore(resolver);
             ProtosClosureValue guestCall = importCall(prelude);
-            assertTrue(guestCall.definition() != null, "import.call must be source-defined");
+            assertTrue(guestCall.hasSourceDefinitionForRuntime(), "import.call must be source-defined");
             assertTrue(guestCall.executionPlan().isPresent());
             assertTrue(guestCall.nativeBody().isEmpty(), "import.call must not be native");
             assertNull(
@@ -98,7 +98,7 @@ final class ProtosPlat075ProtosFirstImportFeasibilityTest {
             ProtosPrelude other = productionCore(resolver);
             ProtosClosureValue otherCall = importCall(other);
             assertTrue(otherCall.nativeBody().isEmpty());
-            assertTrue(otherCall.definition() != null);
+            assertTrue(otherCall.hasSourceDefinitionForRuntime());
             assertNotSame(bound, ProtosStandardImportProtocol.runtimeForPrelude(other));
             assertThrows(IllegalStateException.class,
                     () -> prelude.bindModuleRuntimeForRuntime(bound),
@@ -569,7 +569,7 @@ final class ProtosPlat075ProtosFirstImportFeasibilityTest {
             for (String selector : List.of("call", "resolve", "isReference")) {
                 ProtosClosureValue closure = (ProtosClosureValue) facility.readLocalSlot(selector).orElseThrow();
                 assertTrue(closure.nativeBody().isEmpty());
-                assertTrue(closure.definition() != null);
+                assertTrue(closure.hasSourceDefinitionForRuntime());
                 assertTrue(closure.executionPlan().isPresent());
             }
             assertTrue(facility.isFrozen());

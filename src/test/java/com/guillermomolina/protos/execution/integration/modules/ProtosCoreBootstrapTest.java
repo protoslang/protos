@@ -165,7 +165,7 @@ class ProtosCoreBootstrapTest {
                 assertInstanceOf(
                         ProtosClosureValue.class,
                         bindings.readLocalSlot("fail").orElseThrow());
-        assertNotNull(fail.definition());
+        assertNotNull(fail.sourceDefinitionOrNullForRuntime());
         assertTrue(fail.nativeBody().isEmpty());
         assertTrue(fail.isFrozen());
         ProtosObjectValue invalidReturnPrototype =
@@ -609,7 +609,7 @@ class ProtosCoreBootstrapTest {
                 assertInstanceOf(
                         ProtosClosureValue.class,
                         object.readLocalSlot(selector).orElseThrow());
-        assertNotNull(closure.definition());
+        assertNotNull(closure.sourceDefinitionOrNullForRuntime());
         assertTrue(closure.hasSourceExecutableDefinitionForRuntime());
         // PLAT084-C: a globally published Object method retains only its inert template.
         assertEquals(

@@ -246,7 +246,7 @@ class ProtosStandardFilesystemProtocolTest {
                 assertInstanceOf(
                         ProtosClosureValue.class,
                         x.filesystem.readLocalSlot("open").orElseThrow());
-        assertNotNull(open.definition());
+        assertNotNull(open.sourceDefinitionOrNullForRuntime());
         assertTrue(open.executionPlan().isPresent());
         assertTrue(open.nativeBody().isEmpty());
         assertNotSame(x.prelude.filesystemOpenMethodForRuntime(), open);

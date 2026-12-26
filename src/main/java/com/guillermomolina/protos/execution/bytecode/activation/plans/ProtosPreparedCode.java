@@ -88,6 +88,7 @@ final class ProtosPreparedCode {
     private static final byte TAG_CLOSURE_CELL = 17;
     private static final byte TAG_CALLBACK_CELL = 18;
     private static final byte TAG_TRUFFLE_STRING = 19;
+    private static final byte TAG_INTRINSIC_KIND = 20;
 
     /* Constants with one instance in the process, written as their position here. */
     private static final List<Object> SHARED_CONSTANTS = sharedConstants();
@@ -96,7 +97,6 @@ final class ProtosPreparedCode {
         List<Object> shared = new ArrayList<>();
         shared.add(ProtosNullValue.INSTANCE);
         shared.add(ProtosObjectValue.rootObject());
-        shared.addAll(Arrays.asList(CanonicalIntrinsic.Kind.values()));
         shared.addAll(Arrays.asList(ProtosNamedLexicalAccess.values()));
         shared.addAll(Arrays.asList(ProtosSlotMutation.values()));
         shared.addAll(Arrays.asList(ProtosStructuredPhase.values()));
@@ -121,7 +121,8 @@ final class ProtosPreparedCode {
     private final int callbackCount;
     private final byte[] payload;
 
-    private ProtosPreparedCode(byte[] bytes, Source source) throws IOException {
+    private ProtosPreparedCode(byte[] bytes, Source source, byte[] sourceDigest)
+            throws IOException {
         DataInputStream in = new DataInputStream(new ByteArrayInputStream(bytes));
         int limit = bytes.length;
         if (in.readInt() != MAGIC || in.readInt() != FORMAT_VERSION) {
@@ -129,7 +130,7 @@ final class ProtosPreparedCode {
         }
         byte[] digest = new byte[count(in, limit)];
         in.readFully(digest);
-        if (!Arrays.equals(digest, contentDigest(source))) {
+        if (!Arrays.equals(digest, sourceDigest)) {
             throw new IllegalArgumentException(
                     "prepared code belongs to another content of " + source.getName());
         }
@@ -157,6 +158,11 @@ final class ProtosPreparedCode {
 
     Source source() {
         return source;
+    }
+
+    /** Whether this code may run now; see the phase rule of its roots. */
+    boolean admissibleForCurrentStandardPublication() {
+        return loweredAfterStandardPublication == ProtosObjectValue.rootObject().isFrozen();
     }
 
     // Writing
@@ -321,6 +327,10 @@ final class ProtosPreparedCode {
         } else if (constant instanceof TruffleString text) {
             out.writeByte(TAG_TRUFFLE_STRING);
             writeText(out, text.toJavaStringUncached());
+        } else if (constant instanceof CanonicalIntrinsic.Kind kind) {
+            // Not a shared constant: a native image initializes the syntax types at run time.
+            out.writeByte(TAG_INTRINSIC_KIND);
+            writeText(out, kind.name());
         } else if (constant instanceof Boolean value) {
             out.writeByte(TAG_BOOLEAN);
             out.writeBoolean(value);
@@ -416,7 +426,8 @@ final class ProtosPreparedCode {
         out.writeChars(text);
     }
 
-    private static byte[] contentDigest(Source source) {
+    /** Identifies the characters of {@code source}. */
+    static byte[] contentDigest(Source source) {
         try {
             return MessageDigest.getInstance("SHA-256")
                     .digest(source.getCharacters().toString().getBytes(StandardCharsets.UTF_16BE));
@@ -433,12 +444,17 @@ final class ProtosPreparedCode {
      * @throws IllegalArgumentException when the bytes are not prepared code of this format or
      *     were prepared from another source content
      */
-    @TruffleBoundary
     static ProtosPreparedCode read(byte[] bytes, Source source) {
+        return read(bytes, source, contentDigest(source));
+    }
+
+    /** As above, with the already computed {@code sourceDigest} of {@code source}. */
+    @TruffleBoundary
+    static ProtosPreparedCode read(byte[] bytes, Source source, byte[] sourceDigest) {
         Objects.requireNonNull(bytes, "bytes");
         Objects.requireNonNull(source, "source");
         try {
-            return new ProtosPreparedCode(bytes, source);
+            return new ProtosPreparedCode(bytes, source, sourceDigest);
         } catch (IOException incomplete) {
             throw new IllegalArgumentException(
                     "incomplete prepared code of " + source.getName(), incomplete);
@@ -696,6 +712,7 @@ final class ProtosPreparedCode {
                 case TAG_TRUFFLE_STRING ->
                         TruffleString.fromJavaStringUncached(
                                 readText(in, limit), TruffleString.Encoding.UTF_16);
+                case TAG_INTRINSIC_KIND -> CanonicalIntrinsic.Kind.valueOf(readText(in, limit));
                 default -> throw new IOException("unknown constant tag " + tag);
             };
         }

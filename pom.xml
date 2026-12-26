@@ -219,7 +219,7 @@
                         <configuration>
                             <target>
                                 <property name="prepared.runtime.classpath" refid="maven.runtime.classpath"/>
-                                <ant antfile="${project.basedir}/scripts/prepare-code.xml" inheritAll="false" inheritRefs="false">
+                                <ant antfile="${project.basedir}/scripts/build/prepare-code.xml" inheritAll="false" inheritRefs="false">
                                     <property name="prepared.classes" value="${project.build.outputDirectory}"/>
                                     <property name="prepared.library" value="${project.basedir}/protos/lib"/>
                                     <property name="prepared.classpath" value="${prepared.runtime.classpath}"/>

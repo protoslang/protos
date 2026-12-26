@@ -47,7 +47,7 @@ class ProtosStandardIntegerArithmeticTest {
                 assertInstanceOf(
                         ProtosClosureValue.class,
                         prelude.integerPrototype().readLocalSlot("negated").orElseThrow());
-        assertNotNull(negated.definition());
+        assertNotNull(negated.sourceDefinitionOrNullForRuntime());
         assertTrue(negated.executionPlan().isPresent());
         assertTrue(negated.nativeBody().isEmpty());
 
@@ -68,7 +68,7 @@ class ProtosStandardIntegerArithmeticTest {
                 assertInstanceOf(
                         ProtosClosureValue.class,
                         prelude.integerPrototype().readLocalSlot("%").orElseThrow());
-        assertNotNull(percent.definition());
+        assertNotNull(percent.sourceDefinitionOrNullForRuntime());
         assertTrue(percent.executionPlan().isPresent());
         assertTrue(percent.nativeBody().isEmpty());
         assertTrue(!prelude.integerPrototype().hasLocalSlot("_coreIntegerPercent"));

@@ -19,6 +19,7 @@ package com.guillermomolina.protos.execution;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -41,6 +42,7 @@ import java.util.HexFormat;
 import java.util.List;
 import org.graalvm.polyglot.Context;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Prepared code written in one Context and rebuilt in another has the roots, facts and results of
@@ -197,7 +199,7 @@ final class ProtosPreparedCodeTest {
             for (String name : names) {
                 Source source = source(Files.readString(library.resolve(name)), name);
                 try (InputStream resource = ProtosPreparedCode.class.getClassLoader()
-                        .getResourceAsStream(ProtosPreparedCodeGenerator.resourceName(name))) {
+                        .getResourceAsStream(ProtosPreparedCodeLibrary.resourceName(name))) {
                     assertNotNull(resource, name);
                     assertArrayEquals(
                             ProtosPreparedCode.capture(lower(source, true), source),
@@ -206,6 +208,37 @@ final class ProtosPreparedCodeTest {
                 }
             }
         });
+    }
+
+    @Test
+    void sourcesUsePreparedCodeOnlyForTheirExactContent() throws Exception {
+        String name = "collections/internal/ArrayOrdering.protos";
+        String characters = Files.readString(Path.of("protos", "lib").resolve(name));
+        inContext(() -> {
+            // Core itself runs prepared code, so its Closures carry no canonical syntax.
+            ProtosClosureValue fail = (ProtosClosureValue) new ProtosCoreBootstrap()
+                    .bootstrap(CORE).bindings().readLocalSlot("fail").orElseThrow();
+            assertTrue(fail.hasSourceDefinitionForRuntime());
+            assertNull(fail.definition());
+
+            Source elsewhere = source(characters, "elsewhere.protos");
+            assertSame(elsewhere, ProtosPreparedCodeLibrary.find(elsewhere).source());
+            String changed = (characters.startsWith("/") ? "\n" : "/") + characters.substring(1);
+            assertEquals(characters.length(), changed.length());
+            assertNull(ProtosPreparedCodeLibrary.find(source(changed, name)));
+            assertNull(ProtosPreparedCodeLibrary.find(source(characters + "\n", name)));
+        });
+    }
+
+    @Test
+    void classesCompiledAgainAreRecognized(@TempDir Path directory) throws Exception {
+        Path file = directory.resolve("com/guillermomolina/protos/execution/Example.class");
+        Files.createDirectories(file.getParent());
+        Files.write(file, new byte[] {1, 2, 3});
+        String fingerprint = ProtosPreparedCodeLibrary.classesFingerprint(directory);
+        assertEquals(fingerprint, ProtosPreparedCodeLibrary.classesFingerprint(directory));
+        Files.write(file, new byte[] {1, 2, 4});
+        assertNotEquals(fingerprint, ProtosPreparedCodeLibrary.classesFingerprint(directory));
     }
 
     @Test

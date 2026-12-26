@@ -96,7 +96,7 @@ sources; this is not incremental compilation. The packaged Core resource
 (`scripts/package-core-resources.xml`) is compared by content with `protos/lib`:
 an identical published tree and metadata are reused untouched, and any difference,
 missing or residual file regenerates them. After compiling, the build also writes
-the prepared code of the frontend sources (`scripts/prepare-code.xml`); it is written
+the prepared code of the frontend sources (`scripts/build/prepare-code.xml`); it is written
 again whenever a class or library source is newer. Ordinary validation includes
 local slow-test telemetry and reduced-contention confirmation. CI timing remains
 advisory; test outcomes determine acceptance.

@@ -52,7 +52,7 @@ final class ProtosEntropyAuthorityTest {
                     ProtosClosureValue.class,
                     entropy.readLocalSlot(selector).orElseThrow());
             assertTrue(method.nativeBody().isEmpty(), selector);
-            assertNotNull(method.definition(), selector);
+            assertNotNull(method.sourceDefinitionOrNullForRuntime(), selector);
         }
 
         assertFalse(prelude.bindings().hasLocalSlot("Entropy"));

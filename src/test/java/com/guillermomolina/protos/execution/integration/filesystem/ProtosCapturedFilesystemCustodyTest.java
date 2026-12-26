@@ -96,7 +96,7 @@ final class ProtosCapturedFilesystemCustodyTest {
                                 com.guillermomolina.protos.runtime.ProtosClosureValue.class,
                                 view.readLocalSlot("open").orElseThrow());
                 assertTrue(open.nativeBody().isEmpty(), "captured open is source-backed");
-                assertTrue(open.definition() != null, "captured open keeps its definition");
+                assertTrue(open.hasSourceDefinitionForRuntime(), "captured open keeps its definition");
             }
             assertNotSame(toolView.openFlowForRuntime(), applicationView.openFlowForRuntime());
             ProtosFutureValue writeOpen =
