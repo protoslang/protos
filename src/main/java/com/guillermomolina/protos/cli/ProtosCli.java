@@ -20,6 +20,7 @@ import com.guillermomolina.protos.execution.ProtosBuiltinDeclaration;
 import com.guillermomolina.protos.execution.ProtosPosixProcessHandler;
 
 import com.guillermomolina.protos.analysis.ProtosDocumentSnapshot;
+import com.guillermomolina.protos.analysis.ProtosStaticAnalysisCore;
 import com.guillermomolina.protos.analysis.ProtosStaticMemberCompletionSite;
 import com.guillermomolina.protos.execution.*;
 import com.guillermomolina.protos.execution.ProtosStandaloneHostedExecution.EntropyGrant;
@@ -29,7 +30,7 @@ import com.guillermomolina.protos.execution.ProtosStandaloneHostedExecution.Timi
 import com.guillermomolina.protos.execution.ProtosStandaloneHostedExecution.FilesystemGrant;
 import com.guillermomolina.protos.execution.ProtosStandaloneHostedExecution.ResolverGrant;
 import com.guillermomolina.protos.lsp.ProtosLanguageServerMain;
-import com.guillermomolina.protos.lexer.ProtosLexer;
+import com.guillermomolina.protos.lexer.LexicalError;
 import com.guillermomolina.protos.lexer.TokenOccurrence;
 import com.guillermomolina.protos.lexer.TokenType;
 import com.guillermomolina.protos.parser.ParseError;
@@ -1103,16 +1104,21 @@ public final class ProtosCli {
         return FilesystemGrant.portableDirectory(root);
     }
 
+    /**
+     * Whether {@code name} is exactly one identifier token. It is validated during argument
+     * admission, before the command's Process Context exists, so one analysis owner recognizes
+     * it and is closed at once.
+     */
     private static boolean validServiceBinding(String name) {
-        try {
+        try (ProtosStaticAnalysisCore analysis = new ProtosStaticAnalysisCore()) {
             List<TokenOccurrence> tokens =
-                    new ProtosLexer(name).tokenizeOccurrences();
+                    analysis.frontend().recognizeLexical(name).tokens();
             return tokens.size() == 2
                     && tokens.get(0).token().type() == TokenType.IDENTIFIER
                     && tokens.get(0).span().startOffset() == 0
                     && tokens.get(0).span().endOffset() == name.length()
                     && tokens.get(1).token().type() == TokenType.EOF;
-        } catch (ProtosLexer.LexicalError invalid) {
+        } catch (LexicalError invalid) {
             return false;
         }
     }
@@ -1257,12 +1263,14 @@ public final class ProtosCli {
 
         Path core = core();
         ProtosWholeDocumentFormatter.Result result;
-        try (ProtosPolyglotRuntimeHost runtimeHost = ProtosPolyglotRuntimeHost.open()) {
+        try (ProtosStaticAnalysisCore analysis = new ProtosStaticAnalysisCore();
+                ProtosPolyglotRuntimeHost runtimeHost = ProtosPolyglotRuntimeHost.open()) {
             result =
                     ProtosWholeDocumentFormatter.format(
                             core,
                             ProtosToolchainRoots.formatterTool(core),
                             new ProtosStandardLibraryModuleResolver(core.getParent()),
+                            analysis,
                             new ProtosDocumentSnapshot(documentId, 0L, sourceText),
                             ignored -> {},
                             runtimeHost);
@@ -3116,13 +3124,15 @@ public final class ProtosCli {
                 TerminalBuilder.builder()
                         .system(true)
                         .streams(System.in, System.out)
-                        .build()) {
+                        .build();
+                ProtosStaticAnalysisCore completionAnalysis = new ProtosStaticAnalysisCore()) {
             StringBuilder pending = new StringBuilder();
             LineReader reader =
                     LineReaderBuilder.builder()
                             .terminal(terminal)
                             .history(new ReplHistory())
                             .completer(new ProtosReplJLineCompleter(
+                                    completionAnalysis,
                                     pending::toString,
                                     () -> s.processContext()
                                             .tryObservePersistentLexicalNamesForRuntime(

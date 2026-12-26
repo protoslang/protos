@@ -17,6 +17,7 @@
 
 package com.guillermomolina.protos.execution;
 
+import com.guillermomolina.protos.lexer.LexicalError;
 import com.guillermomolina.protos.lexer.ProtosLexer;
 import com.guillermomolina.protos.parser.ParseError;
 import com.guillermomolina.protos.parser.ProtosParser;
@@ -458,7 +459,7 @@ public final class ProtosI190AFrontendProbe {
     static Outcome baseline(String text) {
         try {
             return new Outcome("OK", new ProtosParser(text).parseProgram(), null);
-        } catch (ProtosLexer.LexicalError lexical) {
+        } catch (LexicalError lexical) {
             return new Outcome("LEXICAL", null, lexical.offset().orElse(-1));
         } catch (ParseError syntax) {
             return new Outcome("SYNTAX", null, syntax.isUnexpectedEndOfSource());
@@ -468,7 +469,7 @@ public final class ProtosI190AFrontendProbe {
     static Outcome candidate(Context context, ProtosI190AFrontend frontend, String text) {
         try {
             return new Outcome("OK", recognize(context, frontend, text), null);
-        } catch (ProtosLexer.LexicalError lexical) {
+        } catch (LexicalError lexical) {
             return new Outcome("LEXICAL", null, lexical.offset().orElse(-1));
         } catch (ParseError syntax) {
             return new Outcome("SYNTAX", null, syntax.isUnexpectedEndOfSource());

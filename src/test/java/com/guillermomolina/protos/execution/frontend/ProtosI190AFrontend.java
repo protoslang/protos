@@ -17,8 +17,8 @@
 
 package com.guillermomolina.protos.execution;
 
+import com.guillermomolina.protos.lexer.LexicalError;
 import com.guillermomolina.protos.execution.bootstrap.generated.GeneratedFrontendSeed;
-import com.guillermomolina.protos.lexer.ProtosLexer;
 import com.guillermomolina.protos.parser.ParseError;
 import com.guillermomolina.protos.parser.ast.SurfaceSequence;
 import com.guillermomolina.protos.runtime.ProtosActivation;
@@ -378,7 +378,7 @@ final class ProtosI190AFrontend implements AutoCloseable {
             return new IllegalStateException("I190-A compiler frontend cancelled");
         }
         if (failed instanceof ParseError
-                || failed instanceof ProtosLexer.LexicalError
+                || failed instanceof LexicalError
                 || failed instanceof ResourceLimitException
                 || failed instanceof IllegalStateException) {
             return (RuntimeException) failed;
@@ -571,7 +571,7 @@ final class ProtosI190AFrontend implements AutoCloseable {
             }
             SourceSpan span = new SourceSpan(offsets[(int) start], offsets[(int) end]);
             if (family == lexicalErrorPrototype) {
-                return new ProtosLexer.LexicalError(
+                return new LexicalError(
                         "Lexical error " + code + " at offset " + span.startOffset(),
                         span.startOffset());
             }

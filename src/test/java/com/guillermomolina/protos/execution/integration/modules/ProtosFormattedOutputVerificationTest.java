@@ -74,7 +74,7 @@ final class ProtosFormattedOutputVerificationTest {
         ProtosWholeDocumentFormatter.Result first =
                 ProtosWholeDocumentFormatter.format(
                         CORE, TOOL_ROOT, new ProtosStandardLibraryModuleResolver(STANDARD_LIBRARY),
-                        snapshot(source), processes::add, runtimeHost);
+                        ProtosTestFrontend.analysis(), snapshot(source), processes::add, runtimeHost);
 
         assertEquals(ProtosWholeDocumentFormatter.Status.SUCCESS, first.status(),
                 () -> first.reason().toString());
@@ -144,7 +144,7 @@ final class ProtosFormattedOutputVerificationTest {
             throws IOException {
         return ProtosWholeDocumentFormatter.format(
                 CORE, tool, new ProtosStandardLibraryModuleResolver(STANDARD_LIBRARY),
-                snapshot(source), ignored -> {}, runtimeHost);
+                ProtosTestFrontend.analysis(), snapshot(source), ignored -> {}, runtimeHost);
     }
 
     private static ProtosDocumentSnapshot snapshot(String source) {

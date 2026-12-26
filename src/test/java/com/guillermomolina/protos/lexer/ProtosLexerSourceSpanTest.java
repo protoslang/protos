@@ -57,19 +57,19 @@ class ProtosLexerSourceSpanTest {
         String source = "a \t// note\r\nb /* one\n two */ c";
 
         List<TokenOccurrence> ordinary = new ProtosLexer(source).tokenizeOccurrences();
-        List<ProtosLexer.TriviaOccurrence> trivia = new ArrayList<>();
+        List<TriviaOccurrence> trivia = new ArrayList<>();
         List<TokenOccurrence> observed =
                 new ProtosLexer(source).tokenizeOccurrencesWithTrivia(trivia::add);
 
         assertEquals(ordinary, observed);
         assertEquals(
                 List.of(
-                        ProtosLexer.TriviaKind.HORIZONTAL_WHITESPACE,
-                        ProtosLexer.TriviaKind.LINE_COMMENT,
-                        ProtosLexer.TriviaKind.HORIZONTAL_WHITESPACE,
-                        ProtosLexer.TriviaKind.BLOCK_COMMENT,
-                        ProtosLexer.TriviaKind.HORIZONTAL_WHITESPACE),
-                trivia.stream().map(ProtosLexer.TriviaOccurrence::kind).toList());
+                        TriviaKind.HORIZONTAL_WHITESPACE,
+                        TriviaKind.LINE_COMMENT,
+                        TriviaKind.HORIZONTAL_WHITESPACE,
+                        TriviaKind.BLOCK_COMMENT,
+                        TriviaKind.HORIZONTAL_WHITESPACE),
+                trivia.stream().map(TriviaOccurrence::kind).toList());
         assertEquals(
                 List.of(" \t", "// note", " ", "/* one\n two */", " "),
                 trivia.stream()
@@ -88,20 +88,20 @@ class ProtosLexerSourceSpanTest {
     void interpreterLineIsTriviaButNotAnOrdinaryLineCommentOccurrence() {
         String source = "#!/usr/bin/env protos\r\n// note";
 
-        List<ProtosLexer.TriviaOccurrence> trivia = new ArrayList<>();
+        List<TriviaOccurrence> trivia = new ArrayList<>();
         new ProtosLexer(source).tokenizeOccurrencesWithTrivia(trivia::add);
         assertEquals(
                 List.of(
-                        new ProtosLexer.TriviaOccurrence(
-                                ProtosLexer.TriviaKind.LINE_COMMENT, new SourceSpan(0, 21)),
-                        new ProtosLexer.TriviaOccurrence(
-                                ProtosLexer.TriviaKind.LINE_COMMENT, new SourceSpan(23, 30))),
+                        new TriviaOccurrence(
+                                TriviaKind.LINE_COMMENT, new SourceSpan(0, 21)),
+                        new TriviaOccurrence(
+                                TriviaKind.LINE_COMMENT, new SourceSpan(23, 30))),
                 trivia);
 
-        List<ProtosLexer.LineCommentOccurrence> comments = new ArrayList<>();
+        List<LineCommentOccurrence> comments = new ArrayList<>();
         new ProtosLexer(source).tokenizeOccurrences(comments::add);
         assertEquals(
-                List.of(new ProtosLexer.LineCommentOccurrence(" note", new SourceSpan(23, 30))),
+                List.of(new LineCommentOccurrence(" note", new SourceSpan(23, 30))),
                 comments);
     }
 

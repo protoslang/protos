@@ -17,7 +17,7 @@
 
 package com.guillermomolina.protos.execution;
 
-import com.guillermomolina.protos.lexer.ProtosLexer;
+import com.guillermomolina.protos.lexer.LexicalError;
 import com.guillermomolina.protos.parser.ParseError;
 import com.guillermomolina.protos.parser.ast.SurfaceSequence;
 import com.guillermomolina.protos.runtime.ProtosObjectValue;
@@ -694,7 +694,7 @@ public final class ProtosLanguage extends TruffleLanguage<ProtosLanguageContext>
                     error.getMessage(),
                     source.createSection(error.span().startOffset(), error.span().length()),
                     error.isUnexpectedEndOfSource());
-        } catch (ProtosLexer.LexicalError error) {
+        } catch (LexicalError error) {
             if (internal) {
                 throw error;
             }

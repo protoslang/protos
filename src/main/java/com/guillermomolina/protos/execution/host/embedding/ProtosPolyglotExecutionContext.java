@@ -18,6 +18,9 @@
 
 package com.guillermomolina.protos.execution;
 
+import com.guillermomolina.protos.execution.ProtosGuestToolingProjection.LexicalProjection;
+import com.guillermomolina.protos.execution.ProtosGuestToolingProjection.ToolingProjection;
+import com.guillermomolina.protos.parser.ast.SurfaceSequence;
 import com.guillermomolina.protos.runtime.ProtosActivation;
 import com.guillermomolina.protos.runtime.ProtosActor;
 import com.guillermomolina.protos.runtime.ProtosActorScheduler;
@@ -316,6 +319,42 @@ public final class ProtosPolyglotExecutionContext implements AutoCloseable {
         activation.prelude().ifPresent(languageContext::bindNumericFactoryPreludeForRuntime);
         // REPL inputs are not import sources; they keep Truffle's ordinary cache.
         return languageContext.parsePublic(source);
+    }
+
+    /**
+     * Strictly recognizes {@code characters} with this Context's Protos compiler frontend and
+     * answers its written Surface tree. Recognition establishes no Process.
+     *
+     * @throws com.guillermomolina.protos.lexer.LexicalError for a lexical failure
+     * @throws com.guillermomolina.protos.parser.ParseError for a syntax failure
+     */
+    public SurfaceSequence recognizeProgram(String characters) {
+        Objects.requireNonNull(characters, "characters");
+        return callEntered(() -> ProtosLanguageContext.current()
+                .compilerFrontendForRuntime()
+                .recognize(characters));
+    }
+
+    /**
+     * Strictly recognizes {@code characters} for structural tooling: the written Program, its
+     * grammar tokens and trivia, and its parser source facts. Recognition establishes no Process.
+     */
+    public ToolingProjection recognizeTooling(String characters) {
+        Objects.requireNonNull(characters, "characters");
+        return callEntered(() -> ProtosLanguageContext.current()
+                .compilerFrontendForRuntime()
+                .recognizeTooling(characters));
+    }
+
+    /**
+     * Strictly recognizes the lexical partition of {@code characters}: its grammar tokens and
+     * trivia. Recognition establishes no Process.
+     */
+    public LexicalProjection recognizeLexical(String characters) {
+        Objects.requireNonNull(characters, "characters");
+        return callEntered(() -> ProtosLanguageContext.current()
+                .compilerFrontendForRuntime()
+                .recognizeLexical(characters));
     }
 
     <T> T callEntered(Supplier<T> action) {

@@ -17,8 +17,8 @@
 
 package com.guillermomolina.protos.execution;
 
-import com.guillermomolina.protos.lexer.ProtosLexer.TriviaKind;
-import com.guillermomolina.protos.lexer.ProtosLexer.TriviaOccurrence;
+import com.guillermomolina.protos.lexer.TriviaKind;
+import com.guillermomolina.protos.lexer.TriviaOccurrence;
 import com.guillermomolina.protos.lexer.Token;
 import com.guillermomolina.protos.lexer.TokenOccurrence;
 import com.guillermomolina.protos.lexer.TokenType;

@@ -19,7 +19,7 @@ package com.guillermomolina.protos.execution;
 
 import com.guillermomolina.protos.execution.ProtosGuestToolingProjection.LexicalProjection;
 import com.guillermomolina.protos.execution.ProtosGuestToolingProjection.ToolingProjection;
-import com.guillermomolina.protos.lexer.ProtosLexer.LexicalError;
+import com.guillermomolina.protos.lexer.LexicalError;
 import com.guillermomolina.protos.parser.ParseError;
 import com.guillermomolina.protos.parser.ast.SurfaceSequence;
 import com.guillermomolina.protos.runtime.ProtosActivation;

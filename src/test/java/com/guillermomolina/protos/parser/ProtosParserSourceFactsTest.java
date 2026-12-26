@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.guillermomolina.protos.lexer.TriviaOccurrence;
 import com.guillermomolina.protos.lexer.ProtosLexer;
 import com.guillermomolina.protos.lexer.TokenOccurrence;
 import com.guillermomolina.protos.lexer.TokenType;
@@ -118,7 +119,7 @@ class ProtosParserSourceFactsTest {
     void blockCommentNewlinesDoNotBreakTrailingClosureOrigin() {
         String source = "foo() /* one\n two */ { body() }";
 
-        List<ProtosLexer.TriviaOccurrence> trivia =
+        List<TriviaOccurrence> trivia =
                 new ArrayList<>();
         List<TokenOccurrence> tokens =
                 new ProtosLexer(source)
@@ -178,7 +179,7 @@ class ProtosParserSourceFactsTest {
     void blockCommentNewlinesDoNotBreakContextualWhile() {
         String source = "while(c) /* one\n two */ { body() }";
 
-        List<ProtosLexer.TriviaOccurrence> trivia =
+        List<TriviaOccurrence> trivia =
                 new ArrayList<>();
         List<TokenOccurrence> tokens =
                 new ProtosLexer(source)
@@ -205,7 +206,7 @@ class ProtosParserSourceFactsTest {
     void lineCommentNewlineDetachesContextualWhileBody() {
         String source = "while(c) // note\n{ body }";
 
-        List<ProtosLexer.TriviaOccurrence> trivia =
+        List<TriviaOccurrence> trivia =
                 new ArrayList<>();
         List<TokenOccurrence> tokens =
                 new ProtosLexer(source)
@@ -581,7 +582,7 @@ class ProtosParserSourceFactsTest {
     }
 
     private Parsed parseWithTrivia(String source) {
-        List<ProtosLexer.TriviaOccurrence> trivia =
+        List<TriviaOccurrence> trivia =
                 new ArrayList<>();
         List<TokenOccurrence> tokens =
                 new ProtosLexer(source)

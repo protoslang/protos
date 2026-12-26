@@ -16,11 +16,12 @@
  */
 package com.guillermomolina.protos.analysis;
 
-import com.guillermomolina.protos.lexer.ProtosLexer;
+import com.guillermomolina.protos.execution.ProtosGuestToolingProjection.LexicalProjection;
+import com.guillermomolina.protos.execution.ProtosPolyglotExecutionContext;
+import com.guillermomolina.protos.lexer.LexicalError;
 import com.guillermomolina.protos.lexer.TokenOccurrence;
 import com.guillermomolina.protos.lexer.TokenType;
-import com.guillermomolina.protos.parser.ParseError;
-import com.guillermomolina.protos.parser.ProtosParser;
+import com.guillermomolina.protos.lexer.TriviaOccurrence;
 import com.guillermomolina.protos.parser.ast.SurfaceAssignment;
 import com.guillermomolina.protos.parser.ast.SurfaceExpression;
 import com.guillermomolina.protos.parser.ast.SurfaceGroup;
@@ -31,7 +32,6 @@ import com.guillermomolina.protos.parser.ast.SurfaceSequence;
 import com.guillermomolina.protos.parser.ast.SurfaceSlotCreation;
 import com.guillermomolina.protos.source.SourceSpan;
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -40,7 +40,7 @@ import java.util.Optional;
 /**
  * D228-A1 syntactic proof of a REPL selector-completion site.
  *
- * <p>The site is proven with the real lexer and parser only:</p>
+ * <p>The site is proven with the Protos frontend of the analysis owner only:</p>
  *
  * <ul>
  *   <li>A cursor inside a comment, inside a non-member token such as a String literal, or
@@ -73,8 +73,10 @@ final class ProtosStaticMemberCompletion {
     }
 
     static Optional<ProtosStaticMemberCompletionSite> find(
+            ProtosPolyglotExecutionContext frontend,
             ProtosDocumentSnapshot snapshot,
             int sourceOffset) {
+        Objects.requireNonNull(frontend, "frontend");
         Objects.requireNonNull(snapshot, "snapshot");
         String source = snapshot.characters();
         if (sourceOffset < 0
@@ -83,14 +85,14 @@ final class ProtosStaticMemberCompletion {
             return Optional.empty();
         }
 
-        List<TokenOccurrence> tokens;
-        List<ProtosLexer.TriviaOccurrence> trivia = new ArrayList<>();
+        LexicalProjection lexed;
         try {
-            tokens = new ProtosLexer(source).tokenizeOccurrencesWithTrivia(trivia::add);
-        } catch (ProtosLexer.LexicalError invalid) {
+            lexed = frontend.recognizeLexical(source);
+        } catch (LexicalError invalid) {
             return Optional.empty();
         }
-        for (ProtosLexer.TriviaOccurrence occurrence : trivia) {
+        List<TokenOccurrence> tokens = lexed.tokens();
+        for (TriviaOccurrence occurrence : lexed.trivia()) {
             if (ProtosStaticCompletion.insideComment(occurrence, sourceOffset)) {
                 return Optional.empty();
             }
@@ -127,7 +129,7 @@ final class ProtosStaticMemberCompletion {
             replacement = token.span();
             selector = replacement;
             expectedName = token.token().lexeme();
-            program = parse(source);
+            program = ProtosStaticAnalysisCore.parseOrNull(frontend, source);
         } else {
             if (precedingIndex < 0
                     || tokens.get(precedingIndex).token().type() != TokenType.DOT) {
@@ -140,7 +142,7 @@ final class ProtosStaticMemberCompletion {
             replacement = new SourceSpan(sourceOffset, sourceOffset);
             selector = new SourceSpan(sourceOffset, sourceOffset + synthetic.length());
             expectedName = synthetic;
-            program = parse(source.substring(0, sourceOffset)
+            program = ProtosStaticAnalysisCore.parseOrNull(frontend, source.substring(0, sourceOffset)
                     + synthetic
                     + source.substring(sourceOffset));
         }
@@ -263,13 +265,5 @@ final class ProtosStaticMemberCompletion {
             }
         }
         return null;
-    }
-
-    private static SurfaceSequence parse(String source) {
-        try {
-            return new ProtosParser(source).parseProgram();
-        } catch (ParseError | ProtosLexer.LexicalError rejected) {
-            return null;
-        }
     }
 }

@@ -1,0 +1,2 @@
+- The language server, REPL completion, `protos format`, `protos lint` and the documentation extractor now recognize source with the lexer and parser written in Protos, the same ones that run programs.
+- One analysis keeps one frontend for all its documents and requests and closes it when it ends. The formatter reads each text once, instead of parsing it twice.

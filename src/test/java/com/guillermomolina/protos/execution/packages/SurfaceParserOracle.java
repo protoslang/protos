@@ -16,6 +16,7 @@
  */
 package com.guillermomolina.protos.execution;
 
+import com.guillermomolina.protos.lexer.LexicalError;
 import com.guillermomolina.protos.lexer.ProtosLexer;
 import com.guillermomolina.protos.lexer.TokenOccurrence;
 import com.guillermomolina.protos.lexer.TokenType;
@@ -130,7 +131,7 @@ final class SurfaceParserOracle {
         List<TokenOccurrence> occurrences;
         try {
             occurrences = new ProtosLexer(source).tokenizeOccurrences();
-        } catch (ProtosLexer.LexicalError failure) {
+        } catch (LexicalError failure) {
             return new Outcome(Status.LEXICAL, null);
         }
         ProtosParserSourceFacts.Builder facts = new ProtosParserSourceFacts.Builder();
