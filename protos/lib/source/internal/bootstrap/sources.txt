@@ -49,6 +49,7 @@ protos/lib/source/internal/ArrayBuilder.protos
 protos/lib/source/internal/Cursor.protos
 protos/lib/source/internal/Errors.protos
 protos/lib/source/internal/Frontend.protos
+protos/lib/source/internal/Identifiers.protos
 protos/lib/source/internal/NumberScanner.protos
 protos/lib/source/internal/ParserCursor.protos
 protos/lib/source/internal/ParserEngine.protos

@@ -20,6 +20,7 @@
 
 Assertions: import("std:test/assertions")
 Test: import("std:test/test")
+Identifiers: import("../../../../lib/source/internal/Identifiers.protos")
 Unicode: import("../../../../lib/source/internal/Unicode.protos")
 Builder: import("../../../../lib/source/internal/ArrayBuilder.protos")
 Utf8: import("../../../../lib/source/internal/Utf8.protos")
@@ -54,19 +55,29 @@ repeated: (head, mark, count) => {
 tests: [
     Test("ASCII run tables are frozen and derived from their predicates", () => {
         Kinds: import("../../../../lib/source/internal/TokenKinds.protos")
-        tables: [Kinds.horizontalWhitespaceTable, Kinds.operatorCharacterTable, Unicode.asciiIdentifierContinue]
+        tables: [Kinds.horizontalWhitespaceTable, Kinds.operatorCharacterTable, Identifiers.asciiIdentifierContinue]
         scalar: 0
         while(scalar < 128) {
             Assertions.require(Kinds.horizontalWhitespaceTable[scalar] === Kinds.isHorizontalWhitespace(scalar))
             Assertions.require(Kinds.operatorCharacterTable[scalar] === Kinds.isOperatorCharacter(scalar))
-            Assertions.require(Unicode.asciiIdentifierContinue[scalar] === Unicode.isIdentifierContinue(scalar))
+            Assertions.require(Identifiers.asciiIdentifierContinue[scalar] === Identifiers.isIdentifierContinue(scalar))
             scalar = scalar + 1
         }
         for(table in tables) {
             Assertions.require(table.size() == 128)
             Assertions.signals(Error, () => { table[0] = false })
         }
-        Assertions.require(Unicode.asciiIdentifierContinue[95])
+        Assertions.require(Identifiers.asciiIdentifierContinue[95])
+    }),
+    Test("ASCII identifier scalars are those of the Unicode tables", () => {
+        scalar: 0
+        while(scalar < 128) {
+            Assertions.require(Identifiers.isIdentifierStart(scalar) ===
+                (Unicode.isXidStart(scalar) || (scalar == 95)))
+            Assertions.require(Identifiers.isIdentifierContinue(scalar) ===
+                (Unicode.isXidContinue(scalar) || (scalar == 95)))
+            scalar = scalar + 1
+        }
     }),
     Test("ASCII cursor runs stop before nonmembers and Unicode scalars", () => {
         Cursor: import("../../../../lib/source/internal/Cursor.protos")
@@ -82,12 +93,12 @@ tests: [
         Assertions.require((operators.byteOffset() == 2) && (operators.scalarOffset() == 2))
         Assertions.require(operators.peek() == 128512)
         identifiers: Cursor.create("ab_19éZ")
-        identifiers.skipAscii(Unicode.asciiIdentifierContinue)
+        identifiers.skipAscii(Identifiers.asciiIdentifierContinue)
         Assertions.require((identifiers.byteOffset() == 5) && (identifiers.scalarOffset() == 5))
         identifiers.advance()
-        identifiers.skipAscii(Unicode.asciiIdentifierContinue)
+        identifiers.skipAscii(Identifiers.asciiIdentifierContinue)
         Assertions.require(identifiers.atEnd() && (identifiers.byteOffset() == 8) && (identifiers.scalarOffset() == 7))
-        identifiers.skipAscii(Unicode.asciiIdentifierContinue)
+        identifiers.skipAscii(Identifiers.asciiIdentifierContinue)
         Assertions.require((identifiers.byteOffset() == 8) && (identifiers.scalarOffset() == 7))
         punctuation: Cursor.create(".")
         punctuation.skipAscii(Kinds.operatorCharacterTable)
@@ -121,8 +132,8 @@ tests: [
         require(Unicode.isXidStart(66615) && Unicode.isXidStart(119808))
         require(!Unicode.isXidContinue(160) && !Unicode.isXidContinue(65279) && !Unicode.isXidContinue(8232))
         require(!Unicode.isXidContinue(1114111) && !Unicode.isXidContinue(0))
-        require(Unicode.isIdentifierStart(95) && !Unicode.isIdentifierStart(-1))
-        require(!Unicode.isIdentifierContinue(-1) && Unicode.isIdentifierContinue(1635))
+        require(Identifiers.isIdentifierStart(95) && !Identifiers.isIdentifierStart(-1))
+        require(!Identifiers.isIdentifierContinue(-1) && Identifiers.isIdentifierContinue(1635))
     }),
     Test("canonical combining classes", () => {
         require(Unicode.combiningClass(65) == 0)

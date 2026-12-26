@@ -42,11 +42,6 @@ corrupt: () => {
     Error().signal()
 }
 
-frozen: (array) => {
-    array.freeze()
-    array
-}
-
 xidStartRanges: Data.xidStartRanges
 xidContinueRanges: Data.xidContinueRanges
 combiningRanges: Data.combiningRanges
@@ -304,49 +299,3 @@ isNfc: (scalars) => {
     }
     result
 }
-
-// ASCII membership derived once from the generated tables, so the lexical hot
-// path avoids a binary search for ASCII scalars without a second table.
-asciiStart: Builder.sized(128, false)
-asciiContinue: Builder.sized(128, false)
-asciiScalar: 0
-while(asciiScalar < 128) {
-    asciiStart[asciiScalar] = isXidStart(asciiScalar)
-    asciiContinue[asciiScalar] = isXidContinue(asciiScalar)
-    asciiScalar = asciiScalar + 1
-}
-frozen(asciiStart)
-frozen(asciiContinue)
-
-// Identifier start: `_` or XID_Start.
-isIdentifierStart: (scalar) => {
-    result: false
-    if((scalar >= 0) && (scalar < 128)) {
-        result = (scalar == 95) || asciiStart[scalar]
-    }
-    if(scalar >= 128) {
-        result = isXidStart(scalar)
-    }
-    result
-}
-
-// Identifier continuation: `_` or XID_Continue (XID_Start is a subset).
-isIdentifierContinue: (scalar) => {
-    result: false
-    if((scalar >= 0) && (scalar < 128)) {
-        result = (scalar == 95) || asciiContinue[scalar]
-    }
-    if(scalar >= 128) {
-        result = isXidContinue(scalar) || isXidStart(scalar)
-    }
-    result
-}
-
-// Derived from the identifier predicate itself, including underscore.
-asciiIdentifierContinue: Builder.sized(128, false)
-asciiScalar = 0
-while(asciiScalar < 128) {
-    asciiIdentifierContinue[asciiScalar] = isIdentifierContinue(asciiScalar)
-    asciiScalar = asciiScalar + 1
-}
-frozen(asciiIdentifierContinue)

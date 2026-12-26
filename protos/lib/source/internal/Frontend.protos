@@ -37,7 +37,6 @@ Scanner: import("./Scanner.protos")
 ArrayBuilder: import("./ArrayBuilder.protos")
 ParserErrors: import("./ParserErrors.protos")
 ParserEngine: import("./ParserEngine.protos")
-WrittenTreeComparison: import("./WrittenTreeComparison.protos")
 
 // Requires Integer bounds inside their exact domains.
 checkBounds: (maxScalars, maxPieces, maxRecords, maxDepth) => {
@@ -210,6 +209,8 @@ sameObjectSource: (standard, selected) => {
     same: true
     if(standard !== selected) {
         selectedRoot: sourceRoot(selected)
+        // Loaded only here: almost every program uses the standard Object unchanged.
+        WrittenTreeComparison: import("./WrittenTreeComparison.protos")
         same = WrittenTreeComparison.sameWrittenTree(standardRoot, selectedRoot)
     }
     same

@@ -22,7 +22,7 @@
 //! modes use the same recognition rules and the same region boundaries.
 
 Cursor: import("./Cursor.protos")
-Unicode: import("./Unicode.protos")
+Identifiers: import("./Identifiers.protos")
 Kinds: import("./TokenKinds.protos")
 Numbers: import("./NumberScanner.protos")
 Strings: import("./StringScanner.protos")
@@ -34,7 +34,7 @@ Utf8: import("./Utf8.protos")
 // recognition predicate.
 horizontalWhitespace: Kinds.horizontalWhitespaceTable
 operatorCharacters: Kinds.operatorCharacterTable
-identifierContinue: Unicode.asciiIdentifierContinue
+identifierContinue: Identifiers.asciiIdentifierContinue
 
 newPiece: (pieceKind, first, last, raw, spelling, spans) => {
     {
@@ -254,7 +254,7 @@ scan: (source, recover, maxPieces, hostDiagnostics, significantOnly) => {
             cursor.skipAscii(identifierContinue)
             running = false
             next: cursor.peek()
-            if((next >= 128) && Unicode.isIdentifierContinue(next)) {
+            if((next >= 128) && Identifiers.isIdentifierContinue(next)) {
                 ascii = false
                 cursor.advance()
                 running = true
@@ -273,7 +273,7 @@ scan: (source, recover, maxPieces, hostDiagnostics, significantOnly) => {
                 index = index + Utf8.width(bytes[index])
                 position = position + 1
             }
-            normalized = Unicode.isNfc(scalars)
+            normalized = Identifiers.isNfc(scalars)
         }
         if(normalized) {
             reserve()
@@ -393,7 +393,7 @@ scan: (source, recover, maxPieces, hostDiagnostics, significantOnly) => {
                         }
                     }
                 } else {
-                    if(Unicode.isIdentifierStart(current)) {
+                    if(Identifiers.isIdentifierStart(current)) {
                         recognizeIdentifier(startByte, startScalar)
                     } else {
                         if((current >= 48) && (current <= 57)) {

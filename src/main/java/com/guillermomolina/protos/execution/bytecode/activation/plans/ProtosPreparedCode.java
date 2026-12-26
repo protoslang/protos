@@ -26,20 +26,20 @@ import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.bytecode.BytecodeRootNodes;
 import com.oracle.truffle.api.bytecode.serialization.BytecodeDeserializer;
 import com.oracle.truffle.api.bytecode.serialization.BytecodeSerializer;
+import com.oracle.truffle.api.bytecode.serialization.SerializationUtils;
 import com.oracle.truffle.api.frame.FrameDescriptor;
 import com.oracle.truffle.api.frame.FrameSlotKind;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.api.source.SourceSection;
 import com.oracle.truffle.api.strings.TruffleString;
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInput;
-import java.io.DataInputStream;
 import java.io.DataOutput;
 import java.io.DataOutputStream;
 import java.io.IOError;
 import java.io.IOException;
 import java.math.BigInteger;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -123,7 +123,8 @@ final class ProtosPreparedCode {
 
     private ProtosPreparedCode(byte[] bytes, Source source, byte[] sourceDigest)
             throws IOException {
-        DataInputStream in = new DataInputStream(new ByteArrayInputStream(bytes));
+        ByteBuffer buffer = ByteBuffer.wrap(bytes);
+        DataInput in = SerializationUtils.createByteBufferDataInput(buffer);
         int limit = bytes.length;
         if (in.readInt() != MAGIC || in.readInt() != FORMAT_VERSION) {
             throw new IllegalArgumentException("not prepared code of this format version");
@@ -151,7 +152,7 @@ final class ProtosPreparedCode {
         this.callbackCount = count(in, limit);
         this.payload = new byte[count(in, limit)];
         in.readFully(payload);
-        if (in.read() != -1) {
+        if (buffer.hasRemaining()) {
             throw new IllegalArgumentException("trailing bytes after prepared code");
         }
     }
@@ -560,7 +561,8 @@ final class ProtosPreparedCode {
                 this.nodes = ProtosBytecodeRootNodeGen.deserialize(
                         language,
                         CanonicalToBytecodeLowerer.parseConfig(),
-                        () -> new DataInputStream(new ByteArrayInputStream(code.payload)),
+                        () -> SerializationUtils.createByteBufferDataInput(
+                                ByteBuffer.wrap(code.payload)),
                         new ConstantReader(code, closures, callbacks));
             } catch (IOException | IOError invalid) {
                 throw new IllegalStateException(
