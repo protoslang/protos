@@ -1,1 +1,0 @@
-- Add a private entry point for the Protos source lexer and parser, with detailed diagnostics and the written-source facts that tools need. It is not used at run time yet.

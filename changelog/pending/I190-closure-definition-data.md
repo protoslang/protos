@@ -1,1 +1,0 @@
-- Keep the parameters and source span that execution reads from a Closure definition separate from its canonical syntax.

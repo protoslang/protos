@@ -1,1 +1,0 @@
-- Write the prepared code of the Core and source frontend modules into the application during the build.

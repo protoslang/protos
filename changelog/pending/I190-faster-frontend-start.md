@@ -1,1 +1,0 @@
-- Start the Protos frontend faster: prepared code is read directly from its bytes, and the Unicode tables are loaded only for sources with non-ASCII identifiers.

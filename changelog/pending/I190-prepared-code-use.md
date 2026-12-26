@@ -1,1 +1,0 @@
-- Run Core and the bundled source frontend modules from the prepared code of the build instead of parsing and lowering them at startup. A library source with any other content is compiled as before.

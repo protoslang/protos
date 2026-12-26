@@ -1,2 +1,0 @@
-- Programs, modules and host evaluations are now recognized by the lexer and parser written in Protos. Some syntax errors are described with different words.
-- A Core selected with `protos.CoreRoot` must carry the standard `Object.protos`; only its comments and layout may differ. Any other difference is now an explicit error.

@@ -1,1 +1,0 @@
-- The Protos frontend reads its own sources directly from the application instead of unpacking them into the user cache, so programs also run where that cache cannot be written.

@@ -1,1 +1,0 @@
-- Add a private bridge that runs the Protos source lexer and parser from prepared code and gives their result to the Java compiler. Programs still use the Java lexer and parser.

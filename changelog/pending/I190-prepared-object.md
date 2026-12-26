@@ -1,1 +1,0 @@
-- Prepare `Object.protos`, for the times before and after the standard Object is published, and `filesystem/HostPaths.protos`, so starting Core no longer compiles any source.

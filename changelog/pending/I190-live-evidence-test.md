@@ -1,1 +1,0 @@
-- Fix a race in the `live-evidence` terminal test of `protos test --tui`: it could press `q` before the final failure view was open, and then wait until its timeout.
