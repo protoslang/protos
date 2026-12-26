@@ -41,6 +41,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -52,8 +53,9 @@ import java.util.function.Supplier;
  * loaded through the ordinary module runtime. Sources are recognized while it is entered and
  * projected to inert host data; no guest value leaves it.
  *
- * <p>The private Context recognizes nothing itself. Everything it runs has prepared code, and a
- * source or slow path that would need recognition fails instead of recursing into this parser.
+ * <p>The private Context recognizes nothing itself. In the application everything it runs has
+ * prepared code, and a source or slow path that would need recognition fails instead of recursing
+ * into this parser.
  *
  * <p>One interruptible lock serializes the use of one owner; independent owners share nothing. A
  * failed initialization publishes nothing. Truffle closes the private Context with its parent.
@@ -88,14 +90,30 @@ final class ProtosCompilerFrontend {
             Object lexicalError,
             Object lexerLimitError) {}
 
-
-
     private final ProtosLanguageContext owner;
+    private final ProtosSourceFileLoader.Reader library;
+    private final Function<Source, SurfaceSequence> recognizer;
     private final ReentrantLock lock = new ReentrantLock();
     private volatile Compiler compiler;
 
+    /** The frontend distributed in the application. */
     ProtosCompilerFrontend(ProtosLanguageContext owner) {
+        this(owner,
+                path -> ProtosCoreResource.readPackagedSource(path.toString().replace('\\', '/')),
+                ProtosCompilerFrontend::rejectUnprepared);
+    }
+
+    /**
+     * The frontend of another library. {@code library} reads its sources by their packaged name,
+     * and {@code recognizer} supplies the tree of those without prepared code.
+     */
+    ProtosCompilerFrontend(
+            ProtosLanguageContext owner,
+            ProtosSourceFileLoader.Reader library,
+            Function<Source, SurfaceSequence> recognizer) {
         this.owner = Objects.requireNonNull(owner, "owner");
+        this.library = Objects.requireNonNull(library, "library");
+        this.recognizer = Objects.requireNonNull(recognizer, "recognizer");
     }
 
     /** The strictly recognized written tree of {@code characters}. */
@@ -142,8 +160,8 @@ final class ProtosCompilerFrontend {
     @TruffleBoundary
     boolean isStandardObjectSource(CharSequence characters) throws IOException {
         String selected = admit(characters);
-        String standard = ProtosCoreResource.readPackagedSource(
-                ProtosCoreResource.packagedSourceName("core/Object.protos"));
+        String standard = library.read(
+                Path.of(ProtosCoreResource.packagedSourceName("core/Object.protos")));
         return entered(() -> Boolean.TRUE.equals(
                 invoke(compiler.sameObjectSource(), selected, text(standard), text(selected))));
     }
@@ -216,17 +234,14 @@ final class ProtosCompilerFrontend {
         }
     }
 
-    private static Compiler load(TruffleContext context) {
-        ProtosLanguageContext.current().installSourceRecognizer(
-                ProtosCompilerFrontend::rejectUnprepared, true);
+    private Compiler load(TruffleContext context) {
+        ProtosLanguageContext.current().installSourceRecognizer(recognizer, true);
         ProtosActivation activation;
         try {
-            // The library distributed in the application, never the selected Core.
-            activation = new ProtosCoreBootstrap(new ProtosSourceFileLoader(
-                            path -> ProtosCoreResource.readPackagedSource(
-                                    path.toString().replace('\\', '/'))))
+            // Never the selected Core.
+            activation = new ProtosCoreBootstrap(new ProtosSourceFileLoader(library))
                     .bootstrap(Path.of(ProtosCoreResource.packagedSourceName("core")),
-                            ProtosStandardLibraryModuleResolver.packaged())
+                            ProtosStandardLibraryModuleResolver.packaged(library))
                     .newModuleActivation();
         } catch (IOException unavailable) {
             throw new UncheckedIOException("Protos frontend resources unavailable", unavailable);

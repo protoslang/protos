@@ -1,0 +1,3 @@
+- Remove the lexer and parser written in Java. Programs, tools and the build itself use only the ones written in Protos.
+- Start the build from `scripts/build/frontend-seed.bin`, which holds library sources with their trees. Sources that changed since it was written are recognized by the parser in that file, so ordinary edits do not need to update it; `make frontend-seed` rewrites it when needed.
+- Check the Unicode 17 identifier properties and the NFC predicate of the Protos lexer against the Unicode data files.

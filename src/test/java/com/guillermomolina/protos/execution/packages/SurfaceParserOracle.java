@@ -16,12 +16,11 @@
  */
 package com.guillermomolina.protos.execution;
 
+import com.guillermomolina.protos.execution.ProtosGuestToolingProjection.ToolingProjection;
 import com.guillermomolina.protos.lexer.LexicalError;
-import com.guillermomolina.protos.lexer.ProtosLexer;
 import com.guillermomolina.protos.lexer.TokenOccurrence;
 import com.guillermomolina.protos.lexer.TokenType;
 import com.guillermomolina.protos.parser.ParseError;
-import com.guillermomolina.protos.parser.ProtosParser;
 import com.guillermomolina.protos.parser.ProtosParserSourceFacts;
 import com.guillermomolina.protos.parser.ast.SurfaceArgument;
 import com.guillermomolina.protos.parser.ast.SurfaceArrayConstruction;
@@ -47,7 +46,6 @@ import com.guillermomolina.protos.parser.ast.SurfaceNonLocalReturn;
 import com.guillermomolina.protos.parser.ast.SurfaceObject;
 import com.guillermomolina.protos.parser.ast.SurfaceObjectItem;
 import com.guillermomolina.protos.parser.ast.SurfaceParameter;
-import com.guillermomolina.protos.parser.ast.SurfaceSequence;
 import com.guillermomolina.protos.parser.ast.SurfaceSlotCreation;
 import com.guillermomolina.protos.parser.ast.SurfaceSuperSend;
 import com.guillermomolina.protos.parser.ast.SurfaceUnary;
@@ -62,10 +60,10 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Test-only projection of the existing Java tooling parser into the test-local record
+ * Test-only projection of the compiler frontend's Surface tree into the test-local record
  * projection emitted by the dependent package fixture ({@code parse} modes).
  *
- * <p>The Java lexer and {@link ProtosParser#forTooling} parse the source; nothing is
+ * <p>The frontend recognizes the source and the runtime projects its answer to Java; nothing is
  * canonicalized, lowered, compiled or executed. The normalization is explicit and narrow: the
  * root Surface sequence becomes the Program spanning the whole source, UTF-16 offsets become
  * Unicode scalar offsets, a written Closure body is distinguished from the synthetic sequence of
@@ -126,25 +124,21 @@ final class SurfaceParserOracle {
         }
     }
 
-    /** Parses {@code source} with the Java tooling parser and projects the result. */
+    /** Parses {@code source} with the compiler frontend and projects the result. */
     static Outcome parse(String source) {
-        List<TokenOccurrence> occurrences;
+        ToolingProjection tooling;
         try {
-            occurrences = new ProtosLexer(source).tokenizeOccurrences();
+            tooling = ProtosTestFrontend.tooling(source);
         } catch (LexicalError failure) {
             return new Outcome(Status.LEXICAL, null);
-        }
-        ProtosParserSourceFacts.Builder facts = new ProtosParserSourceFacts.Builder();
-        SurfaceSequence program;
-        try {
-            program = ProtosParser.forTooling(occurrences, facts).parseProgram();
         } catch (ParseError failure) {
             return new Outcome(Status.SYNTAX, null);
         }
-        SurfaceParserOracle oracle = new SurfaceParserOracle(source, occurrences, facts.build());
+        SurfaceParserOracle oracle =
+                new SurfaceParserOracle(source, tooling.tokens(), tooling.sourceFacts());
         StringBuilder out = new StringBuilder();
         oracle.record(out, "Program", 0, source.length());
-        oracle.list(out, program.expressions());
+        oracle.list(out, tooling.program().expressions());
         out.append(')');
         return new Outcome(Status.OK, out.toString());
     }

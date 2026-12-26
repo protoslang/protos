@@ -17,8 +17,6 @@
 
 package com.guillermomolina.protos.parser;
 
-import com.guillermomolina.protos.lexer.TokenOccurrence;
-import com.guillermomolina.protos.lexer.TokenType;
 import com.guillermomolina.protos.source.SourceSpan;
 import java.util.Objects;
 
@@ -38,10 +36,7 @@ public final class ParseError extends RuntimeException {
         this.unexpectedEndOfSource = unexpectedEndOfSource;
     }
 
-    /**
-     * A syntax failure caused by premature end of source, for recognizers other than this
-     * package's parser that report incomplete input in the same host diagnostic representation.
-     */
+    /** A syntax failure caused by premature end of source. */
     public static ParseError unexpectedEndOfSource(String message, SourceSpan span) {
         return new ParseError(message, span, true);
     }
@@ -52,12 +47,5 @@ public final class ParseError extends RuntimeException {
 
     public boolean isUnexpectedEndOfSource() {
         return unexpectedEndOfSource;
-    }
-
-    static ParseError expected(String expectation, TokenOccurrence actual) {
-        return new ParseError(
-                "Expected " + expectation + " but found " + actual.token().type(),
-                actual.span(),
-                actual.token().type() == TokenType.EOF);
     }
 }

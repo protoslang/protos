@@ -17,6 +17,7 @@
 
 package com.guillermomolina.protos.lexer;
 
+import com.guillermomolina.protos.execution.ProtosTestFrontend;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -1097,7 +1098,7 @@ class ProtosLexerTest {
     }
 
     private static List<Token> lex(String source) {
-        return new ProtosLexer(source).tokenize();
+        return ProtosTestFrontend.tokens(source);
     }
 
     private static Token token(TokenType type, String lexeme) {

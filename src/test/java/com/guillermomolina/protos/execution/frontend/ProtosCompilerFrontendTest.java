@@ -18,7 +18,6 @@
 package com.guillermomolina.protos.execution;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -26,36 +25,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.guillermomolina.protos.execution.ProtosGuestToolingProjection.LexicalProjection;
 import com.guillermomolina.protos.execution.ProtosGuestToolingProjection.ToolingProjection;
-import com.guillermomolina.protos.lexer.ProtosLexer;
 import com.guillermomolina.protos.lexer.LexicalError;
-import com.guillermomolina.protos.lexer.TriviaOccurrence;
-import com.guillermomolina.protos.lexer.TokenOccurrence;
 import com.guillermomolina.protos.parser.ParseError;
-import com.guillermomolina.protos.parser.ProtosParser;
-import com.guillermomolina.protos.parser.ProtosParserSourceFacts;
-import com.guillermomolina.protos.parser.ast.SurfaceSequence;
-import java.nio.charset.CharacterCodingException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import org.graalvm.polyglot.Context;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
 /**
- * The Context-owned Protos frontend gives host code the trees, tokens, facts and diagnostics of
- * the Java lexer and parser. Its private Context rejects every recognition of its own, so each
- * passing case also shows that the frontend ran from prepared code alone.
+ * The Context-owned Protos frontend gives host code the trees, tokens, facts and diagnostics
+ * recorded from the Java lexer and parser. Its private Context rejects every recognition of its
+ * own, so each passing case also shows that the frontend ran from prepared code alone.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 final class ProtosCompilerFrontendTest {
-    private static final Path LIBRARY = Path.of("protos", "lib");
-
     /** A supplementary scalar, so scalar and UTF-16 positions differ after it. */
     private static final String WIDE_PREFIX = "w: '\uD83D\uDE00'\n";
 
@@ -83,66 +69,57 @@ final class ProtosCompilerFrontendTest {
         context.close();
     }
 
-    @Test
-    void validProgramsMatchTheJavaFrontend() {
+    /** Sources whose complete answer is recorded. */
+    static List<String> programs() {
+        List<String> programs = new ArrayList<>(List.of(
+                "a", "b", "#!", "#!/usr/bin/env protos\nx: 1\n"));
         for (String source : ProtosI189ParserDifferentialTest.VALID) {
-            assertMatches(source, source);
-            assertMatches(WIDE_PREFIX + source, source);
+            programs.add(WIDE_PREFIX + source);
+        }
+        return programs;
+    }
+
+    /** Sources with a recorded diagnostic. */
+    static List<String> failures() {
+        List<String> failures = new ArrayList<>(ProtosI189ParserDifferentialTest.INVALID);
+        for (String source : LEXICAL_FAILURES) {
+            failures.add(source);
+            failures.add(WIDE_PREFIX + source);
+        }
+        return failures;
+    }
+
+    @Test
+    void programsHaveTheRecordedTreeTokensAndFacts() {
+        for (String source : programs()) {
+            assertRecorded(source);
         }
     }
 
     @Test
-    void frontendSourcesMatchTheJavaFrontend() throws Exception {
-        for (String name : List.of("core/Object.protos", "source/internal/ParserEngine.protos",
-                "source/internal/Scanner.protos", "source/internal/Frontend.protos")) {
-            assertMatches(Files.readString(LIBRARY.resolve(name)), name);
+    void lexicalSourcesHaveTheRecordedPieces() {
+        for (String source : ProtosI185LexerDifferentialTest.VALID) {
+            LexicalProjection lexical = frontend.recognizeLexical(source);
+            ProtosFrontendExpectations.check(
+                    ProtosFrontendExpectations.LEXICAL,
+                    source,
+                    ProtosFrontendExpectations.lexical(lexical.tokens(), lexical.trivia()));
         }
     }
 
     @Test
-    void anInterpreterLineIsTrivia() {
-        assertMatches("#!/usr/bin/env protos\nx: 1\n", "interpreter line");
-        assertMatches("#!", "interpreter line at the end");
-    }
-
-    @Test
-    void lexicalFailuresMatchTheJavaFrontend() {
-        for (String body : LEXICAL_FAILURES) {
-            for (String source : List.of(body, WIDE_PREFIX + body)) {
-                LexicalError expected = assertThrows(
-                        LexicalError.class, () -> new ProtosParser(source).parseProgram(), source);
-                for (LexicalError actual : List.of(
-                        assertThrows(LexicalError.class, () -> frontend.recognize(source), source),
-                        assertThrows(LexicalError.class,
-                                () -> frontend.recognizeLexical(source), source))) {
-                    assertEquals(expected.getMessage(), actual.getMessage(), source);
-                    assertEquals(expected.offset(), actual.offset(), source);
-                }
+    void failuresHaveTheRecordedDiagnostic() {
+        for (String source : failures()) {
+            RuntimeException failure =
+                    assertThrows(RuntimeException.class, () -> frontend.recognize(source), source);
+            String diagnostic = ProtosFrontendExpectations.failure(failure);
+            ProtosFrontendExpectations.check(
+                    ProtosFrontendExpectations.FAILURE, source, diagnostic);
+            if (failure instanceof LexicalError) {
+                assertEquals(diagnostic, ProtosFrontendExpectations.failure(assertThrows(
+                        LexicalError.class, () -> frontend.recognizeLexical(source), source)));
             }
         }
-    }
-
-    /** Programs whose failure the Protos parser describes differently, with its description. */
-    private static final Map<String, String> OWN_DESCRIPTIONS = Map.of(
-            "(a, a) => a", "4 5 false Expected a unique parameter name but found IDENTIFIER",
-            "[a,]", "3 4 false Expected a primary expression but found RBRACKET",
-            "%a", "1 2 false Expected '{' but found IDENTIFIER",
-            "match(s) { b }", "13 14 false Expected ':' but found RBRACE");
-
-    @Test
-    void syntaxFailuresMatchTheJavaFrontend() {
-        for (String source : ProtosI189ParserDifferentialTest.INVALID) {
-            String java = described(assertThrows(
-                    ParseError.class, () -> new ProtosParser(source).parseProgram(), source));
-            String protos = described(
-                    assertThrows(ParseError.class, () -> frontend.recognize(source), source));
-            assertEquals(OWN_DESCRIPTIONS.getOrDefault(source, java), protos, source);
-        }
-    }
-
-    private static String described(ParseError failure) {
-        return failure.span().startOffset() + " " + failure.span().endOffset() + " "
-                + failure.isUnexpectedEndOfSource() + " " + failure.getMessage();
     }
 
     @Test
@@ -153,7 +130,7 @@ final class ProtosCompilerFrontendTest {
         LexicalError unpaired =
                 assertThrows(LexicalError.class, () -> frontend.recognize("a // \uD800"));
         assertEquals(5, unpaired.offset().orElse(-1));
-        assertMatches("a", "after failures");
+        assertRecorded("a");
     }
 
     @Test
@@ -170,90 +147,25 @@ final class ProtosCompilerFrontendTest {
                 ProtosCompilerFrontend second =
                         ProtosLanguageContext.current().compilerFrontendForRuntime();
                 assertTrue(second != frontend);
-                assertEquals(new ProtosParser("a + 1").parseProgram(), second.recognize("a + 1"));
+                assertEquals(frontend.recognize("a + 1"), second.recognize("a + 1"));
             } finally {
                 other.leave();
             }
         }
-        assertMatches("b", "after another Context closed");
+        assertRecorded("b");
     }
 
-    /** Every library, tool, test and example source of the repository; run on request only. */
-    @Test
-    @EnabledIfSystemProperty(
-            named = ProtosI189ParserDifferentialTest.EXHAUSTIVE, matches = "true")
-    void repositorySourcesMatchTheJavaFrontend() throws Exception {
-        int accepted = 0;
-        int rejected = 0;
-        List<String> failures = new ArrayList<>();
-        for (Path root : ProtosI189ParserDifferentialTest.CORPUS_ROOTS) {
-            for (Path file : ProtosI185LexerDifferentialTest.files(root, ".protos")) {
-                String source;
-                try {
-                    source = Files.readString(file);
-                } catch (CharacterCodingException notText) {
-                    continue;
-                }
-                Class<?> failure = javaFailure(source);
-                try {
-                    if (failure == null) {
-                        assertMatches(source, file.toString());
-                        accepted++;
-                    } else {
-                        assertInstanceOf(failure,
-                                assertThrows(RuntimeException.class,
-                                        () -> frontend.recognize(source)));
-                        rejected++;
-                    }
-                } catch (AssertionError | RuntimeException different) {
-                    String message = String.valueOf(different);
-                    failures.add(file + ": "
-                            + message.substring(0, Math.min(300, message.length())));
-                }
-            }
-        }
-        System.out.println("FRONTEND_CORPUS accepted=" + accepted + " rejected=" + rejected
-                + " failures=" + failures.size());
-        assertTrue(accepted > 0 && failures.isEmpty(), String.join("\n", failures));
-    }
-
-    private static Class<?> javaFailure(String source) {
-        try {
-            new ProtosParser(source).parseProgram();
-            return null;
-        } catch (LexicalError | ParseError failure) {
-            return failure.getClass();
-        }
-    }
-
-    /** The same tree, tokens, trivia and written-source facts, in the same order. */
-    private void assertMatches(String source, String label) {
-        List<TriviaOccurrence> trivia = new ArrayList<>();
-        List<TokenOccurrence> tokens =
-                new ProtosLexer(source).tokenizeOccurrencesWithTrivia(trivia::add);
-        ProtosParserSourceFacts.Builder builder = new ProtosParserSourceFacts.Builder();
-        SurfaceSequence program = ProtosParser.forTooling(tokens, builder).parseProgram();
-        ProtosParserSourceFacts facts = builder.build();
-
-        // Not assertEquals: a rendered tree of a large source is no useful message.
-        assertTrue(program.equals(frontend.recognize(source)), () -> "tree of " + label);
-        LexicalProjection lexical = frontend.recognizeLexical(source);
-        assertEquals(tokens, lexical.tokens(), label);
-        assertEquals(trivia, lexical.trivia(), label);
+    private void assertRecorded(String source) {
         ToolingProjection tooling = frontend.recognizeTooling(source);
-        assertTrue(program.equals(tooling.program()), () -> "tooling tree of " + label);
-        assertEquals(tokens, tooling.tokens(), label);
-        assertEquals(trivia, tooling.trivia(), label);
-        ProtosParserSourceFacts actual = tooling.sourceFacts();
-        assertTrue(facts.sequenceSeparators().equals(actual.sequenceSeparators()),
-                () -> "separators of " + label);
-        assertTrue(facts.singleParameterClosureForms().equals(actual.singleParameterClosureForms()),
-                () -> "parameter forms of " + label);
-        assertTrue(facts.trailingClosureOrigins().equals(actual.trailingClosureOrigins()),
-                () -> "trailing bodies of " + label);
-        assertTrue(facts.contextualElseOrigins().equals(actual.contextualElseOrigins()),
-                () -> "else suffixes of " + label);
-        assertTrue(facts.contextualUntilOrigins().equals(actual.contextualUntilOrigins()),
-                () -> "until suffixes of " + label);
+        ProtosFrontendExpectations.check(
+                ProtosFrontendExpectations.TOOLING,
+                source,
+                ProtosFrontendExpectations.tooling(
+                        tooling.program(), tooling.tokens(), tooling.trivia(),
+                        tooling.sourceFacts()));
+        assertEquals(tooling.program(), frontend.recognize(source));
+        LexicalProjection lexical = frontend.recognizeLexical(source);
+        assertEquals(tooling.tokens(), lexical.tokens());
+        assertEquals(tooling.trivia(), lexical.trivia());
     }
 }

@@ -17,7 +17,7 @@
 
 package com.guillermomolina.protos.execution;
 
-import com.guillermomolina.protos.parser.ProtosParser;
+import com.guillermomolina.protos.parser.ast.SurfaceSequence;
 import com.oracle.truffle.api.source.Source;
 import java.io.IOException;
 import java.io.InputStream;
@@ -32,25 +32,41 @@ import java.util.stream.Stream;
 /**
  * Build step that writes the prepared code of the Standard Library as resources of the
  * application. It runs after compilation, because prepared code belongs to the exact classes that
- * wrote it, and it never executes a source or reads existing prepared code. The Protos frontend
- * itself needs prepared code to run, so this step recognizes the sources with the Java parser.
+ * wrote it, and it never reads existing prepared code.
+ *
+ * <p>The Protos frontend itself needs prepared code to run, so this step starts from the
+ * {@link ProtosFrontendSeed}. A source whose text the seed holds uses the stored tree. Any other
+ * one, new or changed since the seed was written, is recognized by the frontend in the seed.
  */
 final class ProtosPreparedCodeGenerator {
     /* Runs before the standard Object is published, and its Closures also run afterwards. */
     private static final String BEFORE_PUBLICATION = "core/Object.protos";
 
-    private ProtosPreparedCodeGenerator() {}
+    private final ProtosFrontendSeed seed;
+    private final Path library;
+    private final Path output;
+    private final List<String> index = new ArrayList<>();
+    /* Created only when some source is not in the seed. */
+    private ProtosCompilerFrontend frontend;
+    private int recognized;
 
-    /** Arguments: the library directory and the classes directory that receives the resources. */
+    private ProtosPreparedCodeGenerator(ProtosFrontendSeed seed, Path library, Path output) {
+        this.seed = seed;
+        this.library = library;
+        this.output = output;
+    }
+
+    /**
+     * Arguments: the library directory, the classes directory that receives the resources and the
+     * seed file.
+     */
     public static void main(String[] args) throws IOException {
-        if (args.length != 2) {
-            throw new IllegalArgumentException("expected <library directory> <classes directory>");
+        if (args.length != 3) {
+            throw new IllegalArgumentException(
+                    "expected <library directory> <classes directory> <seed file>");
         }
-        Path library = Path.of(args[0]);
-        Path output = Path.of(args[1]);
-        List<String> names = sourceNames(library);
-        List<String> index = new ArrayList<>();
-        index.add(ProtosPreparedCodeLibrary.classesFingerprint(output));
+        ProtosPreparedCodeGenerator generator = new ProtosPreparedCodeGenerator(
+                ProtosFrontendSeed.read(Path.of(args[2])), Path.of(args[0]), Path.of(args[1]));
         try (ProtosPolyglotExecutionContext context =
                 ProtosPolyglotExecutionContext.open(
                         InputStream.nullInputStream(),
@@ -58,21 +74,13 @@ final class ProtosPreparedCodeGenerator {
                         OutputStream.nullOutputStream())) {
             context.callEntered(() -> {
                 try {
-                    for (String name : names) {
-                        index.add(write(library.resolve(name), name, true, output));
-                        if (name.equals(BEFORE_PUBLICATION)) {
-                            index.add(write(library.resolve(name), name, false, output));
-                        }
-                    }
+                    generator.writeAll();
                 } catch (IOException failure) {
                     throw new UncheckedIOException(failure);
                 }
                 return null;
             });
         }
-        // Last, so an incomplete run leaves no usable library.
-        Files.write(output.resolve(ProtosPreparedCodeLibrary.INDEX), index);
-        System.out.println("Prepared code written for " + names.size() + " sources");
     }
 
     /** The sources with prepared code, relative to {@code library}. */
@@ -85,24 +93,55 @@ final class ProtosPreparedCodeGenerator {
         }
     }
 
-    /** Lowers {@code source} in the entered Context without running anything. */
-    static ProtosBytecodeRootNode lower(Source source, boolean afterStandardPublication) {
-        return ProtosLanguageContext.current().languageForRuntime().lowerModule(
-                source,
-                new ProtosParser(source.getCharacters().toString()).parseProgram(),
-                afterStandardPublication);
+    private void writeAll() throws IOException {
+        List<String> names = sourceNames(library);
+        index.add(ProtosPreparedCodeLibrary.classesFingerprint(output));
+        for (String name : names) {
+            Source source = Source.newBuilder(
+                    ProtosLanguage.ID, Files.readString(library.resolve(name)), name).build();
+            SurfaceSequence program = program(source);
+            write(source, program, true);
+            if (name.equals(BEFORE_PUBLICATION)) {
+                write(source, program, false);
+            }
+        }
+        // Last, so an incomplete run leaves no usable library.
+        Files.write(output.resolve(ProtosPreparedCodeLibrary.INDEX), index);
+        System.out.println("Prepared code written for " + names.size() + " sources, "
+                + recognized + " of them not in the frontend seed");
     }
 
-    private static String write(
-            Path file, String name, boolean afterStandardPublication, Path output)
+    private SurfaceSequence program(Source source) {
+        String characters = source.getCharacters().toString();
+        SurfaceSequence stored = seed.program(characters);
+        if (stored != null) {
+            return stored;
+        }
+        if (frontend == null) {
+            frontend = new ProtosCompilerFrontend(
+                    ProtosLanguageContext.current(), seed::readPackaged, this::seedProgram);
+        }
+        recognized++;
+        return frontend.recognize(characters);
+    }
+
+    private SurfaceSequence seedProgram(Source source) {
+        SurfaceSequence stored = seed.program(source.getCharacters().toString());
+        if (stored == null) {
+            throw new IllegalStateException("the frontend seed does not hold " + source.getName());
+        }
+        return stored;
+    }
+
+    private void write(Source source, SurfaceSequence program, boolean afterStandardPublication)
             throws IOException {
-        Source source =
-                Source.newBuilder(ProtosLanguage.ID, Files.readString(file), name).build();
-        ProtosBytecodeRootNode entry = lower(source, afterStandardPublication);
-        String entryName = ProtosPreparedCodeLibrary.entryName(name, afterStandardPublication);
+        ProtosBytecodeRootNode entry = ProtosLanguageContext.current().languageForRuntime()
+                .lowerModule(source, program, afterStandardPublication);
+        String entryName =
+                ProtosPreparedCodeLibrary.entryName(source.getName(), afterStandardPublication);
         Path target = output.resolve(ProtosPreparedCodeLibrary.resourceName(entryName));
         Files.createDirectories(target.getParent());
         Files.write(target, ProtosPreparedCode.capture(entry, source));
-        return ProtosPreparedCodeLibrary.indexLine(source, entryName, afterStandardPublication);
+        index.add(ProtosPreparedCodeLibrary.indexLine(source, entryName, afterStandardPublication));
     }
 }

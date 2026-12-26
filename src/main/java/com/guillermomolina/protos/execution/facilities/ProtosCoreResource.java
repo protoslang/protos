@@ -53,21 +53,6 @@ final class ProtosCoreResource implements InternalResource {
 
     private static final Path RESOURCE_ROOT = Path.of("META-INF", "resources", "protos", ID);
 
-    /**
-     * The unpacked root of this resource for {@code env}, through the existing
-     * content-addressed Truffle unpacking. Host-side implementation resource only; it is never
-     * handed to the guest and confers no filesystem authority.
-     */
-    static Path unpackedRootForRuntime(com.oracle.truffle.api.TruffleLanguage.Env env)
-            throws IOException {
-        return Path.of(
-                        env.getInternalResource(ProtosCoreResource.class)
-                                .getAbsoluteFile()
-                                .getPath())
-                .toAbsolutePath()
-                .normalize();
-    }
-
     /** Name of the resource that holds the library source {@code relative}. */
     static String packagedSourceName(String relative) {
         return RESOURCE_ROOT.resolve(LIBRARY_DIRECTORY).resolve(relative)

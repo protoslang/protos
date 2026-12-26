@@ -20,7 +20,7 @@ package com.guillermomolina.protos.semantic;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
-import com.guillermomolina.protos.parser.ProtosParser;
+import com.guillermomolina.protos.execution.ProtosTestFrontend;
 import com.guillermomolina.protos.semantic.ast.CanonicalExpression;
 import org.junit.jupiter.api.Test;
 
@@ -80,6 +80,6 @@ class CanonicalSemanticEqualityTest {
     }
 
     private static CanonicalExpression canonical(String source) {
-        return new Canonicalizer().canonicalize(new ProtosParser(source).parseProgram());
+        return new Canonicalizer().canonicalize(ProtosTestFrontend.parse(source));
     }
 }

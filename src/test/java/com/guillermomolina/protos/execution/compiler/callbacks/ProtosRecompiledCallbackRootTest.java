@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.guillermomolina.protos.parser.ProtosParser;
+import com.guillermomolina.protos.parser.ast.SurfaceSequence;
 import com.guillermomolina.protos.runtime.ProtosActivation;
 import com.guillermomolina.protos.runtime.ProtosNumericValueSupport;
 import com.guillermomolina.protos.semantic.Canonicalizer;
@@ -31,7 +31,6 @@ import com.oracle.truffle.api.TruffleLanguage.LanguageReference;
 import com.oracle.truffle.api.bytecode.Instruction;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.api.source.SourceSection;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -47,8 +46,7 @@ import org.junit.jupiter.api.Test;
  */
 final class ProtosRecompiledCallbackRootTest {
     private static final Path CORE = Path.of("protos", "lib", "core");
-    private static final Path FRONTEND_SOURCES =
-            Path.of("protos", "lib", "source", "internal", "bootstrap", "sources.txt");
+    private static final Path SEED = Path.of("scripts", "build", "frontend-seed.bin");
     private static final LanguageReference<ProtosLanguage> LANGUAGE_REF =
             LanguageReference.create(ProtosLanguage.class);
 
@@ -88,12 +86,12 @@ final class ProtosRecompiledCallbackRootTest {
         inContext(() -> {
             module();
             int callbacks = 0;
-            for (String line : Files.readAllLines(FRONTEND_SOURCES)) {
-                if (line.isBlank()) {
-                    continue;
+            for (var stored : ProtosFrontendSeed.read(SEED).entries().entrySet()) {
+                String name = stored.getKey();
+                if (name.startsWith("core/") || name.startsWith("source/")) {
+                    callbacks += assertRecompiledCallbacksMatch(
+                            stored.getValue().characters(), stored.getValue().program(), name);
                 }
-                String characters = Files.readString(Path.of(line.strip()));
-                callbacks += assertRecompiledCallbacksMatch(characters, line.strip());
             }
             assertTrue(callbacks > 0, "the frontend sources declare callback literals");
             System.out.println("RECOMPILED_CALLBACKS=" + callbacks);
@@ -104,7 +102,8 @@ final class ProtosRecompiledCallbackRootTest {
     void recompiledFixtureDeclaresTheSameCallbacks() throws Exception {
         inContext(() -> {
             module();
-            assertTrue(assertRecompiledCallbacksMatch(FIXTURE, "recompiled-callback.protos") > 0);
+            assertTrue(assertRecompiledCallbacksMatch(
+                    FIXTURE, ProtosTestFrontend.parse(FIXTURE), "recompiled-callback.protos") > 0);
         });
     }
 
@@ -130,9 +129,10 @@ final class ProtosRecompiledCallbackRootTest {
     }
 
     /** Compares two compilations of one source; answers how many callbacks it declares. */
-    private static int assertRecompiledCallbacksMatch(String characters, String name) {
-        Group first = Group.of(lower(characters, name));
-        Group second = Group.of(lower(characters, name));
+    private static int assertRecompiledCallbacksMatch(
+            String characters, SurfaceSequence program, String name) {
+        Group first = Group.of(lower(characters, program, name));
+        Group second = Group.of(lower(characters, program, name));
         assertEquals(first.code, second.code, name);
         assertEquals(first.callbacks.size(), second.callbacks.size(), name);
         for (int index = 0; index < first.callbacks.size(); index++) {
@@ -274,9 +274,14 @@ final class ProtosRecompiledCallbackRootTest {
     }
 
     private static ProtosBytecodeRootNode lower(String characters, String name) {
+        return lower(characters, ProtosTestFrontend.parse(characters), name);
+    }
+
+    private static ProtosBytecodeRootNode lower(
+            String characters, SurfaceSequence program, String name) {
         Source source = Source.newBuilder(ProtosLanguage.ID, characters, name).build();
-        CanonicalSequence sequence = (CanonicalSequence) new Canonicalizer()
-                .canonicalize(new ProtosParser(characters).parseProgram());
+        CanonicalSequence sequence =
+                (CanonicalSequence) new Canonicalizer().canonicalize(program);
         return new CanonicalToBytecodeLowerer(LANGUAGE_REF.get(null), source).lowerRoot(sequence);
     }
 

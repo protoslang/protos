@@ -35,7 +35,7 @@ import org.junit.jupiter.api.function.Executable;
 
 /**
  * Differential I185 tests: the Protos-native lexer of the source-analysis Standard Library, executed
- * through the hosted direct-file route, against the existing Java lexer as an oracle.
+ * through the hosted direct-file route, against the compiler frontend as an oracle.
  *
  * <p>The ordinary test stages the independent application once and performs exactly one hosted run
  * over a bounded input set (labelled VALID and INVALID fixtures, independently specified
@@ -125,7 +125,7 @@ final class ProtosI185LexerDifferentialTest extends ProtosI185SourceLexerTestSup
                 new String[] {"e\u0301 x", "ERROR[e\u0301] IDENTIFIER EOF"});
 
     @Test
-    void boundedInputsMatchTheJavaOracleInOneHostedRun() throws Exception {
+    void boundedInputsMatchTheFrontendInOneHostedRun() throws Exception {
         List<Path> fidelity = files(FIDELITY, ".protos");
         assertTrue(fidelity.size() >= 6, "fidelity fixtures are present");
         List<String> sources = new ArrayList<>();
@@ -182,7 +182,7 @@ final class ProtosI185LexerDifferentialTest extends ProtosI185SourceLexerTestSup
     }
 
     @Test
-    void boundedFrontendSourcesMatchTheJavaLexer() throws Exception {
+    void boundedFrontendSourcesMatchTheFrontend() throws Exception {
         List<Path> paths = List.of(SOURCE_LIBRARY.resolve("lexer/module.protos"),
                 SOURCE_LIBRARY.resolve("highlight/module.protos"),
                 SOURCE_LIBRARY.resolve("parser/module.protos"),
@@ -200,11 +200,11 @@ final class ProtosI185LexerDifferentialTest extends ProtosI185SourceLexerTestSup
     /**
      * Explicit acceptance gate: every applicable repository {@code .protos} file and every
      * {@code protos} fenced block found by the Standard Library CommonMark parser, compared
-     * with the Java oracle. Enable with {@code -Dprotos.sourceLexer.exhaustive=true}.
+     * with the compiler frontend. Enable with {@code -Dprotos.sourceLexer.exhaustive=true}.
      */
     @Test
     @EnabledIfSystemProperty(named = EXHAUSTIVE, matches = "true")
-    void exhaustiveRepositoryCorpusMatchesTheJavaOracle() throws Exception {
+    void exhaustiveRepositoryCorpusMatchesTheFrontend() throws Exception {
         List<Path> corpus = new ArrayList<>();
         corpus.add(Path.of("protos", "SourceWhitebox.protos"));
         for (Path root : CORPUS_ROOTS) {

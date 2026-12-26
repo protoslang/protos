@@ -236,8 +236,7 @@ final class ProtosLanguageContext {
 
     /**
      * The owner-local recognizer of this Context, or {@code null} on every ordinary
-     * Context. Its recognized trees still reach the single compile-from-Surface tail. An
-     * implementation must never delegate to the handwritten Java lexer or parser.
+     * Context. Its recognized trees still reach the single compile-from-Surface tail.
      */
     Function<Source, SurfaceSequence> sourceRecognizerOrNullForRuntime() {
         return sourceRecognizer;

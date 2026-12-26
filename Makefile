@@ -283,7 +283,7 @@ TRUFFLE_ROOT_SELECTOR ?=
 TRUFFLE_ROOT_EXPANSION ?= method
 TRUFFLE_ROOT_DUMP_LEVEL ?= 1
 
-.PHONY: prepare-java-test-shards prepare-java-test-dependencies prepare-native-maven-dependencies prepare-protos-tests help toolchain compile build test test-java java-test-phase test-java-parallel test-java-serial test-java-confirm test-java-stress test-java-core test-java-libs test-java-smoke test-smoke test-local-range-pe-guard check-local-range-index-pe check-local-range-operands-pe check-local-accessor-pe check-bytecode-api-pe check-generated-bytecode-bci-pe check-native-runtime-compilation check-static check-truffle-compilation diagnose-truffle-compilation truffle-root-catalog diagnose-truffle-root test-protos test-protos-libs test-protos-lib test-protos-integrated test-selective test-all check-all test-protos-suite test-protos-foreign check verify clean artifacts artifacts-verify artifacts-publish-d064 dist dist-validate build-native test-native test-native-tls test-native-tls-quick test-native-ci clean-native build-posix-process-library
+.PHONY: prepare-java-test-shards prepare-java-test-dependencies prepare-native-maven-dependencies prepare-protos-tests frontend-seed help toolchain compile build test test-java java-test-phase test-java-parallel test-java-serial test-java-confirm test-java-stress test-java-core test-java-libs test-java-smoke test-smoke test-local-range-pe-guard check-local-range-index-pe check-local-range-operands-pe check-local-accessor-pe check-bytecode-api-pe check-generated-bytecode-bci-pe check-native-runtime-compilation check-static check-truffle-compilation diagnose-truffle-compilation truffle-root-catalog diagnose-truffle-root test-protos test-protos-libs test-protos-lib test-protos-integrated test-selective test-all check-all test-protos-suite test-protos-foreign check verify clean artifacts artifacts-verify artifacts-publish-d064 dist dist-validate build-native test-native test-native-tls test-native-tls-quick test-native-ci clean-native build-posix-process-library
 
 help:
 	@printf '%s\n' \
@@ -351,6 +351,7 @@ help:
 		'  make test-protos    Build once and run core/non-library Protos tests' \
 		'  make test-protos-libs    Build once and run all Standard Library tests' \
 		'  make test-protos-lib LIB=toml    Build once and run one library' \
+		'  make frontend-seed  Rewrite the sources and trees the build starts from' \
 		'  make test-all       Exhaustive Java, Protos and foreign-provider tests' \
 		'  make check-all      Existing check controls, then the test-smoke consumers' \
 		'                      reusing the package prepared by check (no new package)' \
@@ -874,6 +875,16 @@ prepare-protos-tests:
 
 test-protos test-protos-libs: prepare-protos-tests
 	$(MAKE) --no-print-directory test-protos-suite PROTOS_REPOSITORY_TEST_SCOPE=$(if $(filter test-protos-libs,$@),libraries,core)
+
+# Rewrites the sources and trees the build starts from (see
+# AGENTS.work/BOOTSTRAP.md). It runs the packaged Protos, so it needs a build.
+# FRONTEND_SEED_JAR may select the JAR of another Protos.
+FRONTEND_SEED_JAR = $(firstword $(shell ls -t target/protos-*.jar))
+frontend-seed:
+	java --enable-native-access=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow \
+		-cp "$(FRONTEND_SEED_JAR):target/runtime/*" \
+		com.guillermomolina.protos.execution.ProtosFrontendSeed \
+		protos/lib scripts/build/frontend-seed.bin
 
 test-protos-lib:
 	@test -n "$$PROTOS_SELECTED_LIBRARY"

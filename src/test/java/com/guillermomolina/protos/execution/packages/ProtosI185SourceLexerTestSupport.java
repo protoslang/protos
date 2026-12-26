@@ -20,9 +20,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import com.guillermomolina.protos.execution.ProtosGuestToolingProjection.LexicalProjection;
 import com.guillermomolina.protos.lexer.LexicalError;
 import com.guillermomolina.protos.lexer.TriviaOccurrence;
-import com.guillermomolina.protos.lexer.ProtosLexer;
 import com.guillermomolina.protos.lexer.TokenOccurrence;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -96,7 +96,7 @@ abstract class ProtosI185SourceLexerTestSupport {
     /** One oracle piece in Unicode scalar positions. */
     record OraclePiece(String kind, int start, int end, String raw, String lexeme) {}
 
-    /** Java oracle outcome: pieces when accepted, else the rejected scalar offset. */
+    /** Compiler frontend outcome: pieces when accepted, else the rejected scalar offset. */
     record Oracle(List<OraclePiece> pieces, int rejectScalar) {
         boolean accepted() {
             return pieces != null;
@@ -312,26 +312,25 @@ abstract class ProtosI185SourceLexerTestSupport {
         return index;
     }
 
-    /** Runs the existing Java lexer as an oracle, merging tokens and trivia in source order. */
+    /** Runs the compiler frontend as the oracle, merging tokens and trivia in source order. */
     static Oracle oracle(String source) {
         int[] scalars = scalarIndex(source);
         List<OraclePiece> pieces = new ArrayList<>();
-        List<TriviaOccurrence> trivia = new ArrayList<>();
-        List<TokenOccurrence> tokens;
+        LexicalProjection lexed;
         try {
-            tokens = new ProtosLexer(source).tokenizeOccurrencesWithTrivia(trivia::add);
+            lexed = ProtosTestFrontend.lex(source);
         } catch (LexicalError failure) {
             int offset = failure.offset().orElseThrow();
             return new Oracle(null, scalars[Math.min(offset, source.length())]);
         }
-        for (TokenOccurrence token : tokens) {
+        for (TokenOccurrence token : lexed.tokens()) {
             int start = token.span().startOffset();
             int end = token.span().endOffset();
             pieces.add(new OraclePiece(
                     token.token().type().name(), scalars[start], scalars[end],
                     source.substring(start, end), token.token().lexeme()));
         }
-        for (TriviaOccurrence occurrence : trivia) {
+        for (TriviaOccurrence occurrence : lexed.trivia()) {
             int start = occurrence.span().startOffset();
             int end = occurrence.span().endOffset();
             pieces.add(new OraclePiece(
@@ -346,7 +345,7 @@ abstract class ProtosI185SourceLexerTestSupport {
     // Verification ----------------------------------------------------------------------------
 
     /**
-     * Checks one record set: the intended classification, exact agreement with the Java oracle,
+     * Checks one record set: the intended classification, exact agreement with the oracle,
      * strict/recovery agreement, the lossless partitions and the highlight contract. Failures
      * name {@code label} and the offending region.
      */
@@ -354,9 +353,9 @@ abstract class ProtosI185SourceLexerTestSupport {
         Oracle oracle = oracle(source);
         int length = source.codePointCount(0, source.length());
         if (expect == Expect.VALID) {
-            assertTrue(oracle.accepted(), label + ": fixture labelled VALID is rejected by the Java lexer");
+            assertTrue(oracle.accepted(), label + ": fixture labelled VALID is rejected by the compiler frontend");
         } else if (expect == Expect.INVALID) {
-            assertTrue(!oracle.accepted(), label + ": fixture labelled INVALID is accepted by the Java lexer");
+            assertTrue(!oracle.accepted(), label + ": fixture labelled INVALID is accepted by the compiler frontend");
         }
         verifyPartition(label + " (recovery)", source, length, records.recovered, true);
         if (oracle.accepted()) {

@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.guillermomolina.protos.parser.ast.SurfaceSequence;
 import com.guillermomolina.protos.runtime.ProtosActivation;
 import com.guillermomolina.protos.runtime.ProtosClosureValue;
 import com.guillermomolina.protos.runtime.ProtosNumericValueSupport;
@@ -50,8 +51,7 @@ import org.junit.jupiter.api.io.TempDir;
  */
 final class ProtosPreparedCodeTest {
     private static final Path CORE = Path.of("protos", "lib", "core");
-    private static final Path FRONTEND_SOURCES =
-            Path.of("protos", "lib", "source", "internal", "bootstrap", "sources.txt");
+    private static final Path SEED = Path.of("scripts", "build", "frontend-seed.bin");
     private static final String NAME = "prepared-code.protos";
 
     private static final String CAPTURES = """
@@ -152,17 +152,21 @@ final class ProtosPreparedCodeTest {
     @Test
     void frontendSourcesRoundTripWithTheSameCode() throws Exception {
         List<Source> sources = new ArrayList<>();
-        for (String line : Files.readAllLines(FRONTEND_SOURCES)) {
-            if (!line.isBlank()) {
-                sources.add(source(Files.readString(Path.of(line.strip())), line.strip()));
+        List<SurfaceSequence> programs = new ArrayList<>();
+        ProtosFrontendSeed.read(SEED).entries().forEach((name, entry) -> {
+            if (name.startsWith("core/") || name.startsWith("source/")) {
+                sources.add(source(entry.characters(), name));
+                programs.add(entry.program());
             }
-        }
+        });
         List<byte[]> prepared = new ArrayList<>();
         List<List<String>> ordinary = new ArrayList<>();
         inContext(() -> {
             module();
-            for (Source source : sources) {
-                ProtosBytecodeRootNode entry = lower(source, true);
+            for (int index = 0; index < sources.size(); index++) {
+                Source source = sources.get(index);
+                ProtosBytecodeRootNode entry =
+                        language().lowerModule(source, programs.get(index), true);
                 ordinary.add(instructions(entry));
                 prepared.add(ProtosPreparedCode.capture(entry, source));
             }
@@ -176,9 +180,8 @@ final class ProtosPreparedCodeTest {
                 digest.update(bytes);
                 assertArrayEquals(
                         bytes,
-                        // The Java and the Protos parser give the same code.
                         ProtosPreparedCode.capture(
-                                ProtosPreparedCodeGenerator.lower(source, true), source),
+                                language().lowerModule(source, programs.get(index), true), source),
                         source.getName());
                 assertEquals(
                         ordinary.get(index),
@@ -195,20 +198,49 @@ final class ProtosPreparedCodeTest {
 
     @Test
     void theBuildWritesTheSameCode() throws Exception {
+        ProtosFrontendSeed seed = ProtosFrontendSeed.read(SEED);
         Path library = Path.of("protos", "lib");
         List<String> names = ProtosPreparedCodeGenerator.sourceNames(library);
         assertTrue(!names.isEmpty());
         inContext(() -> {
             module();
             for (String name : names) {
-                Source source = source(Files.readString(library.resolve(name)), name);
+                String characters = Files.readString(library.resolve(name));
+                Source source = source(characters, name);
+                SurfaceSequence stored = seed.program(characters);
+                SurfaceSequence program =
+                        stored != null ? stored : ProtosTestFrontend.parse(characters);
                 assertArrayEquals(
                         ProtosPreparedCode.capture(
-                                ProtosPreparedCodeGenerator.lower(source, true), source),
+                                language().lowerModule(source, program, true), source),
                         preparedResource(name),
                         name);
             }
         });
+    }
+
+    /**
+     * The seed may be older than the library, but its trees are those of the current parser. The
+     * parser that wrote the seed is stored in it: while its sources are the current ones, Core and
+     * the parser itself are enough. Any other parser recognizes every stored source again.
+     */
+    @Test
+    void storedTreesAreThoseOfTheCurrentParser() throws Exception {
+        Path library = Path.of("protos", "lib");
+        ProtosFrontendSeed seed = ProtosFrontendSeed.read(SEED);
+        boolean sameParser = true;
+        for (String name : ProtosPreparedCodeGenerator.sourceNames(library)) {
+            if (name.startsWith("source/")) {
+                sameParser &= seed.program(Files.readString(library.resolve(name))) != null;
+            }
+        }
+        boolean everything = !sameParser;
+        inContext(() -> seed.entries().forEach((name, entry) -> {
+            if (everything || name.startsWith("core/") || name.startsWith("source/")) {
+                assertTrue(entry.program().equals(ProtosTestFrontend.parse(entry.characters())),
+                        () -> name + " has another tree in the seed; run make frontend-seed");
+            }
+        }));
     }
 
     @Test
