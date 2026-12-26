@@ -19,6 +19,7 @@ package com.guillermomolina.protos.execution;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -30,6 +31,7 @@ import com.guillermomolina.protos.runtime.ProtosClosureValue;
 import com.guillermomolina.protos.runtime.ProtosNumericValueSupport;
 import com.oracle.truffle.api.bytecode.Instruction;
 import com.oracle.truffle.api.source.Source;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -183,6 +185,27 @@ final class ProtosPreparedCodeTest {
         System.out.println("PREPARED_CODE_BYTES="
                 + prepared.stream().mapToInt(bytes -> bytes.length).sum()
                 + " SHA256=" + HexFormat.of().formatHex(digest.digest()));
+    }
+
+    @Test
+    void theBuildWritesTheSameCode() throws Exception {
+        Path library = Path.of("protos", "lib");
+        List<String> names = ProtosPreparedCodeGenerator.sourceNames(library);
+        assertTrue(!names.isEmpty());
+        inContext(() -> {
+            module();
+            for (String name : names) {
+                Source source = source(Files.readString(library.resolve(name)), name);
+                try (InputStream resource = ProtosPreparedCode.class.getClassLoader()
+                        .getResourceAsStream(ProtosPreparedCodeGenerator.resourceName(name))) {
+                    assertNotNull(resource, name);
+                    assertArrayEquals(
+                            ProtosPreparedCode.capture(lower(source, true), source),
+                            resource.readAllBytes(),
+                            name);
+                }
+            }
+        });
     }
 
     @Test

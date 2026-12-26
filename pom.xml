@@ -209,6 +209,26 @@
                             </target>
                         </configuration>
                     </execution>
+                    <!-- Prepared code of the frontend sources, written by the classes just compiled. -->
+                    <execution>
+                        <id>prepare-code</id>
+                        <phase>process-classes</phase>
+                        <goals>
+                            <goal>run</goal>
+                        </goals>
+                        <configuration>
+                            <target>
+                                <property name="prepared.runtime.classpath" refid="maven.runtime.classpath"/>
+                                <ant antfile="${project.basedir}/scripts/prepare-code.xml" inheritAll="false" inheritRefs="false">
+                                    <property name="prepared.classes" value="${project.build.outputDirectory}"/>
+                                    <property name="prepared.library" value="${project.basedir}/protos/lib"/>
+                                    <property name="prepared.classpath" value="${prepared.runtime.classpath}"/>
+                                    <property name="prepared.pom" value="${project.basedir}/pom.xml"/>
+                                    <property name="prepared.stamp" value="${project.build.directory}/prepared-code.stamp"/>
+                                </ant>
+                            </target>
+                        </configuration>
+                    </execution>
                     <execution>
                         <id>reset-canonical-graal-runtime-plane</id>
                         <phase>prepare-package</phase>

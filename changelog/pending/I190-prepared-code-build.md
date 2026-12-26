@@ -1,0 +1,1 @@
+- Write the prepared code of the Core and source frontend modules into the application during the build. It is not used at run time yet.
