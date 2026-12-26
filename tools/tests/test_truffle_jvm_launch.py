@@ -19,6 +19,8 @@
 
 import contextlib
 import io
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -140,6 +142,67 @@ class RunCliTest(unittest.TestCase):
         process.kill.assert_called_once_with()
         self.assertEqual(process.wait.call_count, 2)
         self.assertEqual(displayed.getvalue(), "before\nafter\n")
+
+
+class LauncherHostCompilerTest(unittest.TestCase):
+    """bin/protos selects C2 for host code only for `protos test`, in both JVM layouts."""
+
+    OPTION = "-XX:-UseJVMCICompiler"
+
+    def launch(self, layout, arguments):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "bin").mkdir()
+            shutil.copy(Path(__file__).resolve().parents[2] / "bin" / "protos", root / "bin")
+            if layout == "distribution":
+                (root / "lib").mkdir()
+                (root / "lib" / "protos.jar").touch()
+                (root / "RUNTIME.txt").write_text(
+                    "java_feature=25\njava_version=25.0.1\njava_vendor_contains=GraalVM\n",
+                    encoding="utf-8")
+            else:
+                (root / "target" / "maven-archiver").mkdir(parents=True)
+                (root / "target" / "maven-archiver" / "pom.properties").write_text(
+                    "artifactId=protos\nversion=1\n", encoding="utf-8")
+                (root / "target" / "protos-1.jar").touch()
+                (root / "target" / "runtime").mkdir()
+                for name in ("truffle-runtime-1.jar", "truffle-compiler-1.jar"):
+                    (root / "target" / "runtime" / name).touch()
+            java = root / "java"
+            java.write_text(
+                "#!/bin/sh\n"
+                "if [ \"$1\" = -XshowSettings:properties ]; then\n"
+                "    echo '    java.specification.version = 25'\n"
+                "    echo '    java.version = 25.0.1'\n"
+                "    echo '    java.vendor = GraalVM'\n"
+                "    exit 0\n"
+                "fi\n"
+                "printf '%s\\n' \"$@\"\n",
+                encoding="utf-8")
+            java.chmod(0o755)
+            environment = dict(os.environ, PROTOS_JAVA=str(java))
+            output = subprocess.run(
+                ["sh", str(root / "bin" / "protos")] + arguments, env=environment,
+                stdout=subprocess.PIPE, universal_newlines=True, check=True).stdout.splitlines()
+        main = next(index for index, value in enumerate(output) if value.endswith(".ProtosCli"))
+        self.assertEqual(output[main + 1:], arguments)
+        return output[:main]
+
+    def test_only_the_test_command_changes_the_host_compiler(self):
+        providers = "/plugins/a b.jar"
+        for layout in ("checkout", "distribution"):
+            for arguments, selected in (
+                    (["test"], True),
+                    (["test", "--project", "a b"], True),
+                    (["--foreign-provider-path", providers, "test", "--tui"], True),
+                    ([], False),
+                    (["run", "test"], False),
+                    (["test.protos"], False),
+                    (["--foreign-provider-path", providers, "run", "test"], False)):
+                with self.subTest(layout=layout, arguments=arguments):
+                    options = self.launch(layout, arguments)
+                    self.assertEqual(self.OPTION in options, selected)
+                    self.assertNotIn("", options)
 
 
 if __name__ == "__main__":
