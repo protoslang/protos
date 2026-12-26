@@ -15,7 +15,7 @@
  * the specific language governing rights and limitations under the License.
  */
 
-import com.guillermomolina.protos.cli.ProtosCli;
+import com.protoslang.protos.cli.ProtosCli;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 import sun.misc.Signal;

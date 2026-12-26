@@ -44,7 +44,7 @@ The fixture is source only:
 
 ```text
 protos/tests/foreign-provider/plugins/java/
-├── META-INF/services/com.guillermomolina.protos.spi.foreign.ProtosForeignProviderPlugin
+├── META-INF/services/com.protoslang.protos.spi.foreign.ProtosForeignProviderPlugin
 └── src/i085b/java/JavaProvider.java
 ```
 
@@ -146,8 +146,8 @@ usable flow.
   and [`java-date.protos`](../../../protos/tests/foreign-provider/providers/java-date.protos);
 - harness: [`dist/test_external_foreign_providers.py`](../../../dist/test_external_foreign_providers.py);
 - host-Java catalogue provider:
-  [`ProtosHostJavaProvider.java`](../../../src/main/java/com/guillermomolina/protos/execution/foreign/host/ProtosHostJavaProvider.java)
-  and [`ProtosHostJavaProviderTest.java`](../../../src/test/java/com/guillermomolina/protos/execution/foreign/providers/ProtosHostJavaProviderTest.java);
+  [`ProtosHostJavaProvider.java`](../../../src/main/java/com/protoslang/protos/execution/foreign/host/ProtosHostJavaProvider.java)
+  and [`ProtosHostJavaProviderTest.java`](../../../src/test/java/com/protoslang/protos/execution/foreign/providers/ProtosHostJavaProviderTest.java);
 - normative: [`VALUES_AND_COLLECTIONS.md`](../../../spec/semantics/VALUES_AND_COLLECTIONS.md)
   (Foreign Values) and [`MODULES.md`](../../../spec/semantics/MODULES.md)
   (Foreign module instances).

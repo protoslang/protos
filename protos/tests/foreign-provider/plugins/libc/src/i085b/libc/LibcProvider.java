@@ -16,12 +16,12 @@
  */
 package i085b.libc;
 
-import com.guillermomolina.protos.spi.foreign.ProtosForeignArgumentValue;
-import com.guillermomolina.protos.spi.foreign.ProtosForeignPluginEnvironment;
-import com.guillermomolina.protos.spi.foreign.ProtosForeignPluginSession;
-import com.guillermomolina.protos.spi.foreign.ProtosForeignProviderPlugin;
-import com.guillermomolina.protos.spi.foreign.ProtosForeignValueClass;
-import com.guillermomolina.protos.spi.foreign.ProtosForeignValueOperations;
+import com.protoslang.protos.spi.foreign.ProtosForeignArgumentValue;
+import com.protoslang.protos.spi.foreign.ProtosForeignPluginEnvironment;
+import com.protoslang.protos.spi.foreign.ProtosForeignPluginSession;
+import com.protoslang.protos.spi.foreign.ProtosForeignProviderPlugin;
+import com.protoslang.protos.spi.foreign.ProtosForeignValueClass;
+import com.protoslang.protos.spi.foreign.ProtosForeignValueOperations;
 import java.lang.foreign.Arena;
 import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.Linker;

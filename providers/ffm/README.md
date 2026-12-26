@@ -8,7 +8,7 @@ implementation:
 
 - **Portable JVM:** an optional external artifact, built separately from
   Protos against the public I085 SPI
-  (`com.guillermomolina.protos.spi.foreign`) and the GraalVM Native Image SDK
+  (`com.protoslang.protos.spi.foreign`) and the GraalVM Native Image SDK
   API (compile time only), never part of `lib/protos.jar`, and loaded with
   `--foreign-provider-path`.
 - **Installed Native executable:** integrated, with no JAR and no dynamic Java
@@ -158,8 +158,8 @@ protos --allow-library sqlite3=libsqlite3.so.0 app.protos
   A missing registration signals an ordinary `Error` before linking or C entry,
   without an ABI fallback. The JVM admits valid signatures its linker supports.
 - The maintained catalog is in
-  [reachability metadata](../../src/main/resources/META-INF/native-image/com.guillermomolina/protos/reachability-metadata.json)
-  and [FfmTypes](../../providers/ffm/src/main/java/com/guillermomolina/protos/ffm/FfmTypes.java).
+  [reachability metadata](../../src/main/resources/META-INF/native-image/com.protoslang/protos/reachability-metadata.json)
+  and [FfmTypes](../../providers/ffm/src/main/java/com/protoslang/protos/ffm/FfmTypes.java).
   These are physical registrations, not a built-in library allowlist.
 - Linux x86-64 LP64 only. Verified structs and unions by value are supported;
   Native calls additionally require exact signature registration. No native

@@ -37,9 +37,22 @@ release containing it is implied.
   a binary-compatibility test. It does **not** make the Protos runtime
   executable on Java 21; FFM providers need Java 22+ APIs.
 
+## Updating a provider written for Protos 0.4
+
+Protos 0.5.0 moved this package from `com.guillermomolina.protos.spi.foreign`
+to `com.protoslang.protos.spi.foreign`. The old names have no aliases, so a
+provider JAR built for 0.4 does not work with 0.5. To update it:
+
+1. Change the package in the imports.
+2. Rename the service file to
+   `META-INF/services/com.protoslang.protos.spi.foreign.ProtosForeignProviderPlugin`.
+3. Compile it again against the `lib/protos.jar` of Protos 0.5.
+
+The types and methods themselves did not change.
+
 ## The contract in one table
 
-All types are in `com.guillermomolina.protos.spi.foreign`.
+All types are in `com.protoslang.protos.spi.foreign`.
 
 | Method | Purpose | When Protos calls it |
 |---|---|---|
@@ -88,14 +101,14 @@ one operation, `twice`. It is a reduced form of the tested fixture
 ```java
 package example.demo;
 
-import com.guillermomolina.protos.spi.foreign.ProtosForeignArgumentValue;
-import com.guillermomolina.protos.spi.foreign.ProtosForeignPluginEnvironment;
-import com.guillermomolina.protos.spi.foreign.ProtosForeignPluginSession;
-import com.guillermomolina.protos.spi.foreign.ProtosForeignProviderPlugin;
-import com.guillermomolina.protos.spi.foreign.ProtosForeignValueClass;
-import com.guillermomolina.protos.spi.foreign.ProtosForeignValueClass.Capability;
-import com.guillermomolina.protos.spi.foreign.ProtosForeignValueClass.Kind;
-import com.guillermomolina.protos.spi.foreign.ProtosForeignValueOperations;
+import com.protoslang.protos.spi.foreign.ProtosForeignArgumentValue;
+import com.protoslang.protos.spi.foreign.ProtosForeignPluginEnvironment;
+import com.protoslang.protos.spi.foreign.ProtosForeignPluginSession;
+import com.protoslang.protos.spi.foreign.ProtosForeignProviderPlugin;
+import com.protoslang.protos.spi.foreign.ProtosForeignValueClass;
+import com.protoslang.protos.spi.foreign.ProtosForeignValueClass.Capability;
+import com.protoslang.protos.spi.foreign.ProtosForeignValueClass.Kind;
+import com.protoslang.protos.spi.foreign.ProtosForeignValueOperations;
 import java.math.BigInteger;
 import java.util.List;
 import java.util.Set;
@@ -173,7 +186,7 @@ public final class DemoProvider implements ProtosForeignProviderPlugin {
 ```
 
 Declare it as a service in
-`META-INF/services/com.guillermomolina.protos.spi.foreign.ProtosForeignProviderPlugin`:
+`META-INF/services/com.protoslang.protos.spi.foreign.ProtosForeignProviderPlugin`:
 
 ```text
 example.demo.DemoProvider
@@ -190,7 +203,7 @@ It does not lower the required Protos runtime version.
 mkdir -p classes/META-INF/services
 javac --release 21 -cp "$PROTOS/lib/protos.jar" -d classes example/demo/DemoProvider.java
 echo example.demo.DemoProvider \
-    > classes/META-INF/services/com.guillermomolina.protos.spi.foreign.ProtosForeignProviderPlugin
+    > classes/META-INF/services/com.protoslang.protos.spi.foreign.ProtosForeignProviderPlugin
 jar --create --file demo-provider.jar -C classes .
 ```
 
@@ -279,13 +292,13 @@ provider is a real external artifact, unlike the `java:`, `inventado:`, and
 ## References
 
 - SPI sources:
-  [`spi/foreign/`](../../../src/main/java/com/guillermomolina/protos/spi/foreign/);
+  [`spi/foreign/`](../../../src/main/java/com/protoslang/protos/spi/foreign/);
 - loader:
-  [`ProtosExternalProviderPluginLoader.java`](../../../src/main/java/com/guillermomolina/protos/execution/foreign/providers/ProtosExternalProviderPluginLoader.java);
+  [`ProtosExternalProviderPluginLoader.java`](../../../src/main/java/com/protoslang/protos/execution/foreign/providers/ProtosExternalProviderPluginLoader.java);
 - CLI option:
-  [`ProtosCli.java`](../../../src/main/java/com/guillermomolina/protos/cli/ProtosCli.java);
+  [`ProtosCli.java`](../../../src/main/java/com/protoslang/protos/cli/ProtosCli.java);
 - tests:
-  [`ProtosExternalForeignProviderTest.java`](../../../src/test/java/com/guillermomolina/protos/execution/foreign/api/ProtosExternalForeignProviderTest.java);
+  [`ProtosExternalForeignProviderTest.java`](../../../src/test/java/com/protoslang/protos/execution/foreign/api/ProtosExternalForeignProviderTest.java);
 - normative: [`VALUES_AND_COLLECTIONS.md`](../../../spec/semantics/VALUES_AND_COLLECTIONS.md)
   (Foreign Values), [`MODULES.md`](../../../spec/semantics/MODULES.md)
   (Foreign module instances), [`ERRORS.md`](../../../spec/semantics/ERRORS.md)

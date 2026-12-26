@@ -1,0 +1,455 @@
+/*
+ * THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+ * ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+ * DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+ * DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+ * OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+ * THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+ * OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+ * THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+ * FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+ * https://github.com/protoslang/protos
+ *
+ * Software distributed under the License is distributed on an "AS IS" basis,
+ * WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+ * the specific language governing rights and limitations under the License.
+ */
+
+package com.protoslang.protos.execution;
+
+import com.protoslang.protos.execution.ProtosTestFrontend;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.protoslang.protos.runtime.ProtosActivation;
+import com.protoslang.protos.runtime.ProtosArrayValue;
+import com.protoslang.protos.runtime.ProtosClosureValue;
+import com.protoslang.protos.runtime.ProtosNullValue;
+import com.protoslang.protos.runtime.ProtosObjectValue;
+import com.protoslang.protos.runtime.ProtosPrelude;
+import com.protoslang.protos.runtime.ProtosSignalException;
+import com.protoslang.protos.semantic.Canonicalizer;
+import com.protoslang.protos.semantic.ast.CanonicalClosure;
+import com.protoslang.protos.semantic.ast.CanonicalSequence;
+import com.protoslang.protos.source.SourceSpan;
+import com.oracle.truffle.api.TruffleLanguage.LanguageReference;
+import com.oracle.truffle.api.bytecode.BytecodeConfig;
+import com.oracle.truffle.api.bytecode.BytecodeRootNodes;
+import com.oracle.truffle.api.bytecode.ContinuationResult;
+import com.oracle.truffle.api.source.Source;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import org.graalvm.polyglot.Context;
+import org.junit.jupiter.api.Test;
+
+final class ProtosPerf006B2D5CDefaultSpreadTest {
+    private static final LanguageReference<ProtosLanguage> LANGUAGE_REF =
+            LanguageReference.create(ProtosLanguage.class);
+
+
+
+    @Test
+    void defaultCallSpreadFlattensMultipleSpreadsInSourceOrder()
+            throws Exception {
+        try (Context context = Context.newBuilder(ProtosLanguage.ID).build()) {
+            context.initialize(ProtosLanguage.ID);
+            context.enter();
+            try {
+                ProtosLanguage language = LANGUAGE_REF.get(null);
+                ProtosActivation module = moduleActivation();
+                ProtosObjectValue a =
+                        new ProtosObjectValue(ProtosObjectValue.rootObject());
+                ProtosObjectValue b =
+                        new ProtosObjectValue(ProtosObjectValue.rootObject());
+                ProtosObjectValue c =
+                        new ProtosObjectValue(ProtosObjectValue.rootObject());
+                ProtosObjectValue d =
+                        new ProtosObjectValue(ProtosObjectValue.rootObject());
+                ProtosObjectValue e =
+                        new ProtosObjectValue(ProtosObjectValue.rootObject());
+                ProtosObjectValue marker =
+                        new ProtosObjectValue(ProtosObjectValue.rootObject());
+                AtomicReference<List<?>> seen = new AtomicReference<>();
+
+                module.context().createLocalSlot("a", a);
+                module.context().createLocalSlot("d", d);
+                module.context().createLocalSlot(
+                        "left",
+                        module.prelude()
+                                .orElseThrow()
+                                .newArray(List.of(b, c)));
+                module.context().createLocalSlot(
+                        "right",
+                        module.prelude()
+                                .orElseThrow()
+                                .newArray(List.of(e)));
+                module.context().createLocalSlot(
+                        "target",
+                        ProtosClosureValue.externalClosure(
+                                (activation, supplied) -> {
+                                    seen.set(List.copyOf(supplied));
+                                    return marker;
+                                }));
+
+                Execution execution =
+                        executeDefault(
+                                language,
+                                module,
+                                "(value: target(a, ...left, d, ...right)) => { context\n value }",
+                                List.of(),
+                                "perf006-b2d5c-default-call-order.protos");
+
+                assertSame(marker, execution.result());
+                assertSame(
+                        marker,
+                        ProtosLexicalSelectionNodeGen.getUncached().execute(execution.invocation(), "value", false));
+                assertEquals(
+                        List.of(a, b, c, d, e),
+                        seen.get());
+            } finally {
+                context.leave();
+            }
+        }
+
+        System.out.println(
+                "PERF006_B2D5C_DEFAULT_CALL_SPREAD_FLATTEN_ORDER=PASS");
+    }
+
+    @Test
+    void defaultSendSpreadWorksWithComposedReceiver()
+            throws Exception {
+        try (Context context = Context.newBuilder(ProtosLanguage.ID).build()) {
+            context.initialize(ProtosLanguage.ID);
+            context.enter();
+            try {
+                ProtosLanguage language = LANGUAGE_REF.get(null);
+                ProtosActivation module = moduleActivation();
+                ProtosObjectValue element =
+                        new ProtosObjectValue(ProtosObjectValue.rootObject());
+                ProtosObjectValue marker =
+                        new ProtosObjectValue(ProtosObjectValue.rootObject());
+                ProtosObjectValue receiver =
+                        new ProtosObjectValue(ProtosObjectValue.rootObject());
+                AtomicReference<List<?>> seen = new AtomicReference<>();
+
+                receiver.createLocalSlot(
+                        "capture",
+                        ProtosClosureValue.externalClosure(
+                                (activation, supplied) -> {
+                                    seen.set(List.copyOf(supplied));
+                                    return marker;
+                                }));
+                module.context().createLocalSlot(
+                        "entry",
+                        ProtosClosureValue.externalClosure(
+                                (activation, supplied) -> receiver));
+                module.context().createLocalSlot(
+                        "items",
+                        module.prelude()
+                                .orElseThrow()
+                                .newArray(List.of(element)));
+
+                Execution execution =
+                        executeDefault(
+                                language,
+                                module,
+                                "(value: entry().capture(...items)) => { value }",
+                                List.of(),
+                                "perf006-b2d5c-default-send.protos");
+
+                assertSame(marker, execution.result());
+                assertEquals(List.of(element), seen.get());
+            } finally {
+                context.leave();
+            }
+        }
+
+        System.out.println(
+                "PERF006_B2D5C_DEFAULT_SEND_SPREAD_COMPOSED_RECEIVER=PASS");
+    }
+
+    @Test
+    void defaultSpreadSnapshotOccursBeforeLaterMutation()
+            throws Exception {
+        try (Context context = Context.newBuilder(ProtosLanguage.ID).build()) {
+            context.initialize(ProtosLanguage.ID);
+            context.enter();
+            try {
+                ProtosLanguage language = LANGUAGE_REF.get(null);
+                ProtosActivation module = moduleActivation();
+                ProtosObjectValue before =
+                        new ProtosObjectValue(ProtosObjectValue.rootObject());
+                ProtosObjectValue after =
+                        new ProtosObjectValue(ProtosObjectValue.rootObject());
+                ProtosObjectValue tail =
+                        new ProtosObjectValue(ProtosObjectValue.rootObject());
+                ProtosObjectValue marker =
+                        new ProtosObjectValue(ProtosObjectValue.rootObject());
+                ProtosArrayValue items =
+                        module.prelude()
+                                .orElseThrow()
+                                .newArray(List.of(before));
+                AtomicReference<List<?>> seen = new AtomicReference<>();
+
+                module.context().createLocalSlot("items", items);
+                module.context().createLocalSlot(
+                        "mutate",
+                        ProtosClosureValue.externalClosure(
+                                (activation, supplied) -> {
+                                    items.indexedPut(
+                                            0,
+                                            after);
+                                    return tail;
+                                }));
+                module.context().createLocalSlot(
+                        "target",
+                        ProtosClosureValue.externalClosure(
+                                (activation, supplied) -> {
+                                    seen.set(List.copyOf(supplied));
+                                    return marker;
+                                }));
+
+                Execution execution =
+                        executeDefault(
+                                language,
+                                module,
+                                "(value: target(...items, mutate())) => { value }",
+                                List.of(),
+                                "perf006-b2d5c-default-snapshot-position.protos");
+
+                assertSame(marker, execution.result());
+                assertEquals(
+                        List.of(before, tail),
+                        seen.get());
+                assertSame(
+                        after,
+                        items.indexedAt(0));
+            } finally {
+                context.leave();
+            }
+        }
+
+        System.out.println(
+                "PERF006_B2D5C_DEFAULT_SPREAD_SNAPSHOT_AT_ARGUMENT_POSITION=PASS");
+    }
+
+    @Test
+    void invalidDefaultSpreadStopsBeforeLaterArgumentAndInvocation()
+            throws Exception {
+        try (Context context = Context.newBuilder(ProtosLanguage.ID).build()) {
+            context.initialize(ProtosLanguage.ID);
+            context.enter();
+            try {
+                ProtosLanguage language = LANGUAGE_REF.get(null);
+                ProtosActivation module = moduleActivation();
+                AtomicInteger laterCount = new AtomicInteger();
+                AtomicInteger targetCount = new AtomicInteger();
+
+                module.context().createLocalSlot(
+                        "notArray",
+                        new ProtosObjectValue(
+                                ProtosObjectValue.rootObject()));
+                module.context().createLocalSlot(
+                        "later",
+                        ProtosClosureValue.externalClosure(
+                                (activation, supplied) -> {
+                                    laterCount.incrementAndGet();
+                                    return ProtosNullValue.INSTANCE;
+                                }));
+                module.context().createLocalSlot(
+                        "target",
+                        ProtosClosureValue.externalClosure(
+                                (activation, supplied) -> {
+                                    targetCount.incrementAndGet();
+                                    return ProtosNullValue.INSTANCE;
+                                }));
+
+                assertThrows(
+                        ProtosSignalException.class,
+                        () ->
+                                executeDefault(
+                                        language,
+                                        module,
+                                        "(value: target(...notArray, later())) => { value }",
+                                        List.of(),
+                                        "perf006-b2d5c-default-invalid.protos"));
+
+                assertEquals(0, laterCount.get());
+                assertEquals(0, targetCount.get());
+            } finally {
+                context.leave();
+            }
+        }
+
+        System.out.println(
+                "PERF006_B2D5C_INVALID_DEFAULT_SPREAD_PRECEDENCE=PASS");
+    }
+
+
+
+    @Test
+    void suppliedArgumentSkipsSpreadDefaultCompletely()
+            throws Exception {
+        try (Context context = Context.newBuilder(ProtosLanguage.ID).build()) {
+            context.initialize(ProtosLanguage.ID);
+            context.enter();
+            try {
+                ProtosLanguage language = LANGUAGE_REF.get(null);
+                ProtosActivation module = moduleActivation();
+                ProtosObjectValue supplied =
+                        new ProtosObjectValue(ProtosObjectValue.rootObject());
+                AtomicInteger producerCount = new AtomicInteger();
+                AtomicInteger targetCount = new AtomicInteger();
+
+                module.context().createLocalSlot(
+                        "itemsProducer",
+                        ProtosClosureValue.externalClosure(
+                                (activation, arguments) -> {
+                                    producerCount.incrementAndGet();
+                                    return module.prelude()
+                                            .orElseThrow()
+                                            .newArray(List.of());
+                                }));
+                module.context().createLocalSlot(
+                        "target",
+                        ProtosClosureValue.externalClosure(
+                                (activation, arguments) -> {
+                                    targetCount.incrementAndGet();
+                                    return ProtosNullValue.INSTANCE;
+                                }));
+
+                Execution execution =
+                        executeDefault(
+                                language,
+                                module,
+                                "(value: target(...itemsProducer())) => { context\n value }",
+                                List.of(supplied),
+                                "perf006-b2d5c-default-skipped.protos");
+
+                assertSame(supplied, execution.result());
+                assertSame(
+                        supplied,
+                        ProtosLexicalSelectionNodeGen.getUncached().execute(execution.invocation(), "value", false));
+                assertEquals(0, producerCount.get());
+                assertEquals(0, targetCount.get());
+            } finally {
+                context.leave();
+            }
+        }
+
+        System.out.println(
+                "PERF006_B2D5C_SUPPLIED_ARGUMENT_SKIPS_SPREAD_DEFAULT=PASS");
+    }
+
+    private static Execution executeDefault(
+            ProtosLanguage language,
+            ProtosActivation module,
+            String characters,
+            List<?> supplied,
+            String sourceName)
+            throws Exception {
+        Source source =
+                Source.newBuilder(
+                                ProtosLanguage.ID,
+                                characters,
+                                sourceName)
+                        .build();
+        CanonicalClosure definition =
+                closureDefinition(characters);
+        ProtosClosureValue semantic =
+                semanticClosure(
+                        definition,
+                        ProtosClosureExecutionPlan.bytecode(
+                                definition,
+                                language,
+                                source),
+                        module);
+        ProtosActivation invocation =
+                ProtosActivation.forClosureInvocation(
+                        semantic,
+                        supplied,
+                        module.prelude().orElseThrow(),
+                        module.actorModuleState(),
+                        module.currentModuleKey().orElse(null),
+                        module.executionDomain());
+        Object result =
+                new ProtosBytecodeClosureExecutionPlan(
+                                definition,
+                                language,
+                                source)
+                        .executeActivation(invocation);
+        return new Execution(result, invocation);
+    }
+
+
+
+    private static ProtosClosureValue semanticClosure(
+            CanonicalClosure definition,
+            ProtosClosureExecutionPlan plan,
+            ProtosActivation creator) {
+        return new ProtosClosureValue(
+                definition,
+                creator.lexicalContextsForClosureCapture(),
+                creator.receiver(),
+                creator.methodHome().orElse(null),
+                creator.returnHome().orElse(null),
+                creator.prelude().orElseThrow(),
+                plan);
+    }
+
+    private static CanonicalClosure closureDefinition(
+            String characters) {
+        return assertInstanceOf(
+                CanonicalClosure.class,
+                canonicalize(characters)
+                        .expressions()
+                        .get(0));
+    }
+
+    private static CanonicalSequence canonicalize(
+            String characters) {
+        return (CanonicalSequence)
+                new Canonicalizer()
+                        .canonicalize(
+                                ProtosTestFrontend.parse(characters));
+    }
+
+    private static ProtosActivation moduleActivation() {
+        synchronized (ProtosObjectValue.rootObject()) {
+            ProtosStandardObjectProtocol.install();
+        }
+
+        ProtosObjectValue contextPrototype =
+                new ProtosObjectValue(
+                        ProtosObjectValue.rootObject());
+        ProtosObjectValue arrayPrototype =
+                new ProtosObjectValue(
+                        ProtosObjectValue.rootObject());
+        ProtosObjectValue bindings =
+                new ProtosObjectValue(contextPrototype);
+        bindings.createLocalSlot(
+                "Context",
+                contextPrototype);
+        bindings.createLocalSlot(
+                "Error",
+                new ProtosObjectValue(
+                        ProtosObjectValue.rootObject()));
+        bindings.createLocalSlot(
+                "Array",
+                arrayPrototype);
+        bindings.freeze();
+        return new ProtosPrelude(
+                        bindings,
+                        contextPrototype)
+                .newModuleActivation();
+    }
+
+    private record Execution(
+            Object result,
+            ProtosActivation invocation) {}
+}

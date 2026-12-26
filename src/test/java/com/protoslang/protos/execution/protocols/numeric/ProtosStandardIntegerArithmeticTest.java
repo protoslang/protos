@@ -1,0 +1,335 @@
+/*
+ * THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+ * ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+ * DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+ * DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+ * OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+ * THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+ * OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+ * THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+ * FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+ * https://github.com/protoslang/protos
+ *
+ * Software distributed under the License is distributed on an "AS IS" basis,
+ * WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+ * the specific language governing rights and limitations under the License.
+ */
+package com.protoslang.protos.execution;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.protoslang.protos.runtime.ProtosClosureValue;
+import com.protoslang.protos.runtime.ProtosFloatValue;
+import com.protoslang.protos.runtime.ProtosLargeIntegerValue;
+import com.protoslang.protos.runtime.ProtosNumericValueSupport;
+import com.protoslang.protos.runtime.ProtosObjectValue;
+import com.protoslang.protos.runtime.ProtosPrelude;
+import java.io.IOException;
+import java.math.BigInteger;
+import java.nio.file.Path;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class ProtosStandardIntegerArithmeticTest {
+    // Deliberately Java-side: this verifies the Core self-hosting/provenance
+    // boundary, not observable arithmetic semantics.
+    @Test
+    void negatedRemainsSourceBackedOverNativeSubtraction() throws IOException {
+        ProtosPrelude prelude = corePrelude();
+
+        ProtosClosureValue negated =
+                assertInstanceOf(
+                        ProtosClosureValue.class,
+                        prelude.integerPrototype().readLocalSlot("negated").orElseThrow());
+        assertNotNull(negated.sourceDefinitionOrNullForRuntime());
+        assertTrue(negated.executionPlan().isPresent());
+        assertTrue(negated.nativeBody().isEmpty());
+
+        ProtosClosureValue subtraction =
+                assertInstanceOf(
+                        ProtosClosureValue.class,
+                        prelude.integerPrototype().readLocalSlot("-").orElseThrow());
+        assertTrue(subtraction.nativeBody().isPresent());
+    }
+
+    // Deliberately Java-side: this verifies that the public symbolic selector is
+    // source-backed while native mod remains the representation primitive.
+    @Test
+    void percentRemainsSourceBackedOverNativeModWithoutHelperSlot() throws IOException {
+        ProtosPrelude prelude = corePrelude();
+
+        ProtosClosureValue percent =
+                assertInstanceOf(
+                        ProtosClosureValue.class,
+                        prelude.integerPrototype().readLocalSlot("%").orElseThrow());
+        assertNotNull(percent.sourceDefinitionOrNullForRuntime());
+        assertTrue(percent.executionPlan().isPresent());
+        assertTrue(percent.nativeBody().isEmpty());
+        assertTrue(!prelude.integerPrototype().hasLocalSlot("_coreIntegerPercent"));
+
+        ProtosClosureValue mod =
+                assertInstanceOf(
+                        ProtosClosureValue.class,
+                        prelude.integerPrototype().readLocalSlot("mod").orElseThrow());
+        assertTrue(mod.nativeBody().isPresent());
+    }
+
+    @Test
+    void canonicalNativeArithmeticRequiresExactInstalledClosureAndHome()
+            throws IOException {
+        ProtosPrelude prelude = corePrelude();
+
+        for (String selector : new String[] {"+", "-", "*", "/", "div", "mod"}) {
+            ProtosClosureValue selected =
+                    assertInstanceOf(
+                            ProtosClosureValue.class,
+                            prelude.integerPrototype()
+                                    .readLocalSlot(selector)
+                                    .orElseThrow());
+
+            ProtosStandardIntegerProtocol.CanonicalIntegerOperation operation =
+                    ProtosStandardIntegerProtocol.canonicalOperationForSelection(
+                            selected,
+                            prelude.integerPrototype(),
+                            selector,
+                            prelude);
+
+            assertNotNull(operation);
+            assertEquals(selector, operation.selector());
+
+            ProtosClosureValue copiedClosure =
+                    ProtosClosureValue.nativeClosure(
+                            selected.builtinDeclarationOrNullForRuntime(),
+                            selected.nativeBody().orElseThrow());
+            assertNull(
+                    ProtosStandardIntegerProtocol.canonicalOperationForSelection(
+                            copiedClosure,
+                            prelude.integerPrototype(),
+                            selector,
+                            prelude),
+                    "sharing the same native body must not prove canonical selection");
+
+            assertNull(
+                    ProtosStandardIntegerProtocol.canonicalOperationForSelection(
+                            selected,
+                            prelude.numberPrototype(),
+                            selector,
+                            prelude));
+            assertNull(
+                    ProtosStandardIntegerProtocol.canonicalOperationForSelection(
+                            selected,
+                            prelude.integerPrototype(),
+                            selector + "-alias",
+                            prelude));
+        }
+    }
+
+    @Test
+    void directCanonicalExecutorPreservesBigIntegerResultsAndRejectsSlowPaths()
+            throws IOException {
+        ProtosPrelude prelude = corePrelude();
+        BigInteger huge = BigInteger.TWO.pow(200).add(BigInteger.ONE);
+
+        Long smallAdd =
+                assertInstanceOf(
+                        Long.class,
+                        direct(
+                                prelude,
+                                "+",
+                                Long.valueOf(40L),
+                                Long.valueOf(2L)));
+        assertEquals(42L, smallAdd.longValue());
+
+        // I091: an exact result outside the signed-64 range is a large Integer object.
+        ProtosLargeIntegerValue promotedAdd =
+                assertInstanceOf(
+                        ProtosLargeIntegerValue.class,
+                        direct(
+                                prelude,
+                                "+",
+                                Long.valueOf(Long.MAX_VALUE),
+                                Long.valueOf(1L)));
+        assertSame(prelude.bigIntegerPrototype(), promotedAdd.parent().orElseThrow());
+
+        // D197-C: the canonical home stays Integer; a concrete-family home is never canonical.
+        ProtosClosureValue canonicalAdd =
+                assertInstanceOf(
+                        ProtosClosureValue.class,
+                        prelude.integerPrototype().readLocalSlot("+").orElseThrow());
+        for (ProtosObjectValue concrete :
+                List.of(prelude.smallIntegerPrototype(), prelude.bigIntegerPrototype())) {
+            assertFalse(concrete.hasLocalSlot("+"));
+            assertNull(
+                    ProtosStandardIntegerProtocol.canonicalOperationForSelection(
+                            canonicalAdd, concrete, "+", prelude));
+        }
+        // Demotion: a large result returning into signed-64 is a long-only Integer again.
+        assertEquals(
+                Long.MAX_VALUE,
+                assertInstanceOf(
+                                Long.class,
+                                direct(prelude, "-", promotedAdd, Long.valueOf(1L)))
+                        .longValue());
+        assertEquals((BigInteger.valueOf(Long.MAX_VALUE).add(BigInteger.ONE)).toString(), com.protoslang.protos.runtime.ProtosNumericValueSupport.integerDecimalText(promotedAdd));
+
+        ProtosLargeIntegerValue promotedDivision =
+                assertInstanceOf(
+                        ProtosLargeIntegerValue.class,
+                        direct(
+                                prelude,
+                                "div",
+                                Long.valueOf(Long.MIN_VALUE),
+                                Long.valueOf(-1L)));
+        assertEquals((BigInteger.valueOf(Long.MIN_VALUE).negate()).toString(), com.protoslang.protos.runtime.ProtosNumericValueSupport.integerDecimalText(promotedDivision));
+
+        Object add =
+                direct(prelude, "+",
+                        com.protoslang.protos.runtime.ProtosNumericValueSupport.integerFromHost(huge, prelude),
+                        Long.valueOf(1L));
+        assertEquals((huge.add(BigInteger.ONE)).toString(), com.protoslang.protos.runtime.ProtosNumericValueSupport.integerDecimalText(add));
+
+        Object multiply =
+                direct(prelude, "*",
+                        com.protoslang.protos.runtime.ProtosNumericValueSupport.integerFromHost(huge, prelude),
+                        com.protoslang.protos.runtime.ProtosNumericValueSupport.integerFromHost(huge, prelude));
+        assertEquals(String.valueOf(huge.multiply(huge)), com.protoslang.protos.runtime.ProtosNumericValueSupport.integerDecimalText(multiply));
+
+        Object quotient =
+                direct(prelude, "div",
+                        com.protoslang.protos.runtime.ProtosNumericValueSupport.integerFromHost(huge, prelude),
+                        Long.valueOf(7));
+        assertEquals((huge.divide(BigInteger.valueOf(7))).toString(), com.protoslang.protos.runtime.ProtosNumericValueSupport.integerDecimalText(quotient));
+
+        Object remainder =
+                direct(prelude, "mod",
+                        com.protoslang.protos.runtime.ProtosNumericValueSupport.integerFromHost(huge, prelude),
+                        Long.valueOf(7));
+        assertEquals((huge.remainder(BigInteger.valueOf(7))).toString(), com.protoslang.protos.runtime.ProtosNumericValueSupport.integerDecimalText(remainder));
+
+        assertNull(
+                direct(prelude, "+",
+                        Long.valueOf(1L),
+                        Boolean.TRUE));
+        assertNull(
+                direct(prelude, "div",
+                        Long.valueOf(1L),
+                        Long.valueOf(0L)));
+        assertNull(
+                direct(prelude, "mod",
+                        Long.valueOf(1L),
+                        Long.valueOf(0L)));
+    }
+
+    @Test
+    void canonicalMixedArithmeticUsesOperandFirstBinary64()
+            throws IOException {
+        ProtosPrelude prelude = corePrelude();
+
+        Double rounded = assertInstanceOf(Double.class,
+                direct(prelude, "+",
+                        Long.valueOf(9007199254740993L),
+                        new ProtosFloatValue(-9007199254740992.0)));
+        assertEquals(0.0d, rounded.doubleValue());
+
+        Double subtraction = assertInstanceOf(Double.class,
+                direct(prelude, "-",
+                        Long.valueOf(7L),
+                        new ProtosFloatValue(2.5)));
+        assertEquals(4.5d, subtraction.doubleValue());
+
+        Double divideByFloatZero = assertInstanceOf(Double.class,
+                direct(prelude, "/",
+                        Long.valueOf(1L),
+                        new ProtosFloatValue(0.0)));
+        assertEquals(Double.POSITIVE_INFINITY, divideByFloatZero.doubleValue());
+
+        BigInteger huge = BigInteger.ONE.shiftLeft(1024);
+        Double invalidProduct = assertInstanceOf(Double.class,
+                direct(prelude, "*",
+                        com.protoslang.protos.runtime.ProtosNumericValueSupport.integerFromHost(huge, prelude),
+                        new ProtosFloatValue(0.0)));
+        assertTrue(Double.isNaN(invalidProduct.doubleValue()));
+
+        assertNull(direct(prelude, "div",
+                Long.valueOf(7L),
+                new ProtosFloatValue(2.0)));
+        assertNull(direct(prelude, "mod",
+                Long.valueOf(7L),
+                new ProtosFloatValue(2.0)));
+        assertNull(direct(prelude, "/",
+                Long.valueOf(7L),
+                Long.valueOf(0L)));
+    }
+
+    @Test
+    void canonicalExactDivideNormalizesWithoutFloat() throws IOException {
+        ProtosPrelude prelude = corePrelude();
+
+        // D197-C: an integral quotient stays a signed-64 Integer, never a Float or Fraction.
+        Long integral = assertInstanceOf(
+                Long.class,
+                direct(prelude, "/", Long.valueOf(-6L), Long.valueOf(3L)));
+        assertEquals(-2L, integral.longValue());
+
+        Object half = direct(prelude, "/",
+                Long.valueOf(2L), Long.valueOf(-4L));
+        assertTrue(ProtosNumericValueSupport.isFraction(half));
+        assertEquals(-1L, ((Long)
+                ProtosNumericValueSupport.fractionNumerator(half)).longValue());
+        assertEquals(2L, ((Long)
+                ProtosNumericValueSupport.fractionDenominator(half)).longValue());
+        assertSame(prelude.fractionPrototype(), ((ProtosObjectValue) half).parent().orElseThrow());
+
+        // Long.MIN_VALUE / -1 promotes to the canonical BigInteger 2^63.
+        assertInstanceOf(
+                ProtosLargeIntegerValue.class,
+                direct(prelude, "/",
+                        Long.valueOf(Long.MIN_VALUE), Long.valueOf(-1L)));
+
+        // Without a Prelude a Fraction result stays on the ordinary path.
+        ProtosClosureValue selected = assertInstanceOf(
+                ProtosClosureValue.class,
+                prelude.integerPrototype().readLocalSlot("/").orElseThrow());
+        assertNull(ProtosStandardIntegerProtocol.tryExecuteCanonicalOperationOne(
+                ProtosStandardIntegerProtocol.canonicalOperationForSelection(
+                        selected, prelude.integerPrototype(), "/", prelude),
+                Long.valueOf(1L),
+                Long.valueOf(3L),
+                null));
+    }
+
+    private static Object direct(
+            ProtosPrelude prelude,
+            String selector,
+            Object receiver,
+            Object argument) {
+        ProtosClosureValue selected =
+                assertInstanceOf(
+                        ProtosClosureValue.class,
+                        prelude.integerPrototype()
+                                .readLocalSlot(selector)
+                                .orElseThrow());
+        ProtosStandardIntegerProtocol.CanonicalIntegerOperation operation =
+                ProtosStandardIntegerProtocol.canonicalOperationForSelection(
+                        selected,
+                        prelude.integerPrototype(),
+                        selector,
+                        prelude);
+        assertNotNull(operation);
+        return ProtosStandardIntegerProtocol.tryExecuteCanonicalOperation(
+                operation,
+                receiver,
+                new Object[] {argument},
+                prelude);
+    }
+
+    private static ProtosPrelude corePrelude() throws IOException {
+        return new ProtosCoreBootstrap().bootstrap(Path.of("protos", "lib", "core"));
+    }
+}

@@ -3,9 +3,9 @@
     xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>com.guillermomolina</groupId>
+    <groupId>com.protoslang</groupId>
     <artifactId>protos</artifactId>
-    <version>0.5.2-SNAPSHOT</version>
+    <version>0.5.3-SNAPSHOT</version>
     <packaging>jar</packaging>
 
     <name>Protos</name>
@@ -179,7 +179,7 @@
                     <forceCreation>true</forceCreation>
                     <archive>
                         <manifest>
-                            <mainClass>com.guillermomolina.protos.cli.ProtosCli</mainClass>
+                            <mainClass>com.protoslang.protos.cli.ProtosCli</mainClass>
                             <addDefaultImplementationEntries>true</addDefaultImplementationEntries>
                         </manifest>
                     </archive>
@@ -314,7 +314,7 @@
                             <transformers>
                                 <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
                                 <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
-                                    <mainClass>com.guillermomolina.protos.cli.ProtosCli</mainClass>
+                                    <mainClass>com.protoslang.protos.cli.ProtosCli</mainClass>
                                     <manifestEntries>
                                         <Implementation-Version>${project.version}</Implementation-Version>
                                         <Multi-Release>true</Multi-Release>
@@ -423,7 +423,7 @@
                                         </javac>
                                         <copy todir="${protos.native.classes}/META-INF/services">
                                             <fileset dir="${project.basedir}/providers/ffm/src/main/resources/META-INF/services"
-                                                     includes="com.guillermomolina.protos.spi.foreign.ProtosForeignProviderPlugin"/>
+                                                     includes="com.protoslang.protos.spi.foreign.ProtosForeignProviderPlugin"/>
                                         </copy>
                                     </target>
                                 </configuration>
@@ -461,7 +461,7 @@
                             </execution>
                         </executions>
                         <configuration>
-                            <mainClass>com.guillermomolina.protos.cli.ProtosCli</mainClass>
+                            <mainClass>com.protoslang.protos.cli.ProtosCli</mainClass>
                             <imageName>protos</imageName>
                             <outputDirectory>${project.build.directory}/native</outputDirectory>
                             <!--
@@ -494,7 +494,7 @@
                                     static java.lang.ref.Cleaner, which must not
                                     be stored in the image heap.
                                 -->
-                                <buildArg>--initialize-at-run-time=com.guillermomolina.protos.execution.ProtosNioCapturedTreeFilesystemBackend</buildArg>
+                                <buildArg>--initialize-at-run-time=com.protoslang.protos.execution.ProtosNioCapturedTreeFilesystemBackend</buildArg>
                             </buildArgs>
                         </configuration>
                     </plugin>
@@ -677,7 +677,7 @@
                                      static initializer opens an Engine/Context, which must never
                                      run in the image builder (it would retain the builder's
                                      thread through Engine.ENGINES). Production policy unchanged. -->
-                                <buildArg>--initialize-at-run-time=com.guillermomolina.protos.execution.ProtosTestExecutionSupport</buildArg>
+                                <buildArg>--initialize-at-run-time=com.protoslang.protos.execution.ProtosTestExecutionSupport</buildArg>
                                 <buildArg>${protos.native.tls.optimization}</buildArg>
                             </buildArgs>
                         </configuration>

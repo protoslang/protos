@@ -213,7 +213,7 @@ printf 'ARGS=%s\\n' "$*"
         self.assertIn(f"PROTOS_HOME={root}", result.stdout)
         self.assertIn("PROTOS_IMPLEMENTATION_VERSION=<unset>", result.stdout)
         self.assertIn(
-            "com.guillermomolina.protos.cli.ProtosCli --help",
+            "com.protoslang.protos.cli.ProtosCli --help",
             result.stdout,
         )
 

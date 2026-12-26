@@ -28,7 +28,7 @@ the specific language governing rights and limitations under the License.
     xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>com.guillermomolina</groupId>
+    <groupId>com.protoslang</groupId>
     <artifactId>protos-core-resource-packaging-fixture</artifactId>
     <version>0</version>
     <packaging>pom</packaging>

@@ -52,6 +52,14 @@ and runs an external application with exactly that class path, outside the
 checkout. No Maven coordinates for consuming Protos as a library dependency are
 documented here; none are verified as published.
 
+## Updating an application written for Protos 0.4
+
+Protos 0.5.0 moved its Java classes from `com.guillermomolina.protos` to
+`com.protoslang.protos`. The old names have no aliases. If your application
+imports Protos classes, such as `ProtosEmbeddedModules`, change the package in
+those imports and compile again. Code that uses only `org.graalvm.polyglot`
+needs no change.
+
 ## Minimal example
 
 ```java
@@ -266,7 +274,7 @@ Everything above is ordinary Polyglot embedding: each `eval` is a direct entry
 that evaluates source and returns its result, and that does not change. A Java
 host that instead wants the RootActor itself to be a long-lived message service
 (D225-B1, `spec/concurrency/ACTORS.md` §32) opts in explicitly with
-`com.guillermomolina.protos.execution.ProtosRootActorServiceSession` from
+`com.protoslang.protos.execution.ProtosRootActorServiceSession` from
 `protos.jar`. It is a separate host API, not a `Context` option, and the
 `protos` command line does not offer it.
 
@@ -373,14 +381,14 @@ Everything on this page applies to the portable JVM runtime only.
 
 Implementation and evidence:
 
-- [`ProtosLanguage.java`](../../../src/main/java/com/guillermomolina/protos/execution/host/embedding/ProtosLanguage.java)
+- [`ProtosLanguage.java`](../../../src/main/java/com/protoslang/protos/execution/host/embedding/ProtosLanguage.java)
   (`protos.CoreRoot` option, binding scope, Context close);
 - [`dist/Plat054EmbeddingProbe.java`](../../../dist/Plat054EmbeddingProbe.java)
   and [`dist/smoke/smoke_polyglot_embedding.sh`](../../../dist/smoke/smoke_polyglot_embedding.sh)
   (external application against the distributed JAR);
-- [`ProtosEmbeddingLifecycleTest.java`](../../../src/test/java/com/guillermomolina/protos/execution/integration/interop/ProtosEmbeddingLifecycleTest.java),
-  [`ProtosEmbeddedFilesystemTest.java`](../../../src/test/java/com/guillermomolina/protos/execution/integration/filesystem/ProtosEmbeddedFilesystemTest.java),
-  and [`ProtosEmbeddedNetworkTest.java`](../../../src/test/java/com/guillermomolina/protos/execution/integration/network/ProtosEmbeddedNetworkTest.java).
+- [`ProtosEmbeddingLifecycleTest.java`](../../../src/test/java/com/protoslang/protos/execution/integration/interop/ProtosEmbeddingLifecycleTest.java),
+  [`ProtosEmbeddedFilesystemTest.java`](../../../src/test/java/com/protoslang/protos/execution/integration/filesystem/ProtosEmbeddedFilesystemTest.java),
+  and [`ProtosEmbeddedNetworkTest.java`](../../../src/test/java/com/protoslang/protos/execution/integration/network/ProtosEmbeddedNetworkTest.java).
 
 Normative specification:
 
@@ -449,7 +457,7 @@ try (Context context = Context.newBuilder("protos")
         .option("protos.AllowExecution", "true")
         .allowCreateProcess(true)
         .allowIO(IOAccess.NONE) // execution needs no guest file access
-        .processHandler(new com.guillermomolina.protos.execution.ProtosPosixProcessHandler())
+        .processHandler(new com.protoslang.protos.execution.ProtosPosixProcessHandler())
         .build()) {
     context.eval("protos", "child: execution.start(\"/bin/echo\", [\"hi\"], Map(), null)\n");
 }

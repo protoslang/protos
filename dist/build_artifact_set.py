@@ -51,7 +51,7 @@ KIND_D067 = "stdlib-documentation-coverage"
 
 D064_FORMAT_NAME = "protos-documentation"
 D064_EXTRACTOR = (
-    "com.guillermomolina.protos.documentation."
+    "com.protoslang.protos.documentation."
     "ProtosStandardLibraryDocumentationExtractor"
 )
 

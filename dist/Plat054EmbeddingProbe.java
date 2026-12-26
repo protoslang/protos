@@ -15,7 +15,7 @@
  * the specific language governing rights and limitations under the License.
  */
 
-import com.guillermomolina.protos.execution.ProtosEmbeddedModules;
+import com.protoslang.protos.execution.ProtosEmbeddedModules;
 import java.util.Map;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;

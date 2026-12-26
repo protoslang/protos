@@ -235,7 +235,7 @@ Memory downcalls of the C library `syscall` function:
 - The Native Image build relies on FFM support, enabled by default in GraalVM
   25, passes `--enable-native-access=ALL-UNNAMED` and registers the
   single downcall descriptor in
-  `src/main/resources/META-INF/native-image/com.guillermomolina/protos/reachability-metadata.json`
+  `src/main/resources/META-INF/native-image/com.protoslang/protos/reachability-metadata.json`
   (`foreign.downcalls`, with `firstVariadicArg: 1` and `captureCallState`).
 - No JNI library, C source, compiler or `.so` is built, shipped or needed on
   the target system, and the Native executable still needs no installed JVM.

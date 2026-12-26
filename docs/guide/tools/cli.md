@@ -6,7 +6,7 @@ how the Native and portable JVM distributions differ. `protos --help` prints
 the same command summary.
 
 The dispatch code is
-[`ProtosCli.java`](../../../src/main/java/com/guillermomolina/protos/cli/ProtosCli.java).
+[`ProtosCli.java`](../../../src/main/java/com/protoslang/protos/cli/ProtosCli.java).
 
 ## Commands at a glance
 

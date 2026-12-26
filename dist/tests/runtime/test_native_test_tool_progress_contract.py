@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parents[3]
 
 AUTHORITATIVE = (
     ROOT
-    / "src/test/java/com/guillermomolina/protos/cli/"
+    / "src/test/java/com/protoslang/protos/cli/"
     "ProtosTestToolFileSelectionPublicIntegrationTest.java"
 )
 

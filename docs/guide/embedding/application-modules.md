@@ -14,7 +14,7 @@ Context there is no filesystem or classpath search for such modules. The host
 supplies them explicitly through:
 
 ```java
-com.guillermomolina.protos.execution.ProtosEmbeddedModules
+com.protoslang.protos.execution.ProtosEmbeddedModules
         .install(Context context, Map<String, String> modules)
 ```
 
@@ -54,7 +54,7 @@ own Actor, name it by its exact `app:` identity.
 ## Example
 
 ```java
-import com.guillermomolina.protos.execution.ProtosEmbeddedModules;
+import com.protoslang.protos.execution.ProtosEmbeddedModules;
 import java.util.Map;
 import org.graalvm.polyglot.Context;
 
@@ -194,11 +194,11 @@ Supplying code grants no authority. A catalog module:
 
 Implementation and evidence:
 
-- [`ProtosEmbeddedModules.java`](../../../src/main/java/com/guillermomolina/protos/execution/modules/ProtosEmbeddedModules.java)
+- [`ProtosEmbeddedModules.java`](../../../src/main/java/com/protoslang/protos/execution/modules/ProtosEmbeddedModules.java)
   (public API and Javadoc);
-- [`ProtosApplicationModuleResolver.java`](../../../src/main/java/com/guillermomolina/protos/execution/modules/ProtosApplicationModuleResolver.java)
+- [`ProtosApplicationModuleResolver.java`](../../../src/main/java/com/protoslang/protos/execution/modules/ProtosApplicationModuleResolver.java)
   (exact catalog lookup in front of the Standard Library resolver);
-- [`ProtosEmbeddedModulesTest.java`](../../../src/test/java/com/guillermomolina/protos/execution/modules/ProtosEmbeddedModulesTest.java)
+- [`ProtosEmbeddedModulesTest.java`](../../../src/test/java/com/protoslang/protos/execution/modules/ProtosEmbeddedModulesTest.java)
   (identity, cycles, retry, Actor-local instances, installation order,
   atomicity, shared Engines, authority);
 - [`dist/Plat054EmbeddingProbe.java`](../../../dist/Plat054EmbeddingProbe.java)

@@ -37,9 +37,9 @@ DONE = ("[engine] opt done   id=12   ProtosBytecodeRootNodeGen@1a2b |Tier 2|Time
 OUTPUT = "600\n200\n"
 GENERATED_FAILURE = """[engine] opt failed id=7    work                    |Tier 2|Time   300|Reason: jdk.graal.compiler.core.common.PermanentBailoutException: Partial evaluation did not reduce value to a constant, is a regular compiler node: 36664|Pi
 	at com.oracle.truffle.api.CompilerAsserts.partialEvaluationConstant(CompilerAsserts.java:111)
-	at com.guillermomolina.protos.execution.ProtosBytecodeRootNodeGen$CachedBytecodeNode.continueAt(ProtosBytecodeRootNodeGen.java:6389)"""
+	at com.protoslang.protos.execution.ProtosBytecodeRootNodeGen$CachedBytecodeNode.continueAt(ProtosBytecodeRootNodeGen.java:6389)"""
 OTHER_PE_FAILURE = """[engine] opt failed id=8    other                   |Tier 2|Reason: PermanentBailoutException: Partial evaluation did not reduce value to a constant
-	at com.guillermomolina.protos.execution.LocalRangeAccessor.read(LocalRangeAccessor.java:10)"""
+	at com.protoslang.protos.execution.LocalRangeAccessor.read(LocalRangeAccessor.java:10)"""
 GRAPH_TOO_BIG = """[engine] opt failed id=9    big                     |Tier 2|Reason: jdk.graal.compiler.truffle.GraphTooBigBailoutException: Graph too big to safely compile
 	at somewhere"""
 

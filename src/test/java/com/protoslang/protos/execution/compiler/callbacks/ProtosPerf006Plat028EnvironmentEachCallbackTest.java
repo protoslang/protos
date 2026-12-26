@@ -1,0 +1,290 @@
+/*
+ * THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+ * ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+ * DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+ * DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+ * OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+ * THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+ * OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+ * THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+ * FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+ * https://github.com/protoslang/protos
+ *
+ * Software distributed under the License is distributed on an "AS IS" basis,
+ * WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+ * the specific language governing rights and limitations under the License.
+ */
+package com.protoslang.protos.execution;
+
+import com.protoslang.protos.execution.ProtosTestFrontend;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.protoslang.protos.runtime.ProtosActivation;
+import com.protoslang.protos.runtime.ProtosActorExecutionDomain;
+import com.protoslang.protos.runtime.ProtosActorModuleState;
+import com.protoslang.protos.runtime.ProtosClosureValue;
+import com.protoslang.protos.runtime.ProtosEnvironmentValue;
+import com.protoslang.protos.runtime.ProtosFutureValue;
+import com.protoslang.protos.runtime.ProtosNullValue;
+import com.protoslang.protos.runtime.ProtosObjectValue;
+import com.protoslang.protos.runtime.ProtosPrelude;
+import com.protoslang.protos.runtime.ProtosProcessRuntime;
+import com.protoslang.protos.runtime.ProtosStringValue;
+import com.protoslang.protos.runtime.ProtosTask;
+import com.protoslang.protos.semantic.Canonicalizer;
+import com.protoslang.protos.semantic.ast.CanonicalSequence;
+import com.oracle.truffle.api.TruffleLanguage.LanguageReference;
+import com.oracle.truffle.api.source.Source;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.graalvm.polyglot.Context;
+import org.junit.jupiter.api.Test;
+
+final class ProtosPerf006Plat028EnvironmentEachCallbackTest {
+    private static final LanguageReference<ProtosLanguage> LANGUAGE_REF =
+            LanguageReference.create(ProtosLanguage.class);
+
+    @Test
+    void environmentEachOwnsSortedSuspendingCallbackLoopInsideCPrime() throws Exception {
+        try (LanguageScope scope = languageScope()) {
+            ProtosPrelude prelude = core();
+            ProtosActorExecutionDomain domain = new ProtosActorExecutionDomain();
+            ProtosActivation module = activation(prelude, domain);
+            ProtosEnvironmentValue environment =
+                    environment(
+                            prelude,
+                            ProtosStandardEnvironmentProtocol.createPrototype(),
+                            List.of(
+                                    new ProtosEnvironmentValue.NativeEntry("B", "two"),
+                                    new ProtosEnvironmentValue.NativeEntry("A", "one")));
+            ProtosFutureValue gate =
+                    new ProtosFutureValue(prelude.futurePrototype(), domain);
+            AtomicInteger callbacks = new AtomicInteger();
+            List<String> names = new ArrayList<>();
+            List<String> values = new ArrayList<>();
+
+            module.context().createLocalSlot("environment", environment);
+            module.context().createLocalSlot("gate", gate);
+            module.context().createLocalSlot(
+                    "probe",
+                    ProtosClosureValue.externalClosure(
+                            (activation, supplied) -> {
+                                callbacks.incrementAndGet();
+                                names.add(((ProtosStringValue) supplied.get(0)).value());
+                                values.add(((ProtosStringValue) supplied.get(1)).value());
+                                return ProtosNullValue.INSTANCE;
+                            }));
+
+            ProtosTask task =
+                    execute(
+                            domain,
+                            module,
+                            lowerRoot(
+                                    scope.language(),
+                                    "environment.each((name, value) => { probe(name, value)\ngate.value() })",
+                                    "perf006-plat028-environment-each-suspend.protos"));
+
+            assertTrue(domain.dispatchOne());
+            assertEquals(ProtosTask.State.SUSPENDED, task.state());
+            assertEquals(1, callbacks.get());
+            assertEquals(List.of("A"), names);
+            assertEquals(List.of("one"), values);
+
+            assertTrue(gate.resolve(ProtosNullValue.INSTANCE, module));
+            assertTrue(domain.dispatchOne());
+
+            assertEquals(ProtosTask.State.COMPLETED, task.state());
+            assertSame(environment, task.result().orElseThrow());
+            assertEquals(2, callbacks.get());
+            assertEquals(List.of("A", "B"), names);
+            assertEquals(List.of("one", "two"), values);
+        }
+
+        System.out.println("PERF006_PLAT028_ENVIRONMENT_EACH_SUSPEND_RESUME=PASS");
+        System.out.println("PERF006_PLAT028_ENVIRONMENT_EACH_COMPLETED_PREFIX_REPLAY=NO");
+        System.out.println("PERF006_PLAT028_ENVIRONMENT_EACH_SORTED_ORDER=PASS");
+        System.out.println("PERF006_PLAT028_ENVIRONMENT_EACH_RESULT_RECEIVER_IDENTITY=PASS");
+    }
+
+    @Test
+    void environmentEachPrevalidatesWholePortableSnapshotBeforeFirstCallback()
+            throws Exception {
+        try (LanguageScope scope = languageScope()) {
+            ProtosPrelude prelude = core();
+            ProtosActorExecutionDomain domain = new ProtosActorExecutionDomain();
+            ProtosActivation module = activation(prelude, domain);
+            String invalidUnicode = String.valueOf((char) 0xD800);
+            ProtosEnvironmentValue environment =
+                    environment(
+                            prelude,
+                            ProtosStandardEnvironmentProtocol.createPrototype(),
+                            List.of(
+                                    new ProtosEnvironmentValue.NativeEntry("A", "ok"),
+                                    new ProtosEnvironmentValue.NativeEntry("B", invalidUnicode)));
+            AtomicInteger callbacks = new AtomicInteger();
+
+            module.context().createLocalSlot("environment", environment);
+            module.context().createLocalSlot(
+                    "probe",
+                    ProtosClosureValue.externalClosure(
+                            (activation, supplied) -> {
+                                callbacks.incrementAndGet();
+                                return ProtosNullValue.INSTANCE;
+                            }));
+
+            ProtosTask task =
+                    execute(
+                            domain,
+                            module,
+                            lowerRoot(
+                                    scope.language(),
+                                    "environment.each((name, value) => probe(name, value))",
+                                    "perf006-plat028-environment-each-prevalidation.protos"));
+
+            assertTrue(domain.dispatchOne());
+            assertEquals(ProtosTask.State.FAILED, task.state());
+            assertEquals(0, callbacks.get());
+        }
+
+        System.out.println("PERF006_PLAT028_ENVIRONMENT_EACH_WHOLE_SNAPSHOT_PREVALIDATION=PASS");
+        System.out.println("PERF006_PLAT028_ENVIRONMENT_EACH_CALLBACK_BEFORE_VALIDATION=NO");
+    }
+
+    @Test
+    void canonicalRecognitionRejectsCopiedStandardEachAtAnotherHome() throws Exception {
+        ProtosPrelude prelude = core();
+        ProtosObjectValue canonicalHome =
+                ProtosStandardEnvironmentProtocol.createPrototype();
+        ProtosClosureValue each =
+                (ProtosClosureValue) canonicalHome.readLocalSlot("each").orElseThrow();
+
+        ProtosEnvironmentValue canonical =
+                environment(
+                        prelude,
+                        canonicalHome,
+                        List.of(new ProtosEnvironmentValue.NativeEntry("A", "one")));
+
+        ProtosObjectValue aliasHome =
+                new ProtosObjectValue(ProtosObjectValue.rootObject());
+        aliasHome.createLocalSlot("each", each);
+        aliasHome.freeze();
+        ProtosEnvironmentValue aliased =
+                environment(
+                        prelude,
+                        aliasHome,
+                        List.of(new ProtosEnvironmentValue.NativeEntry("A", "one")));
+
+        assertTrue(
+                ProtosStandardEnvironmentProtocol.isCanonicalStandardEachSelection(
+                        each, canonical, canonicalHome));
+        assertFalse(
+                ProtosStandardEnvironmentProtocol.isCanonicalStandardEachSelection(
+                        each, canonical, aliasHome));
+        assertFalse(
+                ProtosStandardEnvironmentProtocol.isCanonicalStandardEachSelection(
+                        each, aliased, aliasHome));
+
+        System.out.println("PERF006_PLAT028_ENVIRONMENT_EACH_EXACT_HOME=PASS");
+        System.out.println("PERF006_PLAT028_ENVIRONMENT_EACH_COPIED_HOME_PRIVILEGE=NO");
+    }
+
+    private static ProtosEnvironmentValue environment(
+            ProtosPrelude prelude,
+            ProtosObjectValue prototype,
+            List<ProtosEnvironmentValue.NativeEntry> entries) {
+        ProtosProcessRuntime process =
+                new ProtosProcessRuntime(prelude.actorRefPrototypeForRuntime());
+        assertEquals(
+                ProtosProcessRuntime.EnvironmentSnapshotState.AVAILABLE,
+                process.establishEnvironmentForRuntime(
+                        prototype,
+                        exactDomain(),
+                        entries));
+        return process.environmentSnapshotForRuntime().orElseThrow();
+    }
+
+    private static ProtosEnvironmentValue.NativeNameDomain exactDomain() {
+        return new ProtosEnvironmentValue.NativeNameDomain() {
+            @Override
+            public boolean sameCapturedName(String left, String right) {
+                return left.equals(right);
+            }
+
+            @Override
+            public boolean isQueryRepresentable(String name) {
+                return !name.contains("=") && name.indexOf('\0') < 0;
+            }
+
+            @Override
+            public boolean matchesQuery(String captured, String query) {
+                return captured.equals(query);
+            }
+        };
+    }
+
+    private static ProtosTask execute(
+            ProtosActorExecutionDomain domain,
+            ProtosActivation activation,
+            ProtosBytecodeRootNode root) {
+        return domain.createTask(
+                null,
+                current ->
+                        ProtosBytecodeTaskExecution.execute(
+                                current, root.getCallTarget(), activation));
+    }
+
+    private static LanguageScope languageScope() {
+        Context context = Context.newBuilder(ProtosLanguage.ID).allowCreateThread(true).build();
+        context.initialize(ProtosLanguage.ID);
+        context.enter();
+        return new LanguageScope(context, LANGUAGE_REF.get(null));
+    }
+
+    private static ProtosPrelude core() throws Exception {
+        return new ProtosCoreBootstrap().bootstrap(Path.of("protos", "lib", "core"));
+    }
+
+    private static ProtosActivation activation(
+            ProtosPrelude prelude,
+            ProtosActorExecutionDomain domain) {
+        return prelude.newModuleActivation(
+                new ProtosActorModuleState(),
+                null,
+                prelude.newExecutionContext(),
+                domain);
+    }
+
+    private static CanonicalSequence canonicalize(String characters) {
+        return (CanonicalSequence)
+                new Canonicalizer()
+                        .canonicalize(ProtosTestFrontend.parse(characters));
+    }
+
+    private static Source source(String characters, String name) throws Exception {
+        return Source.newBuilder(ProtosLanguage.ID, characters, name).build();
+    }
+
+    private static ProtosBytecodeRootNode lowerRoot(
+            ProtosLanguage language,
+            String characters,
+            String sourceName)
+            throws Exception {
+        Source source = source(characters, sourceName);
+        return new CanonicalToBytecodeLowerer(language, source)
+                .lowerRoot(canonicalize(characters));
+    }
+
+    private record LanguageScope(Context context, ProtosLanguage language)
+            implements AutoCloseable {
+        @Override
+        public void close() {
+            context.leave();
+            context.close();
+        }
+    }
+}

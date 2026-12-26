@@ -101,7 +101,7 @@ METHODS_END = "End Print Runtime Compile Methods"
 TREE_START = "Start Print Runtime Compile Call Tree"
 TREE_END = "End Print Runtime Compile Call Tree"
 PROTOS_ROOT_MARKER = "ProtosBytecodeRootNodeGen"
-PROTOS_PACKAGE = "com.guillermomolina.protos"
+PROTOS_PACKAGE = "com.protoslang.protos"
 ANALYSIS_MARKER_RE = re.compile(r"Performing analysis")
 NATIVE_IMAGE_MARKER_RE = re.compile(r"GraalVM Native Image|native-image|native-maven-plugin")
 # Evidence that the Native Image builder itself started (not merely Maven).

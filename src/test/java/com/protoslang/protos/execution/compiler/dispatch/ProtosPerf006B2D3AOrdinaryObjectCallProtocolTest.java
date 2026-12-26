@@ -1,0 +1,278 @@
+/*
+ * THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+ * ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+ * DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+ * DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+ * OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+ * THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+ * OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+ * THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+ * FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+ * https://github.com/protoslang/protos
+ *
+ * Software distributed under the License is distributed on an "AS IS" basis,
+ * WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+ * the specific language governing rights and limitations under the License.
+ */
+
+package com.protoslang.protos.execution;
+
+import com.protoslang.protos.execution.ProtosTestFrontend;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.protoslang.protos.runtime.ProtosActivation;
+import com.protoslang.protos.runtime.ProtosClosureValue;
+import com.protoslang.protos.runtime.ProtosNullValue;
+import com.protoslang.protos.runtime.ProtosObjectValue;
+import com.protoslang.protos.runtime.ProtosPrelude;
+import com.protoslang.protos.runtime.ProtosSignalException;
+import com.protoslang.protos.semantic.Canonicalizer;
+import com.protoslang.protos.semantic.ast.CanonicalClosure;
+import com.protoslang.protos.semantic.ast.CanonicalSequence;
+import com.protoslang.protos.source.SourceSpan;
+import com.oracle.truffle.api.TruffleLanguage.LanguageReference;
+import com.oracle.truffle.api.bytecode.BytecodeConfig;
+import com.oracle.truffle.api.bytecode.BytecodeRootNodes;
+import com.oracle.truffle.api.bytecode.ContinuationResult;
+import com.oracle.truffle.api.source.Source;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
+import org.graalvm.polyglot.Context;
+import org.junit.jupiter.api.Test;
+
+final class ProtosPerf006B2D3AOrdinaryObjectCallProtocolTest {
+    private static final LanguageReference<ProtosLanguage> LANGUAGE_REF =
+            LanguageReference.create(ProtosLanguage.class);
+
+    @Test
+    void localNativeCallSlotUsesOriginalReceiverAndSlotHome()
+            throws Exception {
+        try (Context context = Context.newBuilder(ProtosLanguage.ID).build()) {
+            context.initialize(ProtosLanguage.ID);
+            context.enter();
+            try {
+                ProtosLanguage language = LANGUAGE_REF.get(null);
+                ProtosActivation module = moduleActivation();
+                ProtosObjectValue callable =
+                        new ProtosObjectValue(ProtosObjectValue.rootObject());
+                ProtosObjectValue marker =
+                        new ProtosObjectValue(ProtosObjectValue.rootObject());
+                AtomicReference<ProtosActivation> seen =
+                        new AtomicReference<>();
+
+                callable.createLocalSlot(
+                        "call",
+                        ProtosClosureValue.externalClosure(
+                                (activation, supplied) -> {
+                                    seen.set(activation);
+                                    return supplied.get(0);
+                                }));
+                module.context().createLocalSlot("callable", callable);
+                module.context().createLocalSlot("marker", marker);
+
+                Object result =
+                        execute(
+                                language,
+                                module,
+                                "callable(marker)",
+                                "perf006-b2d3a-local-call.protos");
+
+                assertSame(marker, result);
+                ProtosActivation activation = seen.get();
+                assertSame(callable, activation.receiver());
+                assertSame(
+                        callable,
+                        activation.methodHome().orElseThrow());
+            } finally {
+                context.leave();
+            }
+        }
+
+        System.out.println("PERF006_B2D3A_LOCAL_CALL_SLOT=PASS");
+        System.out.println("PERF006_B2D3A_CALL_RECEIVER_HOME=PASS");
+    }
+
+
+    @Test
+    void nearerNonClosureCallShadowsInheritedCallableSlot()
+            throws Exception {
+        try (Context context = Context.newBuilder(ProtosLanguage.ID).build()) {
+            context.initialize(ProtosLanguage.ID);
+            context.enter();
+            try {
+                ProtosLanguage language = LANGUAGE_REF.get(null);
+                ProtosActivation module = moduleActivation();
+                ProtosObjectValue owner =
+                        new ProtosObjectValue(ProtosObjectValue.rootObject());
+                ProtosObjectValue callable =
+                        new ProtosObjectValue(owner);
+                ProtosObjectValue nonClosure =
+                        new ProtosObjectValue(ProtosObjectValue.rootObject());
+
+                owner.createLocalSlot(
+                        "call",
+                        ProtosClosureValue.externalClosure(
+                                (activation, supplied) ->
+                                        ProtosNullValue.INSTANCE));
+                callable.createLocalSlot("call", nonClosure);
+                module.context().createLocalSlot("callable", callable);
+
+                assertThrows(
+                        ProtosSignalException.class,
+                        () ->
+                                execute(
+                                        language,
+                                        module,
+                                        "callable()",
+                                        "perf006-b2d3a-shadow.protos"));
+            } finally {
+                context.leave();
+            }
+        }
+
+        System.out.println("PERF006_B2D3A_NEAREST_CALL_SHADOWING=PASS");
+        System.out.println("PERF006_B2D3A_NON_CLOSURE_CALL_FAILS=PASS");
+    }
+
+    @Test
+    void defaultCallUsesSameOrdinaryObjectCallProtocol()
+            throws Exception {
+        try (Context context = Context.newBuilder(ProtosLanguage.ID).build()) {
+            context.initialize(ProtosLanguage.ID);
+            context.enter();
+            try {
+                ProtosLanguage language = LANGUAGE_REF.get(null);
+                ProtosActivation module = moduleActivation();
+                ProtosObjectValue callable =
+                        new ProtosObjectValue(ProtosObjectValue.rootObject());
+                ProtosObjectValue marker =
+                        new ProtosObjectValue(ProtosObjectValue.rootObject());
+
+                callable.createLocalSlot(
+                        "call",
+                        ProtosClosureValue.externalClosure(
+                                (activation, supplied) -> marker));
+                module.context().createLocalSlot("callable", callable);
+
+                String characters =
+                        "(value: callable()) => { value }";
+                Source source =
+                        Source.newBuilder(
+                                        ProtosLanguage.ID,
+                                        characters,
+                                        "perf006-b2d3a-default-call.protos")
+                                .build();
+                CanonicalClosure definition =
+                        closureDefinition(characters);
+                ProtosClosureValue semantic =
+                        semanticClosure(
+                                definition,
+                                ProtosClosureExecutionPlan.bytecode(
+                                        definition,
+                                        language,
+                                        source),
+                                module);
+                ProtosActivation invocation =
+                        ProtosActivation.forClosureInvocation(
+                                semantic,
+                                List.of(),
+                                module.prelude().orElseThrow(),
+                                module.actorModuleState(),
+                                module.currentModuleKey().orElse(null),
+                                module.executionDomain());
+
+                Object result =
+                        new ProtosBytecodeClosureExecutionPlan(
+                                        definition,
+                                        language,
+                                        source)
+                                .executeActivation(invocation);
+
+                assertSame(marker, result);
+                // The body `{ value }` returns the default-bound value, which is
+                // the guest evidence; the unobserved invocation Context keeps
+                // its bindings frame-native and is not read from Java.
+            } finally {
+                context.leave();
+            }
+        }
+
+        System.out.println("PERF006_B2D3A_DEFAULT_OBJECT_CALL_PROTOCOL=PASS");
+    }
+
+
+
+    private static Object execute(
+            ProtosLanguage language,
+            ProtosActivation module,
+            String characters,
+            String sourceName)
+            throws Exception {
+        Source source =
+                Source.newBuilder(
+                                ProtosLanguage.ID,
+                                characters,
+                                sourceName)
+                        .build();
+        return new CanonicalToBytecodeLowerer(
+                        language,
+                        source)
+                .lowerRoot(canonicalize(characters))
+                .getCallTarget()
+                .call(module);
+    }
+
+    private static ProtosClosureValue semanticClosure(
+            CanonicalClosure definition,
+            ProtosClosureExecutionPlan plan,
+            ProtosActivation creator) {
+        return new ProtosClosureValue(
+                definition,
+                creator.lexicalContextsForClosureCapture(),
+                creator.receiver(),
+                creator.methodHome().orElse(null),
+                creator.returnHome().orElse(null),
+                creator.prelude().orElseThrow(),
+                plan);
+    }
+
+    private static CanonicalClosure closureDefinition(String characters) {
+        return assertInstanceOf(
+                CanonicalClosure.class,
+                canonicalize(characters).expressions().get(0));
+    }
+
+    private static CanonicalSequence canonicalize(String characters) {
+        return (CanonicalSequence)
+                new Canonicalizer()
+                        .canonicalize(
+                                ProtosTestFrontend.parse(characters));
+    }
+
+    private static ProtosActivation moduleActivation() {
+        ProtosObjectValue contextPrototype =
+                new ProtosObjectValue(ProtosObjectValue.rootObject());
+        ProtosObjectValue bindings =
+                new ProtosObjectValue(contextPrototype);
+        bindings.createLocalSlot("Context", contextPrototype);
+        bindings.createLocalSlot(
+                "Error",
+                new ProtosObjectValue(
+                        ProtosObjectValue.rootObject()));
+        bindings.createLocalSlot(
+                "Array",
+                new ProtosObjectValue(
+                        ProtosObjectValue.rootObject()));
+        bindings.freeze();
+        return new ProtosPrelude(
+                        bindings,
+                        contextPrototype)
+                .newModuleActivation();
+    }
+
+
+}

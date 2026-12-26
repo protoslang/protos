@@ -17,6 +17,16 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.3
+
+- **Breaking for Java code:** I229: Rename the Java package root from
+  `com.guillermomolina.protos` to `com.protoslang.protos`, and the Maven groupId
+  from `com.guillermomolina` to `com.protoslang`. There are no aliases for the old
+  names. Java applications that import Protos classes must update those imports
+  and compile again. Foreign providers must also rename their service file to
+  `META-INF/services/com.protoslang.protos.spi.foreign.ProtosForeignProviderPlugin`.
+  Protos programs are not affected.
+
 ## 0.5.2
 
 - Add lessons on choosing the exit status of a program and on text operations,

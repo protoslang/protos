@@ -822,7 +822,7 @@ class TestToolTuiPlanTest(unittest.TestCase):
             operations["I202_TEST_TOOL_TUI_NO_TTY"]()
         repository.assert_called_once()
         payload = repository.call_args.args[0]
-        self.assertEqual("com.guillermomolina.protos.cli.ProtosCli", payload[-3])
+        self.assertEqual("com.protoslang.protos.cli.ProtosCli", payload[-3])
         self.assertEqual(["--foreign-provider-path", "/provider.jar"], payload[-2:])
         self.assertNotIn(str(Path("/installed/bin/protos")), payload)
         self.assertEqual(Path("/installed"), repository.call_args.args[1])

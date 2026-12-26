@@ -46,7 +46,7 @@ SPEC = importlib.util.spec_from_file_location(
 HELPER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(HELPER)
 
-SHADOW_SOURCE = "src/main/java/com/guillermomolina/protos/Shadow.java"
+SHADOW_SOURCE = "src/main/java/com/protoslang/protos/Shadow.java"
 
 
 def report(key, value):
@@ -251,7 +251,7 @@ class PublicationValidationTest(unittest.TestCase):
 
     def test_shared_path_runs_full(self):
         candidate = self.commit_files({
-            "src/main/java/com/guillermomolina/protos/Probe.java": "final class Probe {}\n",
+            "src/main/java/com/protoslang/protos/Probe.java": "final class Probe {}\n",
         })
         self.assertEqual(0, self.run_helper(candidate))
         self.assertEqual([], self.maven_calls())
@@ -284,7 +284,7 @@ class PublicationValidationTest(unittest.TestCase):
 
     def test_top_level_closure_without_tool_change_runs_full(self):
         candidate = self.commit_files({
-            "src/main/java/com/guillermomolina/protos/Probe.java": "final class Probe {}\n",
+            "src/main/java/com/protoslang/protos/Probe.java": "final class Probe {}\n",
         })
         self.assertEqual(0, self.run_helper(candidate, top_level=True))
         self.assertEqual([], self.maven_calls())
@@ -292,7 +292,7 @@ class PublicationValidationTest(unittest.TestCase):
 
     def test_shared_plus_package_tool_change_runs_complete_suite(self):
         candidate = self.commit_files({
-            "src/main/java/com/guillermomolina/protos/Probe.java": "final class Probe {}\n",
+            "src/main/java/com/protoslang/protos/Probe.java": "final class Probe {}\n",
             "protos/tools/package/Probe.protos": "self\n",
         })
         self.assertEqual(0, self.run_helper(candidate))
@@ -329,7 +329,7 @@ require(true)
 
     def test_legacy_execution_regression_fails_before_maven(self):
         candidate = self.commit_files({
-            "src/main/java/com/guillermomolina/protos/LegacyProbe.java":
+            "src/main/java/com/protoslang/protos/LegacyProbe.java":
                 "final class LegacyProbe { ProtosExpressionNode node; }\n",
         })
         self.assertEqual(2, self.run_helper(candidate))
@@ -350,7 +350,7 @@ require(true)
 
     def test_full_make_failure_prevents_success(self):
         candidate = self.commit_files({
-            "src/main/java/com/guillermomolina/protos/Probe.java":
+            "src/main/java/com/protoslang/protos/Probe.java":
                 "final class Probe {}\n",
         })
         self.assertEqual(
@@ -420,7 +420,7 @@ require(true)
 
     def test_f3_proof_untracked_input_escapes_tracked_only_binding(self):
         candidate = self.commit_files({
-            "src/main/java/com/guillermomolina/protos/Probe.java":
+            "src/main/java/com/protoslang/protos/Probe.java":
                 "final class Probe {}\n",
         })
         self.untracked(SHADOW_SOURCE, "final class Shadow {}\n")
@@ -475,7 +475,7 @@ require(true)
 
     def test_f3_untracked_test_source_fails_closed(self):
         self.assert_untracked_fails_closed(
-            "src/test/java/com/guillermomolina/protos/ShadowTest.java")
+            "src/test/java/com/protoslang/protos/ShadowTest.java")
 
     def test_f3_untracked_protos_library_and_tool_fail_closed(self):
         self.assert_untracked_fails_closed("protos/lib/Shadow.protos")

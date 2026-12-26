@@ -91,7 +91,7 @@ NATIVE_INIT_ARGS := target/native-image-init.args
 NATIVE_TLS_TESTS_BIN := target/native-tests
 NATIVE_TLS_TEST_REPORTS := target/native-test-reports
 NATIVE_TLS_TEST_IDS := target/maven-surefire-plugin-test-ids
-NATIVE_TLS_TEST_PACKAGE := com.guillermomolina.protos.execution
+NATIVE_TLS_TEST_PACKAGE := com.protoslang.protos.execution
 NATIVE_TLS_TEST_CLASSES := ProtosTlsClientIntegrationTest ProtosTlsTrustTest
 
 # DAP tests own Graal tooling state and are not safe in the class-parallel lane.
@@ -645,7 +645,7 @@ restore-java-ci verify-java-ci:
 # the authoritative Java partition reports.
 prepare-java-test-dependencies:
 	$(MVN) $(MVN_FLAGS) \
-		'-Dtest=com.guillermomolina.protos.lexer.ProtosLexerTest#lexesExactlyTheSixReservedWords' \
+		'-Dtest=com.protoslang.protos.lexer.ProtosLexerTest#lexesExactlyTheSixReservedWords' \
 		-DfailIfNoTests=true \
 		-Dsurefire.failIfNoSpecifiedTests=true \
 		"-Dprotos.surefire.reports=$(abspath target/java-test-reports/maven-cache-probe)" \
@@ -883,7 +883,7 @@ FRONTEND_SEED_JAR = $(firstword $(shell ls -t target/protos-*.jar))
 frontend-seed:
 	java --enable-native-access=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow \
 		-cp "$(FRONTEND_SEED_JAR):target/runtime/*" \
-		com.guillermomolina.protos.execution.ProtosFrontendSeed \
+		com.protoslang.protos.execution.ProtosFrontendSeed \
 		protos/lib scripts/build/frontend-seed.bin
 
 test-protos-lib:

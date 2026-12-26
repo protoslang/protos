@@ -35,7 +35,7 @@ import build_ffm_provider
 from build_ffm_provider import BuildError, IMAGE_INFO, SERVICE
 
 SDK_API = "org.graalvm.sdk.nativeimage-25.6.5.1.jar"
-PROVIDER_CLASS = "com/guillermomolina/protos/ffm/FfmForeignProvider.class"
+PROVIDER_CLASS = "com/protoslang/protos/ffm/FfmForeignProvider.class"
 
 
 def write_jar(path: Path, entries: dict[str, bytes]) -> Path:
@@ -65,7 +65,7 @@ def fake_javac(root: Path) -> tuple[str, Path]:
 
 def installation(root: Path, sdk_jars: dict[str, bool]) -> Path:
     install = root / "protos-portable"
-    write_jar(install / "lib" / "protos.jar", {"com/guillermomolina/protos/spi/X.class": b"x"})
+    write_jar(install / "lib" / "protos.jar", {"com/protoslang/protos/spi/X.class": b"x"})
     write_jar(install / "lib" / "runtime" / "org.graalvm.sdk.graal-sdk-25.6.5.1.jar",
               {"org/graalvm/other/Other.class": b"x"})
     for name, holds in sdk_jars.items():

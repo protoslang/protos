@@ -101,7 +101,7 @@ class ValidationImpactTest(unittest.TestCase):
 
     def test_package_java_owned_test_is_local(self):
         self.assert_package([
-            "src/test/java/com/guillermomolina/protos/execution/"
+            "src/test/java/com/protoslang/protos/execution/"
             "ProtosPackageContentVerificationTest.java"
         ])
 
@@ -122,7 +122,7 @@ class ValidationImpactTest(unittest.TestCase):
 
     def test_test_tool_package_test_remains_test_tool_local_when_it_is_the_delta(self):
         self.assert_test_tool([
-            "src/test/java/com/guillermomolina/protos/execution/"
+            "src/test/java/com/protoslang/protos/execution/"
             "ProtosTestToolPackageExecutionEnvironmentTest.java"
         ])
 
@@ -136,29 +136,29 @@ class ValidationImpactTest(unittest.TestCase):
 
     def test_test_tool_java_owned_test_is_local(self):
         self.assert_test_tool([
-            "src/test/java/com/guillermomolina/protos/execution/"
+            "src/test/java/com/protoslang/protos/execution/"
             "ProtosTestToolSequentialRunnerTest.java"
         ])
 
     def test_test_tool_cli_owned_test_is_local(self):
         self.assert_test_tool([
-            "src/test/java/com/guillermomolina/protos/cli/"
+            "src/test/java/com/protoslang/protos/cli/"
             "ProtosTestToolCorpusRegistryTest.java"
         ])
 
     def test_test_tool_owned_production_sources_are_local(self):
         self.assert_test_tool([
-            "src/main/java/com/guillermomolina/protos/cli/"
+            "src/main/java/com/protoslang/protos/cli/"
             "ProtosTestCorpusRegistry.java"
         ])
         self.assert_test_tool([
-            "src/main/java/com/guillermomolina/protos/execution/"
+            "src/main/java/com/protoslang/protos/execution/"
             "ProtosTestToolCatalogAcquisitionFacility.java"
         ])
 
     def test_protos_cli_path_remains_shared_without_delta_proof(self):
         self.assert_full([
-            "src/main/java/com/guillermomolina/protos/cli/ProtosCli.java"
+            "src/main/java/com/protoslang/protos/cli/ProtosCli.java"
         ])
 
     def test_protos_cli_method_parser_is_fail_closed(self):
@@ -192,7 +192,7 @@ class ValidationImpactTest(unittest.TestCase):
                 "git", "-C", directory, "config", "user.name", "Validation Test"
             ])
             path = os.path.join(
-                directory, "src", "main", "java", "com", "guillermomolina",
+                directory, "src", "main", "java", "com", "protoslang",
                 "protos", "cli", "ProtosCli.java")
             os.makedirs(os.path.dirname(path))
             before = (
@@ -279,7 +279,7 @@ class ValidationImpactTest(unittest.TestCase):
 
     def test_shared_main_requires_full(self):
         self.assert_full([
-            "src/main/java/com/guillermomolina/protos/execution/modules/ProtosModuleRuntime.java"
+            "src/main/java/com/protoslang/protos/execution/modules/ProtosModuleRuntime.java"
         ])
 
     def test_shared_library_requires_full(self):
@@ -324,20 +324,20 @@ class ValidationImpactTest(unittest.TestCase):
 
     def test_top_level_closure_without_tool_change_forces_full(self):
         self.assert_full(
-            ["src/main/java/com/guillermomolina/protos/execution/modules/ProtosModuleRuntime.java"],
+            ["src/main/java/com/protoslang/protos/execution/modules/ProtosModuleRuntime.java"],
             closure=True,
         )
 
     def test_shared_plus_package_tool_change_requires_full_with_tools(self):
         self.assert_full([
-            "src/main/java/com/guillermomolina/protos/execution/modules/ProtosModuleRuntime.java",
+            "src/main/java/com/protoslang/protos/execution/modules/ProtosModuleRuntime.java",
             "protos/tools/package/LockDocument.protos",
         ])
 
     def test_rename_parser_keeps_old_and_new_paths(self):
         payload = (
             b"R100\0"
-            b"src/main/java/com/guillermomolina/protos/Shared.java\0"
+            b"src/main/java/com/protoslang/protos/Shared.java\0"
             b"protos/tools/package/Shared.protos\0"
         )
         paths = IMPACT.parse_name_status_z(payload)
@@ -360,8 +360,8 @@ class ValidationImpactTest(unittest.TestCase):
     # AUD007-B2: one taxonomy for commit deltas and untracked checkout input.
     def test_observability_shares_the_delta_taxonomy(self):
         observable = [
-            "src/main/java/com/guillermomolina/protos/Shadow.java",
-            "src/test/java/com/guillermomolina/protos/ShadowTest.java",
+            "src/main/java/com/protoslang/protos/Shadow.java",
+            "src/test/java/com/protoslang/protos/ShadowTest.java",
             "protos/lib/Shadow.protos",
             "protos/tools/package/Shadow.protos",
             "protos/tools/test/Shadow.protos",

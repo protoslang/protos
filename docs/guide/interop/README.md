@@ -104,7 +104,7 @@ the installed Native executable integrates the generic `ffi:` provider.
 |---|---|
 | Shared foreign substrate (facades, cache, admission/identity, `ForeignError`, pull `each`, sessions) | Available in both distributions for supported foreign values |
 | `std:interop` explicit operations | Implemented in both distributions for supported foreign values |
-| Public external provider SPI `com.guillermomolina.protos.spi.foreign` | Available on the portable JVM |
+| Public external provider SPI `com.protoslang.protos.spi.foreign` | Available on the portable JVM |
 | Loading external providers in the **portable JVM CLI**: `protos --foreign-provider-path <jars> file.protos` | Available |
 | Synchronous callbacks through the **public SPI** | Not available: callbacks do not cross `spi.foreign` |
 | Foreign providers in a **standard Polyglot Context** ([embedding](../embedding/java.md)) | Not available: no Context option or public API registers providers there |
@@ -154,6 +154,6 @@ An external provider JAR is executable Java code. Passing it with
   Synchronous foreign callbacks and the current Task;
 - [`protos/lib/interop/module.protos`](../../../protos/lib/interop.protos)
   (`std:interop`);
-- [`ProtosForeignPullEachTest.java`](../../../src/test/java/com/guillermomolina/protos/execution/foreign/api/ProtosForeignPullEachTest.java)
+- [`ProtosForeignPullEachTest.java`](../../../src/test/java/com/protoslang/protos/execution/foreign/api/ProtosForeignPullEachTest.java)
   and
-  [`ProtosExternalForeignProviderTest.java`](../../../src/test/java/com/guillermomolina/protos/execution/foreign/api/ProtosExternalForeignProviderTest.java).
+  [`ProtosExternalForeignProviderTest.java`](../../../src/test/java/com/protoslang/protos/execution/foreign/api/ProtosExternalForeignProviderTest.java).
