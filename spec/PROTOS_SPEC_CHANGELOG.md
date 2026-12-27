@@ -35,6 +35,16 @@ entry text:
 - [0.1.100–0.1.199](changelog/PROTOS_SPEC_CHANGELOG-0.1.100-0.1.199.md)
 - [0.1.041–0.1.099](changelog/PROTOS_SPEC_CHANGELOG-0.1.041-0.1.099.md)
 
+## [0.1.551] - 2026-12-27
+
+### D323-B — Strict standard Base64
+
+- `encoding/BASE64.md` is new. It defines `std:text/base64`, with exactly
+  `encode` and `decode`: the RFC 4648 section 4 alphabet, required padding, and
+  decoding only of the text that `encode` writes.
+- `PROTOS_LANGUAGE_SPEC.md` names it as the owner of that module.
+  `std:text/base64url` does not change.
+
 ## [0.1.550] - 2026-12-27
 
 ### D321-B1 — File permissions, exclusive move and private temporary entries
