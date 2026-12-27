@@ -300,18 +300,27 @@ final class ProtosI156LinuxFfmAbiTest {
             } finally {
                 ProtosLinuxConfinedFilesystemNative.close(link);
             }
-            ProtosLinuxConfinedFilesystemNative.mkdirAt(fd, "made");
+            ProtosLinuxConfinedFilesystemNative.mkdirAt(
+                                fd,
+                                "made",
+                                ProtosLinuxConfinedFilesystemNative.DIRECTORY_CREATE_MODE);
             assertTrue(Files.isDirectory(root.resolve("made")));
             assertErrno(
                     ProtosLinuxConfinedFilesystemNative.EEXIST,
                     () -> {
-                        ProtosLinuxConfinedFilesystemNative.mkdirAt(fd, "made");
+                        ProtosLinuxConfinedFilesystemNative.mkdirAt(
+                                fd,
+                                "made",
+                                ProtosLinuxConfinedFilesystemNative.DIRECTORY_CREATE_MODE);
                         return 0;
                     });
             assertErrno(
                     ProtosLinuxConfinedFilesystemNative.EEXIST,
                     () -> {
-                        ProtosLinuxConfinedFilesystemNative.mkdirAt(fd, "l");
+                        ProtosLinuxConfinedFilesystemNative.mkdirAt(
+                                fd,
+                                "l",
+                                ProtosLinuxConfinedFilesystemNative.DIRECTORY_CREATE_MODE);
                         return 0;
                     });
         } finally {
@@ -425,7 +434,10 @@ final class ProtosI156LinuxFfmAbiTest {
         Path root = createFixtureRoot();
         int directory = ProtosLinuxConfinedFilesystemNative.openRootDirectory(root.toString());
         try {
-            ProtosLinuxConfinedFilesystemNative.mkdirAt(directory, "default");
+            ProtosLinuxConfinedFilesystemNative.mkdirAt(
+                    directory,
+                    "default",
+                    ProtosLinuxConfinedFilesystemNative.DIRECTORY_CREATE_MODE);
             int fd = openDirectory(directory, "default");
             try {
                 var stat = ProtosLinuxConfinedFilesystemNative.fstat(fd);

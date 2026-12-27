@@ -67,7 +67,8 @@ public final class ProtosFilesystemTreeObservationFlow {
      * Inert no-follow metadata of one selected entry. Unavailable optional fields are {@code
      * null}; a size is present only for a regular file and is nonnegative; each timestamp is the
      * exact pair of signed native seconds and a nanosecond fraction in {@code [0, 999999999]},
-     * never combined here. It carries no authority.
+     * never combined here. Permissions are the nine POSIX permission bits of a regular file or
+     * directory. It carries no authority.
      */
     public record Metadata(
             EntryKind kind,
@@ -75,7 +76,26 @@ public final class ProtosFilesystemTreeObservationFlow {
             Long accessedSeconds,
             Long accessedNanoseconds,
             Long modifiedSeconds,
-            Long modifiedNanoseconds) {
+            Long modifiedNanoseconds,
+            Long permissions) {
+        /** Metadata of an entry whose provider reports no permissions. */
+        public Metadata(
+                EntryKind kind,
+                Long size,
+                Long accessedSeconds,
+                Long accessedNanoseconds,
+                Long modifiedSeconds,
+                Long modifiedNanoseconds) {
+            this(
+                    kind,
+                    size,
+                    accessedSeconds,
+                    accessedNanoseconds,
+                    modifiedSeconds,
+                    modifiedNanoseconds,
+                    null);
+        }
+
         public Metadata {
             Objects.requireNonNull(kind, "kind");
             if (size != null && (size < 0 || kind != EntryKind.REGULAR)) {
@@ -83,6 +103,13 @@ public final class ProtosFilesystemTreeObservationFlow {
             }
             requireTimestamp(accessedSeconds, accessedNanoseconds);
             requireTimestamp(modifiedSeconds, modifiedNanoseconds);
+            if (permissions != null
+                    && (permissions < 0
+                            || permissions > 0777
+                            || (kind != EntryKind.REGULAR && kind != EntryKind.DIRECTORY))) {
+                throw new IllegalArgumentException(
+                        "permissions are nine bits of a regular file or directory");
+            }
         }
 
         private static void requireTimestamp(Long seconds, Long nanoseconds) {

@@ -30,6 +30,8 @@ refused: (future) => {
 checks: Array(
     refused(Files.readBoundedBytes(filesystem, p("existing.txt"), 4)),
     refused(Files.metadata(filesystem, p("existing.txt"))),
+    refused(Files.setPermissions(filesystem, p("existing.txt"), 0o600)),
+    refused(Files.moveNew(filesystem, p("existing.txt"), p("made"))),
     refused(Files.exists(filesystem, p("existing.txt"))),
     refused(Files.isFile(filesystem, p("existing.txt"))),
     refused(Files.isDirectory(filesystem, p("existing.txt"))),

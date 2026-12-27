@@ -392,7 +392,8 @@ final class ProtosEmbeddedProcess implements ProtosProcessExecutionHost {
             Object result =
                     ProtosNumericValueSupport.guestValue(
                             Objects.requireNonNull(
-                                    bytecodeTarget.call(activation),
+                                    bytecodeTarget.call(
+                                            ProtosFrameArguments.moduleInvocation(activation)),
                                     "host evaluation returned null"));
             selectedModuleContext = activation.context();
             return result;

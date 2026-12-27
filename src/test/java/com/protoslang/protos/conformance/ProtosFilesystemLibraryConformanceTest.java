@@ -1624,6 +1624,234 @@ final class ProtosFilesystemLibraryConformanceTest {
         }
     }
 
+    // ----- std:io/files exclusive move (I232) -----
+
+    private static final Path MOVE_CASE =
+            Path.of("protos", "tests", "filesystem", "library", "files-move-custody.protos");
+
+    @Test
+    void anUncommittedMoveRemovesOnlyItsOwnEmptyClaim() throws Exception {
+        for (boolean directory : List.of(false, true)) {
+            MoveBackend failed = executeMove("fails", MoveMode.FAIL, directory);
+            assertEquals(1, failed.replacements);
+            assertEquals(1, failed.removals);
+            assertFalse(failed.claimed, "the empty claim was removed");
+
+            MoveBackend filled = executeMove("fails", MoveMode.FILL_THEN_FAIL, directory);
+            assertEquals(1, filled.replacements);
+            assertTrue(filled.claimed, "content written into the claim is kept");
+            // A regular file with content is never removed by name; a directory only if empty.
+            assertEquals(directory ? 1 : 0, filled.removals);
+
+            MoveBackend occupied = executeMove("fails", MoveMode.OCCUPIED, directory);
+            assertEquals(0, occupied.replacements);
+            assertEquals(0, occupied.removals, "an entry that already existed is never removed");
+        }
+    }
+
+    @Test
+    void cancellationOfAMoveObservesItsExactReplacement() throws Exception {
+        for (boolean directory : List.of(false, true)) {
+            MoveBackend pending = executeMove("cancelPending", MoveMode.PENDING, directory);
+            assertFalse(pending.moved);
+            assertEquals(1, pending.removals);
+            assertFalse(pending.claimed);
+
+            MoveBackend committed = executeMove("cancelCommitted", MoveMode.PENDING, directory);
+            assertTrue(committed.moved);
+            assertEquals(0, committed.removals, "a committed move is never undone");
+        }
+    }
+
+    private static MoveBackend executeMove(String scenario, MoveMode mode, boolean directory)
+            throws IOException {
+        ProtosStandaloneProcessBootstrap.Result process =
+                ProtosStandaloneProcessBootstrap.create(
+                        prelude,
+                        List.of(),
+                        ProtosStandaloneHostedExecution.HOST_ENVIRONMENT_NAME_DOMAIN,
+                        List.of(),
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null);
+        try {
+            ProtosActivation activation = process.activation();
+            ProtosFutureValue gate =
+                    new ProtosFutureValue(prelude.futurePrototype(), activation.executionDomain());
+            MoveBackend backend = new MoveBackend(mode, directory, gate, activation);
+            activation.context().createLocalSlot(
+                    "filesystem",
+                    ProtosStandardFilesystemProtocol.createCapability(
+                            prelude.bytesPrototypeForRuntime(), activation, backend));
+            activation.context().createLocalSlot("scenario", new ProtosStringValue(scenario));
+            ProtosObjectValue control = new ProtosObjectValue(ProtosObjectValue.rootObject());
+            control.createLocalSlot(
+                    "completeReplace",
+                    ProtosClosureValue.externalClosure((ignoredActivation, arguments) -> {
+                        backend.completeReplace();
+                        return ProtosNullValue.INSTANCE;
+                    }));
+            activation.context().createLocalSlot("control", control);
+            activation.context().createLocalSlot("gate", gate);
+            ProtosExecutionOutcome outcome =
+                    com.protoslang.protos.execution.ProtosTestExecutionSupport.execute(
+                            MOVE_CASE.toString(), Files.readString(MOVE_CASE), activation);
+            assertEquals(ProtosExecutionOutcome.State.COMPLETED, outcome.state());
+            assertSame(Boolean.TRUE, outcome.value());
+            return backend;
+        } finally {
+            process.process().requestTerminationForRuntime();
+        }
+    }
+
+    private enum MoveMode {
+        FAIL,
+        FILL_THEN_FAIL,
+        OCCUPIED,
+        PENDING
+    }
+
+    /** One movable `source` and one claimable `target`; every effect runs on the Actor thread. */
+    private static final class MoveBackend implements ProtosStandardFilesystemProtocol.Backend {
+        private final MoveMode mode;
+        private final boolean directory;
+        private final ProtosFutureValue gate;
+        private final ProtosActivation activation;
+        private ProtosFilesystemNamespaceMutationFlow.MutationCompletion pendingReplace;
+        private boolean claimed;
+        private boolean filled;
+        private boolean moved;
+        private int replacements;
+        private int removals;
+
+        MoveBackend(
+                MoveMode mode,
+                boolean directory,
+                ProtosFutureValue gate,
+                ProtosActivation activation) {
+            this.mode = mode;
+            this.directory = directory;
+            this.gate = gate;
+            this.activation = activation;
+        }
+
+        @Override
+        public boolean writableAuthority() {
+            return true;
+        }
+
+        @Override
+        public ProtosStandardFilesystemProtocol.LibrarySupport librarySupport() {
+            return ProtosStandardFilesystemProtocol.LibrarySupport.MUTATIONS;
+        }
+
+        @Override
+        public com.protoslang.protos.runtime.io.ProtosFilesystemTreeObservationFlow.Cancellation
+                metadata(
+                        ProtosPathComponents path,
+                        com.protoslang.protos.runtime.io.ProtosFilesystemTreeObservationFlow
+                                        .MetadataCompletion
+                                completion) {
+            boolean source = path.components().equals(List.of("source"));
+            if (!source && !claimed) {
+                completion.absent();
+                return () -> {};
+            }
+            Long size = directory ? null : (source || filled) ? 5L : 0L;
+            completion.succeeded(
+                    new com.protoslang.protos.runtime.io.ProtosFilesystemTreeObservationFlow
+                            .Metadata(
+                            directory
+                                    ? com.protoslang.protos.runtime.io
+                                            .ProtosFilesystemTreeObservationFlow.EntryKind.DIRECTORY
+                                    : com.protoslang.protos.runtime.io
+                                            .ProtosFilesystemTreeObservationFlow.EntryKind.REGULAR,
+                            size,
+                            null,
+                            null,
+                            null,
+                            null));
+            return () -> {};
+        }
+
+        @Override
+        public ProtosFilesystemOpenFlow.Cancellation open(
+                ProtosPathComponents path,
+                ProtosFilesystemOpenOptions options,
+                ProtosStandardFilesystemProtocol.OpenCompletion completion) {
+            assertFalse(directory);
+            assertEquals(List.of("target"), path.components());
+            assertEquals(ProtosFilesystemOpenOptions.Creation.CREATE_NEW, options.creation());
+            if (mode == MoveMode.OCCUPIED || !completion.commitPortableEffect()) {
+                completion.failed();
+                return () -> {};
+            }
+            claimed = true;
+            completion.succeeded(
+                    new TemporaryResource(),
+                    new ProtosFileFlow.Capabilities(false, true, false, false, false, false),
+                    () -> {});
+            return () -> {};
+        }
+
+        @Override
+        public ProtosFilesystemNamespaceMutationFlow.Cancellation createDirectory(
+                ProtosPathComponents path,
+                boolean ownerOnly,
+                ProtosFilesystemNamespaceMutationFlow.DirectoryCreationCompletion completion) {
+            assertTrue(directory);
+            assertEquals(List.of("target"), path.components());
+            completion.commitDirectoryCreation(
+                    () -> {
+                        claimed = mode != MoveMode.OCCUPIED;
+                        return claimed;
+                    });
+            return () -> {};
+        }
+
+        @Override
+        public ProtosFilesystemNamespaceMutationFlow.Cancellation replace(
+                ProtosPathComponents source,
+                ProtosPathComponents target,
+                ProtosFilesystemNamespaceMutationFlow.MutationCompletion completion) {
+            replacements++;
+            assertTrue(claimed, "the name is claimed before the replacement");
+            if (mode == MoveMode.PENDING) {
+                pendingReplace = completion;
+                gate.resolve(ProtosNullValue.INSTANCE, activation);
+                return () -> {};
+            }
+            filled = mode == MoveMode.FILL_THEN_FAIL;
+            completion.failed();
+            return () -> {};
+        }
+
+        private void completeReplace() {
+            pendingReplace.commitPortableEffect(() -> moved = true);
+        }
+
+        @Override
+        public ProtosFilesystemNamespaceMutationFlow.Cancellation remove(
+                ProtosPathComponents path,
+                ProtosFilesystemNamespaceMutationFlow.MutationCompletion completion) {
+            assertEquals(List.of("target"), path.components());
+            removals++;
+            if (filled) {
+                completion.failed();
+            } else {
+                completion.commitPortableEffect(() -> claimed = false);
+            }
+            return () -> {};
+        }
+    }
+
     private enum TemporaryMode {
         NORMAL,
         UNSUPPORTED,
@@ -1772,6 +2000,7 @@ final class ProtosFilesystemLibraryConformanceTest {
             assertTrue(options.writeAccess());
             assertEquals(ProtosFilesystemOpenOptions.Creation.CREATE_NEW, options.creation());
             assertFalse(options.truncateInitialContent());
+            assertTrue(options.ownerOnly(), "private from its creation");
             opens.add(path.components());
             if (mode == TemporaryMode.COLLISION) {
                 completion.failed();
@@ -1820,7 +2049,9 @@ final class ProtosFilesystemLibraryConformanceTest {
         @Override
         public synchronized ProtosFilesystemNamespaceMutationFlow.Cancellation createDirectory(
                 ProtosPathComponents path,
+                boolean ownerOnly,
                 ProtosFilesystemNamespaceMutationFlow.DirectoryCreationCompletion completion) {
+            assertTrue(ownerOnly, "private from its creation");
             directories.add(path.components());
             completion.commitDirectoryCreation(() -> mode != TemporaryMode.COLLISION);
             return () -> {};
@@ -1959,6 +2190,7 @@ activation);
         @Override
         public ProtosFilesystemNamespaceMutationFlow.Cancellation createDirectory(
                 ProtosPathComponents path,
+                boolean ownerOnly,
                 ProtosFilesystemNamespaceMutationFlow.DirectoryCreationCompletion completion) {
             namespaceMutations.incrementAndGet();
             completion.failed();
@@ -2557,6 +2789,7 @@ activation);
         @Override
         public ProtosFilesystemNamespaceMutationFlow.Cancellation createDirectory(
                 ProtosPathComponents path,
+                boolean ownerOnly,
                 ProtosFilesystemNamespaceMutationFlow.DirectoryCreationCompletion completion) {
             namespaceMutations.incrementAndGet();
             completion.failed();

@@ -423,6 +423,21 @@ final class ProtosFrameArguments {
         return arguments;
     }
 
+    /**
+     * The arguments of a source unit entered with its module activation: the header of every
+     * other invocation, with the activation already published in slot 0. The same operations
+     * read the arguments of module and Closure roots, so one layout keeps every length check
+     * that the compiler moves ahead of a loop true for both.
+     */
+    static Object[] moduleInvocation(ProtosActivation activation) {
+        Objects.requireNonNull(activation, "activation");
+        Object[] arguments = new Object[HEADER_LENGTH];
+        arguments[CLOSURE_INDEX] = activation;
+        arguments[RECEIVER_INDEX] = DIRECT_CLOSURE_CALL;
+        arguments[PRELUDE_INDEX] = activation.preludeOrNullForRuntime();
+        return arguments;
+    }
+
     static boolean hasActivation(Frame frame) {
         if (frame == null) {
             return false;

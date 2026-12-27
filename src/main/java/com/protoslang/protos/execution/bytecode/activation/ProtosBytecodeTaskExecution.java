@@ -51,7 +51,7 @@ final class ProtosBytecodeTaskExecution {
         runTaskSegment(
                 task,
                 activation,
-                () -> target.call(activation));
+                () -> target.call(ProtosFrameArguments.moduleInvocation(activation)));
     }
 
     /**

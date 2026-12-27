@@ -148,7 +148,8 @@ final class ProtosLinuxConfinedReadWriteTreeFilesystemBackendTest {
                     backend::replace, backend::remove, backend::createDirectory,
                     backend::createPrivateDirectory,
                     result -> new ProtosObjectValue(ProtosObjectValue.rootObject()).freeze(),
-                    backend::commitPublication, backend::removeOwned);
+                    backend::commitPublication, backend::removeOwned,
+                    backend::setPermissions);
             CountDownLatch atCommit = new CountDownLatch(1);
             CountDownLatch releaseCommit = new CountDownLatch(1);
             backend.setNamespaceEffectBarrierForTesting(operation -> {
@@ -1052,6 +1053,7 @@ final class ProtosLinuxConfinedReadWriteTreeFilesystemBackendTest {
         assertEquals(1L, described.accessedNanoseconds());
         assertEquals(Long.MAX_VALUE, described.modifiedSeconds());
         assertEquals(999_999_999L, described.modifiedNanoseconds());
+        assertEquals(0L, described.permissions());
         assertThrows(
                 IOException.class,
                 () ->

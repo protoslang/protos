@@ -34,9 +34,13 @@ import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.FileTime;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -84,11 +88,19 @@ public final class ProtosOrdinaryTreeFilesystemBackend
 
     /** One grouped no-follow observation: classification, size and both timestamps. */
     private static final String OBSERVED_ATTRIBUTES =
-            "basic:isSymbolicLink,isDirectory,isRegularFile,isOther,size,lastModifiedTime,"
+            "isSymbolicLink,isDirectory,isRegularFile,isOther,size,lastModifiedTime,"
                     + "lastAccessTime";
 
     private static final String CLASSIFICATION_ATTRIBUTES =
             "basic:isSymbolicLink,isDirectory,isRegularFile,isOther";
+
+    private static final String POSIX_PERMISSIONS = "posix:permissions";
+
+    private static final FileAttribute<Set<PosixFilePermission>> OWNER_ONLY_FILE =
+            PosixFilePermissions.asFileAttribute(permissionSet(0600));
+
+    private static final FileAttribute<Set<PosixFilePermission>> OWNER_ONLY_DIRECTORY =
+            PosixFilePermissions.asFileAttribute(permissionSet(0700));
 
     /**
      * Characters a Windows name cannot contain: wildcards, quotes, separators, the pipe and the
@@ -375,7 +387,8 @@ public final class ProtosOrdinaryTreeFilesystemBackend
                                     return false;
                                 }
                                 try {
-                                    created[0] = provider.newByteChannel(target, createOptions);
+                                    created[0] =
+                                            createFile(target, createOptions, options.ownerOnly());
                                     return true;
                                 } catch (FileAlreadyExistsException exists) {
                                     occupied[0] = true;
@@ -399,6 +412,22 @@ public final class ProtosOrdinaryTreeFilesystemBackend
             // A concurrent creator won: open-or-create re-selects the then-existing target.
         }
         throw new IOException("concurrent namespace changes prevented an open-or-create selection");
+    }
+
+    /**
+     * One exclusive creation. Owner-only permissions are part of the creation itself; a provider
+     * without POSIX permissions refuses them before any effect and creates an ordinary file.
+     */
+    private SeekableByteChannel createFile(
+            Path target, Set<OpenOption> createOptions, boolean ownerOnly) throws IOException {
+        if (ownerOnly) {
+            try {
+                return provider.newByteChannel(target, createOptions, OWNER_ONLY_FILE);
+            } catch (UnsupportedOperationException noPosixPermissions) {
+                // Nothing was created: there are no permissions to restrict here.
+            }
+        }
+        return provider.newByteChannel(target, createOptions);
     }
 
     /**
@@ -461,6 +490,7 @@ public final class ProtosOrdinaryTreeFilesystemBackend
     @TruffleBoundary
     public ProtosFilesystemNamespaceMutationFlow.Cancellation createDirectory(
             ProtosPathComponents path,
+            boolean ownerOnly,
             ProtosFilesystemNamespaceMutationFlow.DirectoryCreationCompletion completion) {
         Objects.requireNonNull(path, "path");
         Objects.requireNonNull(completion, "completion");
@@ -476,11 +506,63 @@ public final class ProtosOrdinaryTreeFilesystemBackend
                     () -> {
                         requireOpen();
                         try {
-                            provider.createDirectory(entry);
+                            createDirectory(entry, ownerOnly);
                             return true;
                         } catch (FileAlreadyExistsException occupied) {
                             return false;
                         }
+                    });
+        } catch (IOException | RuntimeException failure) {
+            completion.failed();
+        }
+        return NO_MUTATION_CANCELLATION;
+    }
+
+    /** One directory creation, with owner-only permissions as in {@link #createFile}. */
+    private void createDirectory(Path entry, boolean ownerOnly) throws IOException {
+        if (ownerOnly) {
+            try {
+                provider.createDirectory(entry, OWNER_ONLY_DIRECTORY);
+                return;
+            } catch (UnsupportedOperationException noPosixPermissions) {
+                // Nothing was created: there are no permissions to restrict here.
+            }
+        }
+        provider.createDirectory(entry);
+    }
+
+    /**
+     * One provider permission change of the selected regular file or directory. {@code
+     * NOFOLLOW_LINKS} makes the provider change the entry it opened, so a link is never followed; a
+     * provider without POSIX permissions refuses the change.
+     */
+    @Override
+    @TruffleBoundary
+    public ProtosFilesystemNamespaceMutationFlow.Cancellation setPermissions(
+            ProtosPathComponents path,
+            int permissions,
+            ProtosFilesystemNamespaceMutationFlow.MutationCompletion completion) {
+        Objects.requireNonNull(path, "path");
+        Objects.requireNonNull(completion, "completion");
+        List<String> components = directoryComponents(path);
+        if (!writable || components == null) {
+            completion.failed();
+            return NO_MUTATION_CANCELLATION;
+        }
+        try {
+            requireOpen();
+            Path entry = components.isEmpty() ? authorityRoot : selectEntry(components);
+            if (!hasPermissions(classifyOrdinary(provider, entry))) {
+                throw new IOException("only regular files and directories have permissions");
+            }
+            completion.commitPortableEffect(
+                    () -> {
+                        requireOpen();
+                        provider.setAttribute(
+                                entry,
+                                POSIX_PERMISSIONS,
+                                permissionSet(permissions),
+                                LinkOption.NOFOLLOW_LINKS);
                     });
         } catch (IOException | RuntimeException failure) {
             completion.failed();
@@ -603,9 +685,7 @@ public final class ProtosOrdinaryTreeFilesystemBackend
             Path entry = components.isEmpty() ? authorityRoot : selectEntry(components);
             Map<String, Object> attributes;
             try {
-                attributes =
-                        provider.readAttributes(
-                                entry, OBSERVED_ATTRIBUTES, LinkOption.NOFOLLOW_LINKS);
+                attributes = observe(provider, entry);
             } catch (NoSuchFileException absent) {
                 if (components.isEmpty()) {
                     throw new IOException("authorized ordinary root is unavailable", absent);
@@ -747,6 +827,46 @@ public final class ProtosOrdinaryTreeFilesystemBackend
         return flag;
     }
 
+    /** The grouped observation, with permissions when the provider has POSIX permissions. */
+    private static Map<String, Object> observe(FileSystem provider, Path entry)
+            throws IOException {
+        try {
+            return provider.readAttributes(
+                    entry,
+                    POSIX_PERMISSIONS + "," + OBSERVED_ATTRIBUTES,
+                    LinkOption.NOFOLLOW_LINKS);
+        } catch (UnsupportedOperationException noPosixPermissions) {
+            return provider.readAttributes(
+                    entry, "basic:" + OBSERVED_ATTRIBUTES, LinkOption.NOFOLLOW_LINKS);
+        }
+    }
+
+    private static boolean hasPermissions(ProtosFilesystemTreeObservationFlow.EntryKind kind) {
+        return kind == ProtosFilesystemTreeObservationFlow.EntryKind.REGULAR
+                || kind == ProtosFilesystemTreeObservationFlow.EntryKind.DIRECTORY;
+    }
+
+    /** The permissions of the nine bits; the enumeration is ordered from the highest bit. */
+    private static Set<PosixFilePermission> permissionSet(int bits) {
+        EnumSet<PosixFilePermission> result = EnumSet.noneOf(PosixFilePermission.class);
+        for (PosixFilePermission permission : PosixFilePermission.values()) {
+            if ((bits & (0400 >> permission.ordinal())) != 0) {
+                result.add(permission);
+            }
+        }
+        return result;
+    }
+
+    private static long permissionBits(Set<?> permissions) {
+        long bits = 0;
+        for (PosixFilePermission permission : PosixFilePermission.values()) {
+            if (permissions.contains(permission)) {
+                bits |= 0400 >> permission.ordinal();
+            }
+        }
+        return bits;
+    }
+
     /** Metadata from one grouped observation; both timestamps come from that same observation. */
     private static ProtosFilesystemTreeObservationFlow.Metadata ordinaryMetadata(
             FileSystem provider, Map<String, Object> attributes) throws IOException {
@@ -767,7 +887,10 @@ public final class ProtosOrdinaryTreeFilesystemBackend
                 accessed == null ? null : accessed.getEpochSecond(),
                 accessed == null ? null : (long) accessed.getNano(),
                 modified == null ? null : modified.getEpochSecond(),
-                modified == null ? null : (long) modified.getNano());
+                modified == null ? null : (long) modified.getNano(),
+                hasPermissions(kind) && attributes.get("permissions") instanceof Set<?> permissions
+                        ? permissionBits(permissions)
+                        : null);
     }
 
     /**
