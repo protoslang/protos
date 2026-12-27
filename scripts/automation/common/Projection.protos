@@ -17,7 +17,6 @@
 //! upstream files.
 
 Arrays: import("std:collections/array")
-Base64Url: import("std:text/base64url")
 Text: import("std:text")
 
 /// Answers an object with `add(item)`, `size()` and `toArray()`. Its buffer
@@ -94,16 +93,6 @@ decoded: (bytes) => {
         }
     }
     Error.handle(() => { mark + Encoding.UTF8.decode(bytes) }, (error) => { null })
-}
-
-/// Answers standard Base64, with padding.
-base64: (bytes) => {
-    text: Base64Url.encode(bytes)
-    text = Text.join(Text.split(Text.join(Text.split(text, "-"), "+"), "_"), "/")
-    while((text.size() % 4) != 0) {
-        text = text + "="
-    }
-    text
 }
 
 /// Answers `(scalar)`, which answers the text of a scalar inside a Protos String

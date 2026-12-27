@@ -99,7 +99,7 @@ manifestText: (revision, version, artifacts) => {
         "version", JSON.string(version),
         "artifacts", JSON.array(...Arrays.map(artifacts, artifactNode))
     )
-    Json.indentedUnicode(document) + "\n"
+    JSON.encode(document, sortNames: true, indent: 2) + "\n"
 }
 
 checksumsText: (artifacts) => {

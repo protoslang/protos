@@ -16,6 +16,8 @@
 //! A client for one package of an OCI registry, over `std:http/url_client`.
 
 Arrays: import("std:collections/array")
+Base64: import("std:text/base64")
+Form: import("std:uri/form")
 Regex: import("std:regex/regex")
 SHA256: import("std:crypto/sha256")
 Text: import("std:text")
@@ -25,7 +27,6 @@ UrlClient: import("std:http/url_client").UrlClient
 
 Failures: import("../common/Failures.protos")
 Json: import("../common/Json.protos")
-Projection: import("../common/Projection.protos")
 Texts: import("../common/Texts.protos")
 
 /// The registry and the package.
@@ -41,31 +42,9 @@ Denied: Failures.Failure {}
 
 digestPattern: Regex.compile("sha256:[0-9a-f]{64}")
 parameterPattern: Regex.compile("([A-Za-z0-9_]+)=\"([^\"]*)\"")
-plainScalars: Texts.setOf("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-~")
-hexadecimalDigits: "0123456789ABCDEF"
 
 /// Answers the OCI digest of Bytes.
 digestOf: (bytes) => { "sha256:" + Json.hexadecimal(SHA256.digest(bytes)) }
-
-// Answers `text` for the value of a query parameter, with `+` for a space.
-encoded: (text) => {
-    result: ""
-    for(scalar in text) {
-        if(plainScalars.containsKey(scalar)) {
-            result = result + scalar
-        } else {
-            if(scalar == " ") {
-                result = result + "+"
-            } else {
-                for(octet in Encoding.UTF8.encode(scalar)) {
-                    result = result + "%" + hexadecimalDigits[octet.div(16)] +
-                        hexadecimalDigits[octet % 16]
-                }
-            }
-        }
-    }
-    result
-}
 
 isOnRegistry: (url) => {
     (url == ("https://" + host)) || Text.startsWith(url, "https://" + host + "/") ||
@@ -178,11 +157,12 @@ open: (authorities, credentials, prefix) => {
         if(credentials !== null) {
             actions = "pull,push"
             pair: credentials.name + ":" + credentials.token
-            headers["Authorization"] = "Basic " + Projection.base64(Encoding.UTF8.encode(pair))
+            headers["Authorization"] = "Basic " + Base64.encode(Encoding.UTF8.encode(pair))
         }
-        query: "?service=" + encoded(service) + "&scope=" +
-            encoded("repository:" + package + ":" + actions)
-        response: request("GET", realm + query, headers, null)
+        query: Form.encode([
+            ["service", service], ["scope", "repository:" + package + ":" + actions]
+        ])
+        response: request("GET", realm + "?" + query, headers, null)
         token: null
         if(response.status == 200) {
             payload: Json.parsed(
@@ -319,7 +299,7 @@ open: (authorities, credentials, prefix) => {
             if(Text.indexOf(url, "?") !== null) {
                 separator = "&"
             }
-            url = url + separator + "digest=" + encoded(digest)
+            url = url + separator + Form.encode([["digest", digest]])
             stored: send("PUT", url, header("Content-Type", "application/octet-stream"), bytes)
             requireStatus(201, "PUT", url, stored)
         }

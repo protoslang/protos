@@ -100,8 +100,9 @@ enclosed: (opening, closing, items, margin, gap) => {
     result
 }
 
-// `quote` answers the JSON text of a String.
-valueText: (node, margin, gap, quote) => {
+// `JSON.encode` keeps scalars outside ASCII. This text must be that of Python,
+// because the digests of the integration metadata are taken from it.
+valueText: (node, margin, gap) => {
     inner: null
     if(margin !== null) {
         inner = margin + "  "
@@ -109,17 +110,17 @@ valueText: (node, margin, gap, quote) => {
     kind: node.kind
     result: null
     if(kind == "string") {
-        result = quote(node.value)
+        result = stringText(node.value)
     }
     if(kind == "array") {
-        items: Arrays.map(node.value, (item) => { valueText(item, inner, gap, quote) })
+        items: Arrays.map(node.value, (item) => { valueText(item, inner, gap) })
         result = enclosed("[", "]", items, margin, gap)
     }
     if(kind == "object") {
         names: []
         node.value.each((name, value) => { names = [...names, name] })
         items: Arrays.map(Command.sorted(names), (name) => {
-            quote(name) + ":" + gap + valueText(node.value[name], inner, gap, quote)
+            stringText(name) + ":" + gap + valueText(node.value[name], inner, gap)
         })
         result = enclosed("{", "}", items, margin, gap)
     }
@@ -136,18 +137,13 @@ valueText: (node, margin, gap, quote) => {
 }
 
 /// Answers the text of `json.dumps(sort_keys=True, separators=(",", ":"))`.
-compact: (node) => { valueText(node, null, "", stringText) }
+compact: (node) => { valueText(node, null, "") }
 
 /// Answers the text of `json.dumps(sort_keys=True)`.
-spaced: (node) => { valueText(node, null, " ", stringText) }
+spaced: (node) => { valueText(node, null, " ") }
 
 /// Answers the text of `json.dumps(sort_keys=True, indent=2)`.
-indented: (node) => { valueText(node, "", " ", stringText) }
-
-/// Does the same with `ensure_ascii=False`.
-indentedUnicode: (node) => {
-    valueText(node, "", " ", (text) => { JSON.encode(JSON.string(text)) })
-}
+indented: (node) => { valueText(node, "", " ") }
 
 /// Answers the value of a node as Python shows it in a message. A null node
 /// stands for an absent value.

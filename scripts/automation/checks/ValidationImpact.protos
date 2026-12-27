@@ -74,7 +74,7 @@ libraryOwners: [
 dependents: Map()
 dependents["crypto/sha256"] = ["crypto/hmac_sha256", "crypto/password", "auth/jwt"]
 dependents["crypto/hmac_sha256"] = ["auth/jwt"]
-dependents["text/base64url"] = ["auth/jwt", "source"]
+dependents["text/base64url"] = ["auth/jwt", "source", "text"]
 dependents["collections"] = ["source"]
 dependents["network/ip-addresses"] = [
     "network/ip-endpoints", "network/resolvers", "http", "tls"

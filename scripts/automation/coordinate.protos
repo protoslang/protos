@@ -27,6 +27,7 @@
 // error of GitHub.
 
 Arrays: import("std:collections/array")
+Base64: import("std:text/base64")
 JSON: import("std:json/json")
 Regex: import("std:regex/regex")
 Text: import("std:text")
@@ -39,7 +40,6 @@ Finalization: import("./merge/Finalization.protos")
 HostFiles: import("./common/HostFiles.protos")
 Json: import("./common/Json.protos")
 Programs: import("./common/Programs.protos")
-Projection: import("./common/Projection.protos")
 
 remoteUrl: "https://github.com/protoslang/protos.git"
 maintainer: "guillermomolina"
@@ -279,7 +279,7 @@ fetcher: (programs, finalization, token) => {
     variables["GIT_TERMINAL_PROMPT"] = "0"
     variables["GIT_CONFIG_COUNT"] = "1"
     variables["GIT_CONFIG_KEY_0"] = "http.https://github.com/.extraheader"
-    variables["GIT_CONFIG_VALUE_0"] = "AUTHORIZATION: basic " + Projection.base64(pair)
+    variables["GIT_CONFIG_VALUE_0"] = "AUTHORIZATION: basic " + Base64.encode(pair)
     available: Map()
     (commit) => {
         require(Evidence.isCommitName(commit), "refusing to fetch an invalid OID")
@@ -735,7 +735,7 @@ coordinate: (github, evidence, finalization, fetch, trusted, log) => {
                 JSON.object(
                     "path", JSON.string(path),
                     "contents",
-                    JSON.string(Projection.base64(Encoding.UTF8.encode(contents[path])))
+                    JSON.string(Base64.encode(Encoding.UTF8.encode(contents[path])))
                 )
             })
             deletions: Arrays.map(change.deletions, (path) => {
