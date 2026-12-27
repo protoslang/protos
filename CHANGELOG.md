@@ -17,6 +17,23 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.12
+
+- PERF096: Array literals and `Array(...)` calls answer the new Array directly
+  to the expression that uses it instead of passing it through a temporary
+  local, and values read from or written to an Array are no longer checked
+  again by every use. No observable behavior changes.
+
+- PERF096: The result of a call or message send goes directly to the
+  expression that uses it instead of passing through a temporary local. No
+  observable behavior changes.
+
+- PERF096: Indexed reads, indexed writes and `size()` answer their result
+  directly to the expression that uses it instead of passing it through a
+  temporary local. Numbers read from an Array of Integers or Floats reach
+  arithmetic and comparisons without being boxed. No observable behavior
+  changes.
+
 ## 0.5.11
 
 - `std:io/files` reads and changes file permissions. `Files.metadata` has the new slot `permissions`, and `Files.setPermissions(fs, path, 0o644)` sets the nine permission bits of a file or directory without following links.

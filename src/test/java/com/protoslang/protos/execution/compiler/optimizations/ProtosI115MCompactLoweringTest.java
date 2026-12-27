@@ -492,13 +492,12 @@ final class ProtosI115MCompactLoweringTest {
 
     /*
      * Follow the single construction producer's actual edges: exactly one
-     * producer stores the completed value in its own outcome local and
-     * answers whether it is suspended; that answer feeds the conditional
-     * whose taken path alone composes the continuation (IsContinuation,
-     * ResumeDispatchedContinuation and the back edge repeating only the
-     * continuation test), while the other path only clears staging. No
-     * separate constructor Call*Method, fallback argument local or prepared
-     * argument vector belongs to the construction.
+     * producer completes the value and only the staging clears follow it. An
+     * Array producer answers the value on the operand stack, where the next
+     * instruction stores or drops it; the Range producer stores it in its own
+     * outcome local and its answer is dropped. No continuation is composed,
+     * and no separate constructor Call*Method, fallback argument local or
+     * prepared argument vector belongs to the construction.
      */
     static void assertSingleProducerConstruction(
             ProtosBytecodeRootNode root, String constructor) {
@@ -514,17 +513,17 @@ final class ProtosI115MCompactLoweringTest {
         assertEquals(1, producers.size(),
                 () -> "exactly one construction producer: " + names);
         Instruction producer = producers.get(0);
-        assertEquals(1, producer.getArguments().stream()
+        boolean range = constructor.equals("c.MakeRange");
+        assertEquals(range ? 1 : 0, producer.getArguments().stream()
                         .filter(argument -> argument.getKind() == Instruction.Argument.Kind.CONSTANT)
                         .map(Instruction.Argument::asConstant)
                         .filter(com.oracle.truffle.api.bytecode.LocalAccessor.class::isInstance)
                         .count(),
-                "the producer stores its value through its own outcome local");
-        // I217: the construction's value is complete, so its answer is discarded and only the
-        // staging clears follow it; no continuation is composed.
+                "only the Range producer owns an outcome local");
         int at = instructions.indexOf(producer);
-        assertTrue(names.get(at + 1).startsWith("pop"),
-                () -> "the producer's answer is discarded: " + names);
+        assertTrue(names.get(at + 1).startsWith("pop")
+                        || !range && names.get(at + 1).startsWith("store.local"),
+                () -> "the producer's answer is stored or dropped directly: " + names);
         int end = at + 2;
         while (end < instructions.size() && instructions.get(end).getName().equals("clear.local")) {
             end++;
@@ -1167,8 +1166,9 @@ final class ProtosI115MCompactLoweringTest {
             assertEquals(1, operations.size(), names.toString());
             int operation = operations.get(0);
             assertTrue(operation >= 2, "the indexed operation has two operands: " + names);
-            assertTrue(names.get(operation + 1).startsWith("pop"),
-                    "the operation's answer is discarded: " + names);
+            assertFalse(names.get(operation + 1).startsWith("pop")
+                            || names.get(operation + 1).startsWith("c.LoadAndClearTempLocal"),
+                    "the operation answers its value directly: " + names);
             assertTrue(names.get(operation - 2).startsWith("c.LoadScoped")
                             && names.get(operation - 1).startsWith("load.local"),
                     "the captured receiver and local index are loaded in order: " + names);
@@ -1289,13 +1289,6 @@ final class ProtosI115MCompactLoweringTest {
                     assertEquals(64, constant.length);
                     assertEquals(13L, constant[0]);
                     assertEquals(49L, constant[63]);
-                    assertEquals(1, instruction.getArguments().stream()
-                                    .filter(argument -> argument.getKind()
-                                            == Instruction.Argument.Kind.CONSTANT)
-                                    .map(Instruction.Argument::asConstant)
-                                    .filter(com.oracle.truffle.api.bytecode.LocalAccessor.class::isInstance)
-                                    .count(),
-                            "the construction stores its Array through its own result local");
                 }
             }
             assertTrue(names.stream().noneMatch(

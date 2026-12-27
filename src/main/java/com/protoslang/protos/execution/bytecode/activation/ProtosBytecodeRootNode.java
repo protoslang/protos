@@ -2259,7 +2259,8 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
         }
         Object method = methodSelection.execute(
                 frame, selector, ProtosNumericValueSupport.guestValue(receiver), root);
-        return call.execute(frame, false, method, callArguments, null, root);
+        return ProtosNumericValueSupport.guestValue(
+                call.execute(frame, false, method, callArguments, null, root));
     }
 
     /**
@@ -5019,101 +5020,84 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
      * index) and otherwise invokes the selected behavior through the shared
      * call dispatcher. The fallback replaces no standard specialization, so a
      * site that alternates between standard and redefined selections keeps
-     * its standard entries. Each operation stores its result in the constant
-     * outcome local, typed for a primitive carrier, and answers whether that
-     * result must be composed as a continuation: only a suspended selected
-     * invocation answers true, and the enclosing bytecode composes it.
+     * its standard entries. Each operation answers its complete guest value,
+     * as a primitive when the standard behavior reads one.
      */
     @Operation(storeBytecodeIndex = true)
-    @ConstantOperand(type = LocalAccessor.class, name = "outcome")
     public static final class BinarySubscript {
         static final String SELECTOR = "at";
 
         @Specialization(guards = "stringSelection.execute(frame, SELECTOR, string)", limit = "1")
-        public static boolean doString(LocalAccessor outcome, ProtosStringValue string, long index,
+        public static Object doString(ProtosStringValue string, long index,
                 @Bind VirtualFrame frame,
                 @Cached ProtosNumericSelectionNode stringSelection,
                 @Cached TruffleString.CodePointLengthNode length,
                 @Cached TruffleString.SubstringNode substring,
                 @Bind Node inliningTarget,
-                @Shared("indexError") @Cached InlinedBranchProfile errorProfile,
-                @Bind BytecodeNode bytecode) {
+                @Shared("indexError") @Cached InlinedBranchProfile errorProfile) {
             int size = string.scalarCountForRuntime(length);
             if (Long.compareUnsigned(index, size) >= 0) {
                 errorProfile.enter(inliningTarget);
                 throw indexedError(frame);
             }
-            outcome.setObject(bytecode, frame, string.scalarAtForRuntime((int) index, substring));
-            return false;
+            return string.scalarAtForRuntime((int) index, substring);
         }
 
         @Specialization(guards = {"array.hasLongStorageForRuntime()",
                 "selection.execute(frame, SELECTOR, array)"})
-        public static boolean doLongStorage(
-                LocalAccessor outcome,
+        public static long doLongStorage(
                 ProtosArrayValue array,
                 long index,
                 @Bind VirtualFrame frame,
                 @Shared("selection") @Cached StandardIndexedSelectionNode selection,
                 @Bind Node inliningTarget,
-                @Shared("indexError") @Cached InlinedBranchProfile errorProfile,
-                @Bind BytecodeNode bytecode) {
-            outcome.setLong(bytecode, frame, array.indexedLongAtNormalized(
+                @Shared("indexError") @Cached InlinedBranchProfile errorProfile) {
+            return array.indexedLongAtNormalized(
                     existingArrayIndex(array, index, frame,
-                            inliningTarget, errorProfile)));
-            return false;
+                            inliningTarget, errorProfile));
         }
 
         @Specialization(guards = {"array.hasDoubleStorageForRuntime()",
                 "selection.execute(frame, SELECTOR, array)"})
-        public static boolean doDoubleStorage(
-                LocalAccessor outcome,
+        public static double doDoubleStorage(
                 ProtosArrayValue array,
                 long index,
                 @Bind VirtualFrame frame,
                 @Shared("selection") @Cached StandardIndexedSelectionNode selection,
                 @Bind Node inliningTarget,
-                @Shared("indexError") @Cached InlinedBranchProfile errorProfile,
-                @Bind BytecodeNode bytecode) {
-            outcome.setDouble(bytecode, frame, array.indexedDoubleAtNormalized(
+                @Shared("indexError") @Cached InlinedBranchProfile errorProfile) {
+            return array.indexedDoubleAtNormalized(
                     existingArrayIndex(array, index, frame,
-                            inliningTarget, errorProfile)));
-            return false;
+                            inliningTarget, errorProfile));
         }
 
         @Specialization(guards = {"array.hasBooleanStorageForRuntime()",
                 "selection.execute(frame, SELECTOR, array)"})
         public static boolean doBooleanStorage(
-                LocalAccessor outcome,
                 ProtosArrayValue array,
                 long index,
                 @Bind VirtualFrame frame,
                 @Shared("selection") @Cached StandardIndexedSelectionNode selection,
                 @Bind Node inliningTarget,
-                @Shared("indexError") @Cached InlinedBranchProfile errorProfile,
-                @Bind BytecodeNode bytecode) {
-            outcome.setBoolean(bytecode, frame, array.indexedBooleanAtNormalized(
+                @Shared("indexError") @Cached InlinedBranchProfile errorProfile) {
+            return array.indexedBooleanAtNormalized(
                     existingArrayIndex(array, index, frame,
-                            inliningTarget, errorProfile)));
-            return false;
+                            inliningTarget, errorProfile));
         }
 
         /* Every storage representation, read as its exact guest value. */
         @Specialization(guards = "selection.execute(frame, SELECTOR, array)",
                 replaces = {"doLongStorage", "doDoubleStorage", "doBooleanStorage"})
-        public static boolean doArray(
-                LocalAccessor outcome,
+        public static Object doArray(
                 ProtosArrayValue array,
                 long index,
                 @Bind VirtualFrame frame,
                 @Shared("selection") @Cached StandardIndexedSelectionNode selection,
                 @Bind Node inliningTarget,
-                @Shared("indexError") @Cached InlinedBranchProfile errorProfile,
-                @Bind BytecodeNode bytecode) {
-            return StoreAndTestContinuation.storeResult(
-                    outcome, array.indexedAtNormalized(
+                @Shared("indexError") @Cached InlinedBranchProfile errorProfile) {
+            return ProtosNumericValueSupport.guestValue(array.indexedAtNormalized(
                     existingArrayIndex(array, index, frame,
-                            inliningTarget, errorProfile)), frame, bytecode);
+                            inliningTarget, errorProfile)));
         }
 
         /*
@@ -5122,47 +5106,38 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
          * it is narrowed to a host index.
          */
         @Specialization(guards = "selection.execute(frame, SELECTOR, bytes)")
-        public static boolean doBytes(
-                LocalAccessor outcome,
+        public static long doBytes(
                 ProtosBytesValue bytes,
                 long index,
                 @Bind VirtualFrame frame,
                 @Shared("selection") @Cached StandardIndexedSelectionNode selection,
                 @Bind Node inliningTarget,
-                @Shared("indexError") @Cached InlinedBranchProfile errorProfile,
-                @Bind BytecodeNode bytecode) {
-            outcome.setLong(
-                    bytecode,
-                    frame,
-                    bytes.indexedLongAt(
+                @Shared("indexError") @Cached InlinedBranchProfile errorProfile) {
+            return bytes.indexedLongAt(
                             existingBytesIndex(
                                     bytes,
                                     index,
                                     frame,
                                     inliningTarget,
-                                    errorProfile)));
-            return false;
+                                    errorProfile));
         }
 
         @Fallback
         @InliningCutoff
-        public static boolean doSelected(
-                LocalAccessor outcome,
+        public static Object doSelected(
                 Object receiver,
                 Object index,
                 @Bind VirtualFrame frame,
                 @Bind ProtosBytecodeRootNode root,
                 @Cached IndexedMethodSelectionNode methodSelection,
-                @Cached ProtosFunctionCallDispatchers.CallNode call,
-                @Bind BytecodeNode bytecode) {
-            return StoreAndTestContinuation.storeResult(
-                    outcome, invokeSelectedIndexed(
+                @Cached ProtosFunctionCallDispatchers.CallNode call) {
+            return invokeSelectedIndexed(
                     frame, SELECTOR, receiver,
                     ProtosFrameArguments.dispatchedCall1(
                             null, ProtosFrameArguments.functionCallMarker(),
                             null, null, null,
                             ProtosNumericValueSupport.guestValue(index)),
-                    root, methodSelection, call), frame, bytecode);
+                    root, methodSelection, call);
         }
     }
 
@@ -5172,7 +5147,6 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
      * result and answers its own RHS.
      */
     @Operation(storeBytecodeIndex = true)
-    @ConstantOperand(type = LocalAccessor.class, name = "outcome")
     public static final class SetItem {
         static final String SELECTOR = "atPut";
 
@@ -5184,80 +5158,68 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
          */
         @Specialization(guards = {"array.hasLongStorageForRuntime()",
                 "selection.execute(frame, SELECTOR, array)"})
-        public static boolean doLongStorage(
-                LocalAccessor outcome,
+        public static long doLongStorage(
                 ProtosArrayValue array,
                 long index,
                 long value,
                 @Bind VirtualFrame frame,
                 @Shared("selection") @Cached StandardIndexedSelectionNode selection,
                 @Bind Node inliningTarget,
-                @Shared("indexError") @Cached InlinedBranchProfile errorProfile,
-                @Bind BytecodeNode bytecode) {
+                @Shared("indexError") @Cached InlinedBranchProfile errorProfile) {
             array.indexedLongStoragePutNormalized(
                     writableArrayIndex(array, index, frame,
                             inliningTarget, errorProfile), value);
-            outcome.setLong(bytecode, frame, value);
-            return false;
+            return value;
         }
 
         @Specialization(guards = {"array.hasDoubleStorageForRuntime()",
                 "selection.execute(frame, SELECTOR, array)"})
-        public static boolean doDoubleStorage(
-                LocalAccessor outcome,
+        public static double doDoubleStorage(
                 ProtosArrayValue array,
                 long index,
                 double value,
                 @Bind VirtualFrame frame,
                 @Shared("selection") @Cached StandardIndexedSelectionNode selection,
                 @Bind Node inliningTarget,
-                @Shared("indexError") @Cached InlinedBranchProfile errorProfile,
-                @Bind BytecodeNode bytecode) {
+                @Shared("indexError") @Cached InlinedBranchProfile errorProfile) {
             array.indexedDoubleStoragePutNormalized(
                     writableArrayIndex(array, index, frame,
                             inliningTarget, errorProfile), value);
-            outcome.setDouble(bytecode, frame, value);
-            return false;
+            return value;
         }
 
         @Specialization(guards = {"array.hasBooleanStorageForRuntime()",
                 "selection.execute(frame, SELECTOR, array)"})
         public static boolean doBooleanStorage(
-                LocalAccessor outcome,
                 ProtosArrayValue array,
                 long index,
                 boolean value,
                 @Bind VirtualFrame frame,
                 @Shared("selection") @Cached StandardIndexedSelectionNode selection,
                 @Bind Node inliningTarget,
-                @Shared("indexError") @Cached InlinedBranchProfile errorProfile,
-                @Bind BytecodeNode bytecode) {
+                @Shared("indexError") @Cached InlinedBranchProfile errorProfile) {
             array.indexedBooleanStoragePutNormalized(
                     writableArrayIndex(array, index, frame,
                             inliningTarget, errorProfile), value);
-            outcome.setBoolean(bytecode, frame, value);
-            return false;
+            return value;
         }
 
         /* Every storage; an incompatible value promotes primitive storage. */
         @Specialization(guards = "selection.execute(frame, SELECTOR, array)",
                 replaces = {"doLongStorage", "doDoubleStorage", "doBooleanStorage"})
-        public static boolean doArray(
-                LocalAccessor outcome,
+        public static Object doArray(
                 ProtosArrayValue array,
                 long index,
                 Object value,
                 @Bind VirtualFrame frame,
                 @Shared("selection") @Cached StandardIndexedSelectionNode selection,
                 @Bind Node inliningTarget,
-                @Shared("indexError") @Cached InlinedBranchProfile errorProfile,
-                @Bind BytecodeNode bytecode) {
-            array.indexedPutNormalized(
-                    writableArrayIndex(array, index, frame,
-                            inliningTarget, errorProfile),
-                    ProtosNumericValueSupport.guestValue(value));
-            return StoreAndTestContinuation.storeResult(
-                    outcome, value, frame, bytecode);
+                @Shared("indexError") @Cached InlinedBranchProfile errorProfile) {
+            int hostIndex = writableArrayIndex(array, index, frame,
+                    inliningTarget, errorProfile);
+            Object element = ProtosNumericValueSupport.guestValue(value);
+            array.indexedPutNormalized(hostIndex, element);
+            return element;
         }
 
         /*
@@ -5265,16 +5227,14 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
          * protocol: FROZEN first, then index, then octet 0..255.
          */
         @Specialization(guards = "selection.execute(frame, SELECTOR, bytes)")
-        public static boolean doBytes(
-                LocalAccessor outcome,
+        public static Object doBytes(
                 ProtosBytesValue bytes,
                 long index,
                 Object value,
                 @Bind VirtualFrame frame,
                 @Shared("selection") @Cached StandardIndexedSelectionNode selection,
                 @Bind Node inliningTarget,
-                @Shared("indexError") @Cached InlinedBranchProfile errorProfile,
-                @Bind BytecodeNode bytecode) {
+                @Shared("indexError") @Cached InlinedBranchProfile errorProfile) {
             if (bytes.isFrozen()) {
                 errorProfile.enter(inliningTarget);
                 throw indexedError(frame);
@@ -5288,40 +5248,33 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
                 throw indexedError(frame);
             }
             bytes.indexedPut(hostIndex, octet);
-            return StoreAndTestContinuation.storeResult(
-                    outcome, value, frame, bytecode);
+            return octet;
         }
 
         @Fallback
         @InliningCutoff
-        public static boolean doSelected(
-                LocalAccessor outcome,
+        public static Object doSelected(
                 Object receiver,
                 Object index,
                 Object value,
                 @Bind VirtualFrame frame,
                 @Bind ProtosBytecodeRootNode root,
                 @Cached IndexedMethodSelectionNode methodSelection,
-                @Cached ProtosFunctionCallDispatchers.CallNode call,
-                @Bind BytecodeNode bytecode) {
-            return StoreAndTestContinuation.storeResult(
-                    outcome, invokeSelectedIndexed(
+                @Cached ProtosFunctionCallDispatchers.CallNode call) {
+            return invokeSelectedIndexed(
                     frame, SELECTOR, receiver,
                     ProtosFrameArguments.dispatchedCall2(
                             null, ProtosFrameArguments.functionCallMarker(),
                             null, null, null,
                             ProtosNumericValueSupport.guestValue(index),
                             ProtosNumericValueSupport.guestValue(value)),
-                    root, methodSelection, call), frame, bytecode);
+                    root, methodSelection, call);
         }
     }
 
     /*
      * Constant signed-64 Array construction, the single producer of its
-     * site's value. The completed value is stored in the constant outcome
-     * local and the operation answers whether it is a suspended invocation
-     * that the lowering must compose; a terminal site keeps a suspended
-     * selected factory in its terminal transport instead.
+     * site's value, which it answers on the operand stack.
      *
      * The operation specializes on the evaluated factory. A factory whose
      * call and construct selections are FROZEN and standard (the canonical
@@ -5333,14 +5286,13 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
      * normal completion. Any other factory takes the complete selection:
      * the standard construction is still performed here, and every other
      * selected behavior is invoked here with the boxed constant elements as
-     * its supplied arguments, in source order, its own result becoming the
-     * outcome. The compiler-owned long[] constant is never mutated: the
+     * its supplied arguments, in source order, and its result is answered.
+     * The compiler-owned long[] constant is never mutated: the
      * Array constructor copies it once.
      */
     @Operation(storeBytecodeIndex = false)
     @ConstantOperand(type = long[].class, dimensions = 0)
     @ConstantOperand(type = boolean.class, name = "terminal")
-    @ConstantOperand(type = LocalAccessor.class, name = "outcome")
     public static final class MakeConstantLongArray {
         @Specialization(
                 guards = {
@@ -5353,20 +5305,17 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
                 },
                 limit = "3",
                 excludeForUncached = true)
-        public static boolean doCapturedStandard(
+        public static Object doCapturedStandard(
                 long[] values,
                 boolean terminal,
-                LocalAccessor outcome,
                 ProtosObjectValue factory,
                 @Bind VirtualFrame frame,
-                @Bind BytecodeNode bytecode,
                 @Bind("capturedClosure(frame)") ProtosClosureValue closure,
                 @Cached("closure") ProtosClosureValue cachedClosure,
                 @Cached("cachedClosure.preludeOrNullForRuntime()") ProtosPrelude cachedPrelude,
                 @Cached("factory") ProtosObjectValue cachedFactory,
                 @Cached("frozenStandardFactory(cachedFactory, cachedPrelude)") boolean standard) {
-            outcome.setObject(bytecode, frame, new ProtosArrayValue(cachedFactory, values));
-            return false;
+            return new ProtosArrayValue(cachedFactory, values);
         }
 
         @Specialization(
@@ -5378,19 +5327,16 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
                 },
                 limit = "3",
                 excludeForUncached = true)
-        public static boolean doStandard(
+        public static Object doStandard(
                 long[] values,
                 boolean terminal,
-                LocalAccessor outcome,
                 ProtosObjectValue factory,
                 @Bind VirtualFrame frame,
-                @Bind BytecodeNode bytecode,
                 @Bind("admittedPrelude(frame)") ProtosPrelude prelude,
                 @Cached("prelude") ProtosPrelude cachedPrelude,
                 @Cached("factory") ProtosObjectValue cachedFactory,
                 @Cached("frozenStandardFactory(cachedFactory, cachedPrelude)") boolean standard) {
-            outcome.setObject(bytecode, frame, new ProtosArrayValue(cachedFactory, values));
-            return false;
+            return new ProtosArrayValue(cachedFactory, values);
         }
 
         /*
@@ -5405,18 +5351,15 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
                 },
                 limit = "3",
                 excludeForUncached = true)
-        public static boolean doSharedStandard(
+        public static Object doSharedStandard(
                 long[] values,
                 boolean terminal,
-                LocalAccessor outcome,
                 ProtosObjectValue factory,
                 @Bind VirtualFrame frame,
-                @Bind BytecodeNode bytecode,
                 @Bind("admittedPrelude(frame)") ProtosPrelude prelude,
                 @Cached("factoryProof(factory, prelude)")
                         MakeArray.SharedFactoryProof proof) {
-            outcome.setObject(bytecode, frame, new ProtosArrayValue(factory, values));
-            return false;
+            return new ProtosArrayValue(factory, values);
         }
 
         @Idempotent
@@ -5438,27 +5381,22 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
         @Specialization
         @StoreBytecodeIndex
         @InliningCutoff
-        public static boolean doSelected(
+        public static Object doSelected(
                 long[] values,
                 boolean terminal,
-                LocalAccessor outcome,
                 Object factory,
                 @Bind VirtualFrame frame,
                 @Bind ProtosBytecodeRootNode root,
-                @Bind BytecodeNode bytecode,
-                @Bind("$bytecodeIndex") int bytecodeIndex,
                 @Cached ProtosFunctionCallDispatchers.CallNode call) {
             if (MakeArray.selectsStandardFactory(factory, frame)) {
-                outcome.setObject(bytecode, frame, new ProtosArrayValue(factory, values));
-                return false;
+                return new ProtosArrayValue(factory, values);
             }
             Object[] supplied = new Object[values.length];
             for (int index = 0; index < values.length; index++) {
                 supplied[index] = values[index];
             }
             return MakeArray.invokeFactory(
-                    terminal, outcome, factory, supplied,
-                    frame, root, bytecode, bytecodeIndex, call);
+                    terminal, factory, supplied, frame, root, call);
         }
 
         @NonIdempotent
@@ -5484,7 +5422,6 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
     @Operation(storeBytecodeIndex = false)
     @ConstantOperand(type = double[].class, dimensions = 0)
     @ConstantOperand(type = boolean.class, name = "terminal")
-    @ConstantOperand(type = LocalAccessor.class, name = "outcome")
     public static final class MakeConstantDoubleArray {
         @Specialization(
                 guards = {
@@ -5497,20 +5434,17 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
                 },
                 limit = "3",
                 excludeForUncached = true)
-        public static boolean doCapturedStandard(
+        public static Object doCapturedStandard(
                 double[] values,
                 boolean terminal,
-                LocalAccessor outcome,
                 ProtosObjectValue factory,
                 @Bind VirtualFrame frame,
-                @Bind BytecodeNode bytecode,
                 @Bind("capturedClosure(frame)") ProtosClosureValue closure,
                 @Cached("closure") ProtosClosureValue cachedClosure,
                 @Cached("cachedClosure.preludeOrNullForRuntime()") ProtosPrelude cachedPrelude,
                 @Cached("factory") ProtosObjectValue cachedFactory,
                 @Cached("frozenStandardFactory(cachedFactory, cachedPrelude)") boolean standard) {
-            outcome.setObject(bytecode, frame, new ProtosArrayValue(cachedFactory, values));
-            return false;
+            return new ProtosArrayValue(cachedFactory, values);
         }
 
         @Specialization(
@@ -5522,19 +5456,16 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
                 },
                 limit = "3",
                 excludeForUncached = true)
-        public static boolean doStandard(
+        public static Object doStandard(
                 double[] values,
                 boolean terminal,
-                LocalAccessor outcome,
                 ProtosObjectValue factory,
                 @Bind VirtualFrame frame,
-                @Bind BytecodeNode bytecode,
                 @Bind("admittedPrelude(frame)") ProtosPrelude prelude,
                 @Cached("prelude") ProtosPrelude cachedPrelude,
                 @Cached("factory") ProtosObjectValue cachedFactory,
                 @Cached("frozenStandardFactory(cachedFactory, cachedPrelude)") boolean standard) {
-            outcome.setObject(bytecode, frame, new ProtosArrayValue(cachedFactory, values));
-            return false;
+            return new ProtosArrayValue(cachedFactory, values);
         }
 
         /*
@@ -5549,18 +5480,15 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
                 },
                 limit = "3",
                 excludeForUncached = true)
-        public static boolean doSharedStandard(
+        public static Object doSharedStandard(
                 double[] values,
                 boolean terminal,
-                LocalAccessor outcome,
                 ProtosObjectValue factory,
                 @Bind VirtualFrame frame,
-                @Bind BytecodeNode bytecode,
                 @Bind("admittedPrelude(frame)") ProtosPrelude prelude,
                 @Cached("factoryProof(factory, prelude)")
                         MakeArray.SharedFactoryProof proof) {
-            outcome.setObject(bytecode, frame, new ProtosArrayValue(factory, values));
-            return false;
+            return new ProtosArrayValue(factory, values);
         }
 
         @Idempotent
@@ -5582,27 +5510,22 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
         @Specialization
         @StoreBytecodeIndex
         @InliningCutoff
-        public static boolean doSelected(
+        public static Object doSelected(
                 double[] values,
                 boolean terminal,
-                LocalAccessor outcome,
                 Object factory,
                 @Bind VirtualFrame frame,
                 @Bind ProtosBytecodeRootNode root,
-                @Bind BytecodeNode bytecode,
-                @Bind("$bytecodeIndex") int bytecodeIndex,
                 @Cached ProtosFunctionCallDispatchers.CallNode call) {
             if (MakeArray.selectsStandardFactory(factory, frame)) {
-                outcome.setObject(bytecode, frame, new ProtosArrayValue(factory, values));
-                return false;
+                return new ProtosArrayValue(factory, values);
             }
             Object[] supplied = new Object[values.length];
             for (int index = 0; index < values.length; index++) {
                 supplied[index] = values[index];
             }
             return MakeArray.invokeFactory(
-                    terminal, outcome, factory, supplied,
-                    frame, root, bytecode, bytecodeIndex, call);
+                    terminal, factory, supplied, frame, root, call);
         }
 
         @NonIdempotent
@@ -5628,7 +5551,6 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
     @Operation(storeBytecodeIndex = false)
     @ConstantOperand(type = boolean[].class, dimensions = 0)
     @ConstantOperand(type = boolean.class, name = "terminal")
-    @ConstantOperand(type = LocalAccessor.class, name = "outcome")
     public static final class MakeConstantBooleanArray {
         @Specialization(
                 guards = {
@@ -5641,20 +5563,17 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
                 },
                 limit = "3",
                 excludeForUncached = true)
-        public static boolean doCapturedStandard(
+        public static Object doCapturedStandard(
                 boolean[] values,
                 boolean terminal,
-                LocalAccessor outcome,
                 ProtosObjectValue factory,
                 @Bind VirtualFrame frame,
-                @Bind BytecodeNode bytecode,
                 @Bind("capturedClosure(frame)") ProtosClosureValue closure,
                 @Cached("closure") ProtosClosureValue cachedClosure,
                 @Cached("cachedClosure.preludeOrNullForRuntime()") ProtosPrelude cachedPrelude,
                 @Cached("factory") ProtosObjectValue cachedFactory,
                 @Cached("frozenStandardFactory(cachedFactory, cachedPrelude)") boolean standard) {
-            outcome.setObject(bytecode, frame, new ProtosArrayValue(cachedFactory, values));
-            return false;
+            return new ProtosArrayValue(cachedFactory, values);
         }
 
         @Specialization(
@@ -5666,19 +5585,16 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
                 },
                 limit = "3",
                 excludeForUncached = true)
-        public static boolean doStandard(
+        public static Object doStandard(
                 boolean[] values,
                 boolean terminal,
-                LocalAccessor outcome,
                 ProtosObjectValue factory,
                 @Bind VirtualFrame frame,
-                @Bind BytecodeNode bytecode,
                 @Bind("admittedPrelude(frame)") ProtosPrelude prelude,
                 @Cached("prelude") ProtosPrelude cachedPrelude,
                 @Cached("factory") ProtosObjectValue cachedFactory,
                 @Cached("frozenStandardFactory(cachedFactory, cachedPrelude)") boolean standard) {
-            outcome.setObject(bytecode, frame, new ProtosArrayValue(cachedFactory, values));
-            return false;
+            return new ProtosArrayValue(cachedFactory, values);
         }
 
         /*
@@ -5693,18 +5609,15 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
                 },
                 limit = "3",
                 excludeForUncached = true)
-        public static boolean doSharedStandard(
+        public static Object doSharedStandard(
                 boolean[] values,
                 boolean terminal,
-                LocalAccessor outcome,
                 ProtosObjectValue factory,
                 @Bind VirtualFrame frame,
-                @Bind BytecodeNode bytecode,
                 @Bind("admittedPrelude(frame)") ProtosPrelude prelude,
                 @Cached("factoryProof(factory, prelude)")
                         MakeArray.SharedFactoryProof proof) {
-            outcome.setObject(bytecode, frame, new ProtosArrayValue(factory, values));
-            return false;
+            return new ProtosArrayValue(factory, values);
         }
 
         @Idempotent
@@ -5726,27 +5639,22 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
         @Specialization
         @StoreBytecodeIndex
         @InliningCutoff
-        public static boolean doSelected(
+        public static Object doSelected(
                 boolean[] values,
                 boolean terminal,
-                LocalAccessor outcome,
                 Object factory,
                 @Bind VirtualFrame frame,
                 @Bind ProtosBytecodeRootNode root,
-                @Bind BytecodeNode bytecode,
-                @Bind("$bytecodeIndex") int bytecodeIndex,
                 @Cached ProtosFunctionCallDispatchers.CallNode call) {
             if (MakeArray.selectsStandardFactory(factory, frame)) {
-                outcome.setObject(bytecode, frame, new ProtosArrayValue(factory, values));
-                return false;
+                return new ProtosArrayValue(factory, values);
             }
             Object[] supplied = new Object[values.length];
             for (int index = 0; index < values.length; index++) {
                 supplied[index] = values[index];
             }
             return MakeArray.invokeFactory(
-                    terminal, outcome, factory, supplied,
-                    frame, root, bytecode, bytecodeIndex, call);
+                    terminal, factory, supplied, frame, root, call);
         }
 
         @NonIdempotent
@@ -5782,7 +5690,6 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
      */
     @Operation(storeBytecodeIndex = false)
     @ConstantOperand(type = boolean.class, name = "terminal")
-    @ConstantOperand(type = LocalAccessor.class, name = "outcome")
     public static final class MakeArray {
         @Specialization(
                 guards = {
@@ -5795,21 +5702,18 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
                 },
                 limit = "3",
                 excludeForUncached = true)
-        public static boolean doCapturedStandard(
+        public static Object doCapturedStandard(
                 boolean terminal,
-                LocalAccessor outcome,
                 ProtosObjectValue factory,
                 Object[] values,
                 @Bind VirtualFrame frame,
-                @Bind BytecodeNode bytecode,
                 @Bind("capturedClosure(frame)") ProtosClosureValue closure,
                 @Cached("closure") ProtosClosureValue cachedClosure,
                 @Cached("cachedClosure.preludeOrNullForRuntime()") ProtosPrelude cachedPrelude,
                 @Cached("factory") ProtosObjectValue cachedFactory,
                 @Cached("frozenStandardFactory(cachedFactory, cachedPrelude)") boolean standard,
                 @Exclusive @Cached ProtosArrayValue.FromArrayNode fromArray) {
-            outcome.setObject(bytecode, frame, fromArray.execute(cachedFactory, values));
-            return false;
+            return fromArray.execute(cachedFactory, values);
         }
 
         @Specialization(
@@ -5821,20 +5725,17 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
                 },
                 limit = "3",
                 excludeForUncached = true)
-        public static boolean doStandard(
+        public static Object doStandard(
                 boolean terminal,
-                LocalAccessor outcome,
                 ProtosObjectValue factory,
                 Object[] values,
                 @Bind VirtualFrame frame,
-                @Bind BytecodeNode bytecode,
                 @Bind("admittedPrelude(frame)") ProtosPrelude prelude,
                 @Cached("prelude") ProtosPrelude cachedPrelude,
                 @Cached("factory") ProtosObjectValue cachedFactory,
                 @Cached("frozenStandardFactory(cachedFactory, cachedPrelude)") boolean standard,
                 @Exclusive @Cached ProtosArrayValue.FromArrayNode fromArray) {
-            outcome.setObject(bytecode, frame, fromArray.execute(cachedFactory, values));
-            return false;
+            return fromArray.execute(cachedFactory, values);
         }
 
         /*
@@ -5849,19 +5750,16 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
                 },
                 limit = "3",
                 excludeForUncached = true)
-        public static boolean doSharedStandard(
+        public static Object doSharedStandard(
                 boolean terminal,
-                LocalAccessor outcome,
                 ProtosObjectValue factory,
                 Object[] values,
                 @Bind VirtualFrame frame,
-                @Bind BytecodeNode bytecode,
                 @Bind("admittedPrelude(frame)") ProtosPrelude prelude,
                 @Cached("factoryProof(factory, prelude)")
                         MakeArray.SharedFactoryProof proof,
                 @Exclusive @Cached ProtosArrayValue.FromArrayNode fromArray) {
-            outcome.setObject(bytecode, frame, fromArray.execute(factory, values));
-            return false;
+            return fromArray.execute(factory, values);
         }
 
         @Idempotent
@@ -5883,51 +5781,39 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
         @Specialization
         @StoreBytecodeIndex
         @InliningCutoff
-        public static boolean doSelected(
+        public static Object doSelected(
                 boolean terminal,
-                LocalAccessor outcome,
                 Object factory,
                 Object[] values,
                 @Bind VirtualFrame frame,
                 @Bind ProtosBytecodeRootNode root,
-                @Bind BytecodeNode bytecode,
-                @Bind("$bytecodeIndex") int bytecodeIndex,
                 @Cached ProtosFunctionCallDispatchers.CallNode call,
                 @Exclusive @Cached ProtosArrayValue.FromArrayNode fromArray) {
             if (selectsStandardFactory(factory, frame)) {
-                outcome.setObject(bytecode, frame, fromArray.execute(factory, values));
-                return false;
+                return fromArray.execute(factory, values);
             }
             return invokeFactory(
-                    terminal, outcome, factory, values,
-                    frame, root, bytecode, bytecodeIndex, call);
+                    terminal, factory, values, frame, root, call);
         }
 
         /*
          * The ordinary call of any other selected factory with the supplied
-         * positional arguments, in the B5 packet of CallVarargsMethod, its
-         * result stored in outcome and classified as every producer's.
+         * positional arguments, in the B5 packet of CallVarargsMethod; its
+         * result is answered as a guest value.
          */
-        static boolean invokeFactory(
+        static Object invokeFactory(
                 boolean terminal,
-                LocalAccessor outcome,
                 Object factory,
                 Object[] supplied,
                 VirtualFrame frame,
                 ProtosBytecodeRootNode root,
-                BytecodeNode bytecode,
-                int bytecodeIndex,
                 ProtosFunctionCallDispatchers.CallNode call) {
-            Object result = call.execute(
+            return ProtosNumericValueSupport.guestValue(call.execute(
                     frame, terminal, factory,
                     ProtosFrameArguments.dispatchedCallN(
                             null, ProtosFrameArguments.functionCallMarker(),
                             null, null, null, supplied),
-                    null, root);
-            return StoreAndTestContinuation.storeResult(
-                    outcome,
-                    result,
-                    frame, bytecode);
+                    null, root));
         }
 
         /*
@@ -6106,76 +5992,62 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
      * selection invokes the selected size.
      */
     @Operation(storeBytecodeIndex = true)
-    @ConstantOperand(type = LocalAccessor.class, name = "outcome")
     public static final class GetLen {
         static final String SELECTOR = "size";
 
         @Specialization(guards = "stringSelection.execute(frame, SELECTOR, string)", limit = "1")
-        public static boolean doString(LocalAccessor outcome, ProtosStringValue string,
+        public static long doString(ProtosStringValue string,
                 @Bind VirtualFrame frame,
                 @Shared("stringSelection") @Cached ProtosNumericSelectionNode stringSelection,
-                @Cached TruffleString.CodePointLengthNode length,
-                @Bind BytecodeNode bytecode) {
-            outcome.setLong(bytecode, frame, string.scalarCountForRuntime(length));
-            return false;
+                @Cached TruffleString.CodePointLengthNode length) {
+            return string.scalarCountForRuntime(length);
         }
 
         @Specialization(
                 guards = "!stringSelection.execute(frame, SELECTOR, string)",
                 limit = "1")
         @InliningCutoff
-        public static boolean doNonStandardString(
-                LocalAccessor outcome,
+        public static Object doNonStandardString(
                 ProtosStringValue string,
                 @Bind VirtualFrame frame,
                 @Bind ProtosBytecodeRootNode root,
                 @Shared("stringSelection") @Cached ProtosNumericSelectionNode stringSelection,
                 @Shared("selectedMethod") @Cached IndexedMethodSelectionNode methodSelection,
-                @Shared("selectedCall") @Cached ProtosFunctionCallDispatchers.CallNode call,
-                @Bind BytecodeNode bytecode) {
-            return doSelected(outcome, string, frame, root, methodSelection, call, bytecode);
+                @Shared("selectedCall") @Cached ProtosFunctionCallDispatchers.CallNode call) {
+            return doSelected(string, frame, root, methodSelection, call);
         }
 
         @Specialization(guards = "selection.execute(frame, SELECTOR, array)")
-        public static boolean doArray(
-                LocalAccessor outcome,
+        public static long doArray(
                 ProtosArrayValue array,
                 @Bind VirtualFrame frame,
-                @Shared("selection") @Cached StandardIndexedSelectionNode selection,
-                @Bind BytecodeNode bytecode) {
-            outcome.setLong(bytecode, frame, array.indexedSize());
-            return false;
+                @Shared("selection") @Cached StandardIndexedSelectionNode selection) {
+            return array.indexedSize();
         }
 
         /* Direct standard Bytes length, as primitive long. */
         @Specialization(guards = "selection.execute(frame, SELECTOR, bytes)")
-        public static boolean doBytes(
-                LocalAccessor outcome,
+        public static long doBytes(
                 ProtosBytesValue bytes,
                 @Bind VirtualFrame frame,
-                @Shared("selection") @Cached StandardIndexedSelectionNode selection,
-                @Bind BytecodeNode bytecode) {
-            outcome.setLong(bytecode, frame, bytes.indexedSize());
-            return false;
+                @Shared("selection") @Cached StandardIndexedSelectionNode selection) {
+            return bytes.indexedSize();
         }
 
         @Fallback
         @InliningCutoff
-        public static boolean doSelected(
-                LocalAccessor outcome,
+        public static Object doSelected(
                 Object receiver,
                 @Bind VirtualFrame frame,
                 @Bind ProtosBytecodeRootNode root,
                 @Shared("selectedMethod") @Cached IndexedMethodSelectionNode methodSelection,
-                @Shared("selectedCall") @Cached ProtosFunctionCallDispatchers.CallNode call,
-                @Bind BytecodeNode bytecode) {
-            return StoreAndTestContinuation.storeResult(
-                    outcome, invokeSelectedIndexed(
+                @Shared("selectedCall") @Cached ProtosFunctionCallDispatchers.CallNode call) {
+            return invokeSelectedIndexed(
                     frame, SELECTOR, receiver,
                     ProtosFrameArguments.dispatchedCall0(
                             null, ProtosFrameArguments.functionCallMarker(),
                             null, null, null),
-                    root, methodSelection, call), frame, bytecode);
+                    root, methodSelection, call);
         }
     }
 

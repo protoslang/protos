@@ -2879,7 +2879,7 @@ final class ProtosPerf045RangeEachInlineTest {
                 assertEquals(1, count(names, "c." + operation),
                         () -> "one direct operation, without a duplicated sum body: " + names);
                 if (!operation.startsWith("Number")) {
-                    assertCompositionGuardedByCompletion(
+                    assertAnswersItsValue(
                             module.runRoot().getBytecodeNode().getInstructionsAsList(), operation);
                 }
             }
@@ -2898,13 +2898,13 @@ final class ProtosPerf045RangeEachInlineTest {
             ProtosI115MCompactLoweringTest.assertSingleProducerConstruction(
                     module.runRoot(), "c.MakeRange");
             assertRangeOperandsClearedBeforeLoop(module.runRoot(), false);
-            // The indexed outcome is consumed by addition.
-            assertCompletedResultConsumedBy(listed, "BinarySubscript", "NumberAdd");
+            // The indexed value is consumed by addition.
+            assertResultConsumedBy(listed, "BinarySubscript", "NumberAdd");
             // The ordinary-dispatch branch creates the callback over the live
             // frame, so total and values stay directly accessible locals.
             assertNoCaptureTransport(names);
-            // The completed size result is consumed through its own outcome local too.
-            assertCompositionGuardedByCompletion(listed, "GetLen");
+            // The size is answered directly too.
+            assertAnswersItsValue(listed, "GetLen");
             // Producer-owned results keep the instrumentation: the run root
             // still publishes its RootTag.
             TagTree tree = module.runRoot().getBytecodeNode().getTagTree();
@@ -3231,56 +3231,31 @@ final class ProtosPerf045RangeEachInlineTest {
     }
 
     /*
-     * The producer owns its result: it stores the result in its constant
-     * outcome LocalAccessor, with no separate store after it. Its Boolean
-     * answer was the guard of a composition. I217: the result is always
-     * complete, so the answer is discarded and no continuation is composed
+     * The producer answers its complete value on the operand stack: it has no
+     * result local, its value is not dropped, and no continuation is composed
      * (no IsContinuation, Yield or ResumeDispatchedContinuation).
      *
      * The logical view drops only trace.* and tag.* rows; every row is the
      * original Instruction, with its own bytecode index and source section.
+     * Answers the producer's position in that view.
      */
-    private static void assertCompositionGuardedByCompletion(
-            List<Instruction> listed, String operation) {
-        guardedComposition(listed, operation);
-    }
-
-    /*
-     * One producer's guarded composition in the logical view: the producer,
-     * its outcome LocalAccessor, and the first logical row at or after the
-     * skip target (the completed path).
-     */
-    private record GuardedComposition(
-            List<Instruction> instructions,
-            List<String> names,
-            int producer,
-            LocalAccessor outcome,
-            int completion) {
-    }
-
-    private static GuardedComposition guardedComposition(
-            List<Instruction> listed, String operation) {
+    private static int assertAnswersItsValue(List<Instruction> listed, String operation) {
         List<Instruction> instructions = logicalInstructions(listed);
         List<String> names = instructions.stream().map(ProtosInstructionNames::of).toList();
         int producer = indexAfter(names, "c." + operation, -1);
         assertTrue(producer >= 0, () -> names.toString());
-        assertFalse(names.get(producer + 1).startsWith("c.StoreAndTestContinuation"),
-                () -> operation + " stores its own result without a separate store: " + names);
-        List<LocalAccessor> outcomes = localAccessors(instructions.get(producer));
-        assertEquals(1, outcomes.size(),
-                () -> names.get(producer) + " constant LocalAccessors: " + outcomes);
-        LocalAccessor outcome = outcomes.get(0);
-        // I217: the result is complete, so the producer's answer is discarded and no guarded
-        // branch follows; the completed path starts right after it.
-        assertTrue(names.get(producer + 1).startsWith("pop"),
-                () -> operation + " answer is discarded: " + names);
-        int completion = producer + 2;
+        assertEquals(0, localAccessors(instructions.get(producer)).size(),
+                () -> operation + " stores its result in a local: " + names);
+        String next = names.get(producer + 1);
+        assertFalse(next.startsWith("pop") || next.startsWith("c.LoadAndClearTempLocal")
+                        || next.startsWith("c.StoreAndTestContinuation"),
+                () -> operation + " does not answer its value directly: " + names);
         assertFalse(names.subList(producer + 1, names.size()).stream().anyMatch(name ->
                         name.startsWith("c.IsContinuation")
                                 || name.startsWith("c.ResumeDispatchedContinuation")
                                 || name.startsWith("yield")),
                 () -> operation + " composes a continuation: " + names);
-        return new GuardedComposition(instructions, names, producer, outcome, completion);
+        return producer;
     }
 
     /*
@@ -3378,36 +3353,13 @@ final class ProtosPerf045RangeEachInlineTest {
                         && argument.asLocalOffset() == offset);
     }
 
-    /*
-     * The completed path of the operation's guarded composition reads and
-     * clears its own outcome (same LocalAccessor identity) exactly once, and
-     * that value is consumed directly, with no intermediate operand-local
-     * store/load/clear cycle: either the consumer is the first completed
-     * row and takes the outcome as one of its own constant locals, or the
-     * outcome is released by a LoadAndClearTempLocal whose value the
-     * consumer, the next logical row, takes from the operand stack.
-     */
-    private static void assertCompletedResultConsumedBy(
+    /* The consumer takes the producer's value from the operand stack as the next logical row. */
+    private static void assertResultConsumedBy(
             List<Instruction> listed, String operation, String consumer) {
-        GuardedComposition guarded = guardedComposition(listed, operation);
-        List<String> names = guarded.names();
-        int completion = guarded.completion();
-        if (isOperation(names.get(completion), consumer)) {
-            List<LocalAccessor> operands = localAccessors(guarded.instructions().get(completion));
-            assertEquals(1, operands.stream()
-                            .filter(local -> sameLocal(local, guarded.outcome())).count(),
-                    () -> operation + " outcome is read once, by " + consumer + " itself: " + names);
-            assertFalse(names.get(completion - 1).startsWith("c.LoadAndClearTempLocal")
-                            || names.get(completion - 1).startsWith("load.local"),
-                    () -> operation + " result has no independent last-use load: " + names);
-            return;
-        }
-        assertTrue(names.get(completion).startsWith("c.LoadAndClearTempLocal"),
-                () -> operation + " completed path releases its outcome first: " + names);
-        List<LocalAccessor> read = localAccessors(guarded.instructions().get(completion));
-        assertTrue(read.size() == 1 && sameLocal(read.get(0), guarded.outcome()),
-                () -> operation + " completed path reads its own outcome local: " + names);
-        assertTrue(names.get(completion + 1).startsWith("c." + consumer),
+        List<String> names = logicalInstructions(listed).stream()
+                .map(ProtosInstructionNames::of).toList();
+        int producer = assertAnswersItsValue(listed, operation);
+        assertTrue(names.get(producer + 1).startsWith("c." + consumer),
                 () -> operation + " result reaches " + consumer
                         + " without an intermediate copy: " + names);
     }

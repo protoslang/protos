@@ -402,12 +402,11 @@ final class ProtosI107ContinuationEmissionTest {
     }
 
     /**
-     * I115: a composed Call1 consumes its result into a bound stack value and
-     * clears its childResult and resumeValue before the next invocation is
-     * emitted; the continuation protocol is unchanged.
+     * A discarded Call1 drops its result from the operand stack before the
+     * next invocation is emitted: no local holds it, so none is cleared.
      */
     @Test
-    void directUnaryScratchIsClearedBeforeNextInvocation() throws Exception {
+    void discardedDirectUnaryResultUsesNoLocal() throws Exception {
         try (Harness normal = new Harness(false)) {
             normal.run(() -> {
                 ProtosBytecodeRootNode module =
@@ -431,14 +430,11 @@ final class ProtosI107ContinuationEmissionTest {
                 }
                 assertEquals(2, calls.size(), () -> "CallUnaryMethod count in " + names);
 
-                long clears = names.subList(calls.get(0), calls.get(1)).stream()
-                        .filter(name -> name.startsWith("clear.local")
-                                || name.equals("c.LoadAndClearTempLocal"))
-                        .count();
-                // I217: only the childResult remains to clear; no resumeValue is read.
-                assertTrue(clears >= 1,
-                        () -> "first Call1 scratch not cleared before the second in "
-                                + names);
+                assertTrue(names.subList(calls.get(0), calls.get(1)).stream()
+                                .noneMatch(name -> name.startsWith("store.local")
+                                        || name.startsWith("clear.local")
+                                        || name.equals("c.LoadAndClearTempLocal")),
+                        () -> "the first Call1 result passes through a local in " + names);
 
                 assertInteger(
                         9,
