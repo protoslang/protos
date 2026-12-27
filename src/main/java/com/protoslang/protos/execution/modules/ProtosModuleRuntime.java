@@ -571,7 +571,7 @@ public final class ProtosModuleRuntime {
             ProtosLanguageContext languageContext = ProtosLanguageContext.current();
             return languageContext
                     .compileAdmittedSource(languageContext.materializeModuleSource(source))
-                    .call(activation);
+                    .call(ProtosFrameArguments.moduleInvocation(activation));
         }
         ProtosProcessRuntime process =
                 activation.executionDomain()
@@ -588,7 +588,7 @@ public final class ProtosModuleRuntime {
             if (entered != null && entered.isCompilerContextForRuntime()) {
                 return entered.compileAdmittedSource(
                                 entered.materializeModuleSource(source))
-                        .call(activation);
+                        .call(ProtosFrameArguments.moduleInvocation(activation));
             }
         }
         if (process == null || process.executionHostForRuntime().isEmpty()) {
@@ -604,7 +604,7 @@ public final class ProtosModuleRuntime {
                             return languageContext
                                     .compileAdmittedSource(
                                             languageContext.materializeModuleSource(source))
-                                    .call(activation);
+                                    .call(ProtosFrameArguments.moduleInvocation(activation));
                         });
             }
         }
@@ -614,7 +614,7 @@ public final class ProtosModuleRuntime {
                     return languageContext
                             .compileAdmittedSource(
                                     languageContext.materializeModuleSource(source))
-                            .call(activation);
+                            .call(ProtosFrameArguments.moduleInvocation(activation));
                 });
     }
 }

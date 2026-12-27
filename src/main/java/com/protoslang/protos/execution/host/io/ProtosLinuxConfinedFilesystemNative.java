@@ -96,6 +96,10 @@ final class ProtosLinuxConfinedFilesystemNative {
     /** Creation mode of a new directory; the process umask still applies. */
     static final int DIRECTORY_CREATE_MODE = 0777;
 
+    /** Creation modes that grant nothing to other users, whatever the process umask is. */
+    static final int OWNER_ONLY_CREATE_MODE = 0600;
+    static final int OWNER_ONLY_DIRECTORY_CREATE_MODE = 0700;
+
     // openat2(2) resolve flags.
     static final long RESOLVE_NO_XDEV = 0x01;
     static final long RESOLVE_NO_MAGICLINKS = 0x02;
@@ -768,10 +772,6 @@ final class ProtosLinuxConfinedFilesystemNative {
      * One {@code mkdirat} of the exact entry name relative to a selected parent descriptor. It is
      * never retried: an interrupted or failed creation is reported to the caller unchanged.
      */
-    static void mkdirAt(int directoryFd, String name) throws NativeException {
-        mkdirAt(directoryFd, name, DIRECTORY_CREATE_MODE);
-    }
-
     @TruffleBoundary
     static void mkdirAt(int directoryFd, String name, int mode) throws NativeException {
         try (Arena arena = Arena.ofConfined()) {

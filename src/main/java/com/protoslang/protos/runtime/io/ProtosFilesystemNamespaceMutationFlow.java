@@ -114,7 +114,16 @@ public final class ProtosFilesystemNamespaceMutationFlow {
     @FunctionalInterface
     public interface CreateDirectoryBackend {
         Cancellation createDirectory(
-                ProtosPathComponents path, DirectoryCreationCompletion completion);
+                ProtosPathComponents path,
+                boolean ownerOnly,
+                DirectoryCreationCompletion completion);
+    }
+
+    /** Sets the nine POSIX permission bits of one existing regular file or directory. */
+    @FunctionalInterface
+    public interface SetPermissionsBackend {
+        Cancellation setPermissions(
+                ProtosPathComponents path, int permissions, MutationCompletion completion);
     }
 
     /** Initial acquisition identity; a committed mkdir may have no provable initial profile. */
@@ -182,6 +191,7 @@ public final class ProtosFilesystemNamespaceMutationFlow {
     private final Function<PrivateDirectoryResult, ProtosObjectValue> privateDirectoryMaterializer;
     private final CommitBackend commitBackend;
     private final RemoveOwnedBackend removeOwnedBackend;
+    private final SetPermissionsBackend setPermissionsBackend;
 
     public ProtosFilesystemNamespaceMutationFlow(
             ProtosObjectValue filesystemCapability,
@@ -193,7 +203,7 @@ public final class ProtosFilesystemNamespaceMutationFlow {
                 bootstrapActivation,
                 replaceBackend,
                 removeBackend,
-                (path, completion) -> {
+                (path, ownerOnly, completion) -> {
                     // No directory-creation backend: fail closed before any effect.
                     completion.failed();
                     return () -> {};
@@ -215,6 +225,9 @@ public final class ProtosFilesystemNamespaceMutationFlow {
                 },
                 (path, selected, parent, profile, completion) -> {
                     completion.failed(); return () -> {};
+                },
+                (path, permissions, completion) -> {
+                    completion.failed(); return () -> {};
                 });
     }
 
@@ -227,11 +240,13 @@ public final class ProtosFilesystemNamespaceMutationFlow {
             PrivateDirectoryBackend privateDirectoryBackend,
             Function<PrivateDirectoryResult, ProtosObjectValue> privateDirectoryMaterializer,
             CommitBackend commitBackend,
-            RemoveOwnedBackend removeOwnedBackend) {
+            RemoveOwnedBackend removeOwnedBackend,
+            SetPermissionsBackend setPermissionsBackend) {
         this.privateDirectoryBackend = Objects.requireNonNull(privateDirectoryBackend);
         this.privateDirectoryMaterializer = Objects.requireNonNull(privateDirectoryMaterializer);
         this.commitBackend = Objects.requireNonNull(commitBackend);
         this.removeOwnedBackend = Objects.requireNonNull(removeOwnedBackend);
+        this.setPermissionsBackend = Objects.requireNonNull(setPermissionsBackend);
         this.filesystemCapability =
                 Objects.requireNonNull(filesystemCapability, "filesystemCapability");
         Objects.requireNonNull(bootstrapActivation, "bootstrapActivation");
@@ -279,7 +294,8 @@ public final class ProtosFilesystemNamespaceMutationFlow {
      * directory was created and {@code false} when the exact name was authoritatively occupied; it
      * fails for every other outcome. This is library machinery, not a Filesystem operation.
      */
-    public ProtosFutureValue createDirectory(ProtosActivation activation, Object pathValue) {
+    public ProtosFutureValue createDirectory(
+            ProtosActivation activation, Object pathValue, boolean ownerOnly) {
         Objects.requireNonNull(activation, "activation");
         requireDomain(activation);
         if (!(pathValue instanceof ProtosPathValue path)) {
@@ -291,7 +307,24 @@ public final class ProtosFilesystemNamespaceMutationFlow {
                 activation,
                 publication ->
                         createDirectoryBackend.createDirectory(
-                                capturedPath, publication.directoryCreation()));
+                                capturedPath, ownerOnly, publication.directoryCreation()));
+    }
+
+    /** Private permission change of one exact entry; the change itself is the commitment. */
+    public ProtosFutureValue setPermissions(
+            ProtosActivation activation, Object pathValue, int permissions) {
+        Objects.requireNonNull(activation, "activation");
+        requireDomain(activation);
+        if (!(pathValue instanceof ProtosPathValue path)) {
+            return failedFuture(
+                    activation, ProtosCoreErrors.StandardError.INVALID_I_O_ARGUMENT);
+        }
+        ProtosPathComponents capturedPath = new ProtosPathComponents(path.components());
+        return invoke(
+                activation,
+                publication ->
+                        setPermissionsBackend.setPermissions(
+                                capturedPath, permissions, publication.mutation()));
     }
 
     private ProtosFutureValue invoke(

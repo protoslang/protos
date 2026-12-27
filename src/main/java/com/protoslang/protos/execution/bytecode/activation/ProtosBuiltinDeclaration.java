@@ -97,6 +97,7 @@ public enum ProtosBuiltinDeclaration {
     FILESYSTEM_LIBRARY_PATH_PROFILE("Filesystem.library.PATH_PROFILE"),
     FILESYSTEM_LIBRARY_REMOVE("Filesystem.library.REMOVE"),
     FILESYSTEM_LIBRARY_REMOVE_OWNED("Filesystem.library.REMOVE_OWNED"),
+    FILESYSTEM_LIBRARY_SET_PERMISSIONS("Filesystem.library.SET_PERMISSIONS"),
     FILESYSTEM_LIBRARY_SET_STAGED_MODE("Filesystem.library.SET_STAGED_MODE"),
     FILESYSTEM_LIBRARY_SET_TIMES("Filesystem.library.SET_TIMES"),
     FILESYSTEM_LIBRARY_SUPPORT("Filesystem.library.SUPPORT"),
