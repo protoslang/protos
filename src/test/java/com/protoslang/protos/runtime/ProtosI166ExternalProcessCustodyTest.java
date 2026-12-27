@@ -518,6 +518,21 @@ final class ProtosI166ExternalProcessCustodyTest {
     }
 
     @Test
+    void hostNameDomainFindsDuplicatesLikeItsPairwiseComparison() {
+        ProtosEnvironmentValue.NativeNameDomain host =
+                ProtosStandaloneHostedExecution.HOST_ENVIRONMENT_NAME_DOMAIN;
+        assertFalse(host.hasDuplicateCapturedName(List.of()));
+        assertFalse(host.hasDuplicateCapturedName(List.of("A", "B", "AB")));
+        assertTrue(host.hasDuplicateCapturedName(List.of("A", "B", "A")));
+        assertEquals(host.sameCapturedName("Path", "PATH"),
+                host.hasDuplicateCapturedName(List.of("Path", "PATH")));
+        // An invalid native name neither equals another name nor hides a later duplicate.
+        assertFalse(host.sameCapturedName("A\0", "A\0"));
+        assertFalse(host.hasDuplicateCapturedName(List.of("A\0", "A\0")));
+        assertTrue(host.hasDuplicateCapturedName(List.of("A\0", "B", "B")));
+    }
+
+    @Test
     void exitStatusCrossesActorsAsInertTerminalData() throws Exception {
         ProtosPrelude prelude = new ProtosCoreBootstrap().bootstrap(Path.of(CORE));
         ProtosActivation source = prelude.newModuleActivation();

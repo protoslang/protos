@@ -59,6 +59,18 @@ public final class ProtosEnvironmentValue implements ProtosRepresentedValue {
         boolean sameCapturedName(String leftNativeName, String rightNativeName);
         boolean isQueryRepresentable(String portableName);
         boolean matchesQuery(String capturedNativeName, String portableName);
+
+        /** Whether two of the names are the same under {@link #sameCapturedName}. */
+        default boolean hasDuplicateCapturedName(List<String> nativeNames) {
+            for (int left = 0; left < nativeNames.size(); left++) {
+                for (int right = left + 1; right < nativeNames.size(); right++) {
+                    if (sameCapturedName(nativeNames.get(left), nativeNames.get(right))) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
     }
 
     private final ProtosObjectValue prototype;
@@ -85,15 +97,10 @@ public final class ProtosEnvironmentValue implements ProtosRepresentedValue {
 
         List<NativeEntry> captured = List.copyOf(hostEntries);
         try {
-            for (int left = 0; left < captured.size(); left++) {
-                for (int right = left + 1; right < captured.size(); right++) {
-                    if (nameDomain.sameCapturedName(
-                            captured.get(left).name(),
-                            captured.get(right).name())) {
-                        throw new IllegalArgumentException(
-                                "duplicate-equivalent native environment names");
-                    }
-                }
+            if (nameDomain.hasDuplicateCapturedName(
+                    captured.stream().map(NativeEntry::name).toList())) {
+                throw new IllegalArgumentException(
+                        "duplicate-equivalent native environment names");
             }
         } catch (RuntimeException invalidDomainOrMapping) {
             if (invalidDomainOrMapping instanceof IllegalArgumentException invalid) {

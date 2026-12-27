@@ -909,18 +909,16 @@ public final class ProtosExternalExecutionHostFacility {
             if (name == null || value == null || name.isEmpty() || name.indexOf('=') >= 0) {
                 return null;
             }
-            for (String admitted : entries.keySet()) {
-                boolean same;
-                try {
-                    same = nameDomain.sameCapturedName(admitted, name);
-                } catch (RuntimeException undecidable) {
-                    return null;
-                }
-                if (same) {
-                    return null;
-                }
+            if (entries.put(name, value) != null) {
+                return null;
             }
-            entries.put(name, value);
+        }
+        try {
+            if (nameDomain.hasDuplicateCapturedName(List.copyOf(entries.keySet()))) {
+                return null;
+            }
+        } catch (RuntimeException undecidable) {
+            return null;
         }
         String directory = null;
         if (workingDirectory != ProtosNullValue.INSTANCE) {
