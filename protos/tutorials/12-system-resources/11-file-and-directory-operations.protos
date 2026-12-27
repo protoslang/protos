@@ -32,6 +32,7 @@
 //     today.txt is a regular file of 10 bytes
 //     a missing entry answers null
 //     copied 10 bytes
+//     moved the copy to a new name
 //     removed lesson-files
 //
 // The lesson creates `lesson-files` exclusively and removes only that
@@ -104,6 +105,22 @@ Files.createDirectory(filesystem, root).value()
     Assertions.require(copied == 10)
     Assertions.require(Files.readAllText(filesystem, backup, Encoding.UTF8).value() == "Buy apples")
     say("copied 10 bytes")
+
+    // moveNew renames an entry only when the new name is free. To replace an
+    // existing entry on purpose, use filesystem.replace instead.
+    archived: Paths.join(root, Paths.parse("backup/monday.txt"))
+    Files.moveNew(filesystem, backup, archived).value()
+    Assertions.require(!Files.exists(filesystem, backup).value())
+    occupied: Error.handle(
+        () => {
+            Files.moveNew(filesystem, today, archived).value()
+            false
+        },
+        (error) => { true }
+    )
+    Assertions.require(occupied)
+    Assertions.require(Files.isFile(filesystem, today).value())
+    say("moved the copy to a new name")
 }).ensure(() => {
     // Remove the lesson-owned subtree, children before their directories.
     Files.removeTree(filesystem, root).value()

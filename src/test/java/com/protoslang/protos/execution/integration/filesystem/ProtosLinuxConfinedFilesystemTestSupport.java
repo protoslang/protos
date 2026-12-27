@@ -722,7 +722,7 @@ public final class ProtosLinuxConfinedFilesystemTestSupport {
     static DirectoryCreation createDirectory(
             ProtosLinuxConfinedReadWriteTreeFilesystemBackend backend, ProtosPathComponents path) {
         DirectoryCreation creation = new DirectoryCreation();
-        backend.createDirectory(path, creation);
+        backend.createDirectory(path, false, creation);
         return creation.awaited();
     }
 
