@@ -325,9 +325,17 @@ one exclusive creation with a name containing exactly 32 lowercase hexadecimal
 characters from 16 random bytes; optional `prefix:` and `suffix:` must preserve
 one portable component. A collision fails without retrying. The File operation
 answers a frozen `{path, file}` record; the caller owns the live File, closure
-and removal. Neither operation promises private permissions or automatic
-deletion. Before publication the helper closes an acquired or late File on
+and removal; nothing is deleted automatically. On systems with POSIX permissions
+both entries are private from their creation. A temporary file keeps `0o600`
+when it is moved into place, so call `Files.setPermissions` first if other users
+must read it. Before publication the helper closes an acquired or late File on
 cancellation, while leaving its pathname intact.
+
+`Files.setPermissions(filesystem, path, 0o644)` changes the permissions that
+`Files.metadata` reports, and `Files.moveNew(filesystem, source, target)` moves an
+entry to a name that must not exist. Both use only the authority of the
+Filesystem you pass. See
+[permissions and moving to a new name](library/io.md#permissions-and-moving-to-a-new-name).
 
 `Files.setTimes(file, accessedEpochNanoseconds, modifiedEpochNanoseconds)`
 uses explicit exact Integer timestamps, including negative values, without a

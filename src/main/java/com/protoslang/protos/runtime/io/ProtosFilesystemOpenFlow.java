@@ -206,6 +206,13 @@ public final class ProtosFilesystemOpenFlow {
         return openCaptured(activation, pathValue, captured);
     }
 
+    /** Private exclusive write-only creation of one regular file, optionally owner-only. */
+    public ProtosFutureValue openNew(
+            ProtosActivation activation, Object pathValue, boolean ownerOnly) {
+        return openCaptured(
+                activation, pathValue, ProtosFilesystemOpenOptions.exclusiveCreation(ownerOnly));
+    }
+
     private ProtosFutureValue openCaptured(
             ProtosActivation activation,
             Object pathValue,

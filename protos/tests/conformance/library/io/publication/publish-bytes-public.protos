@@ -97,5 +97,5 @@ if(groupMismatchAvailable) {
 for(hidden in Array("_filesystemLibraryBridge", "Publication", "publicationOperations", "publicationRead")) {
     check(!Files.hasSlot(hidden))
 }
-check(Files.slotNames().size() == 23)
+check(Files.slotNames().size() == 25)
 true

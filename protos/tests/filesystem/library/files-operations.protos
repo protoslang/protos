@@ -86,7 +86,7 @@ file: Files.metadata(
     path: p("existing.txt")
 ).value()
 Assertions.signals(Error, () => { file.kind = "directory" })
-Assertions.require(file.slotNames().size() == 4)
+Assertions.require(file.slotNames().size() == 5)
 Assertions.require(file.kind == "regular")
 Assertions.require(file.size == 4)
 Assertions.require(Integer.recognizes(file.modifiedEpochNanoseconds))

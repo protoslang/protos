@@ -262,6 +262,95 @@ final class ProtosFilesystemLanguageConformanceTest {
     }
 
     @Test
+    void permissionsAndMovesOverTheConfinedGrant() throws Exception {
+        Path root = permissionsRoot("grant");
+        assertPermissionsAndMoves(
+                root,
+                runGranted(root, "files-permissions-and-moves.protos", "--allow-entropy"));
+    }
+
+    @Test
+    void permissionsAndMovesOverThePortableGrant() throws Exception {
+        Path root = permissionsRoot("portable");
+        assertPermissionsAndMoves(
+                root,
+                runPortable(root, "files-permissions-and-moves.protos", "--allow-entropy"));
+    }
+
+    private Path permissionsRoot(String name) throws Exception {
+        assumeTrue(
+                Files.getFileStore(authorityRoot).supportsFileAttributeView("unix")
+                        || Files.getFileStore(authorityRoot).supportsFileAttributeView("posix"),
+                "host has no POSIX permissions");
+        Path root = Files.createDirectories(authorityRoot.resolve(name));
+        Files.setAttribute(Files.writeString(root.resolve("special.txt"), "x"), "unix:mode", 06755);
+        Files.setAttribute(
+                Files.writeString(root.resolve("write-only.txt"), "x"), "unix:mode", 0200);
+        Path outside = Files.createDirectories(authorityRoot.resolve("outside"));
+        Files.writeString(outside.resolve("secret.txt"), "secret");
+        Files.setAttribute(outside.resolve("secret.txt"), "unix:mode", 0604);
+        Files.setAttribute(outside, "unix:mode", 0705);
+        createSymlinkOrSkip(root.resolve("outside-link"), outside);
+        Process mkfifo = new ProcessBuilder("mkfifo", root.resolve("fifo").toString()).start();
+        assertEquals(0, mkfifo.waitFor());
+        return root;
+    }
+
+    private void assertPermissionsAndMoves(Path root, CliResult result) throws IOException {
+        assertEquals(0, result.code(), result.stderr());
+        assertEquals("ok\n", result.stdout());
+        assertEquals(0755, mode(root.resolve("special.txt")), "special bits are cleared");
+        Path outside = authorityRoot.resolve("outside");
+        assertEquals(0705, mode(outside), "a link is never followed");
+        assertEquals(0604, mode(outside.resolve("secret.txt")));
+        assertEquals("secret", Files.readString(outside.resolve("secret.txt")));
+    }
+
+    private static int mode(Path entry) throws IOException {
+        return (Integer) Files.getAttribute(entry, "unix:mode", LinkOption.NOFOLLOW_LINKS) & 07777;
+    }
+
+    /** A move between devices fails, copies nothing and removes its own claim. */
+    @Test
+    void anExclusiveMoveBetweenDevicesFailsWithoutLoss() throws Exception {
+        Path shared = Path.of("/dev/shm");
+        assumeTrue(
+                Files.isWritable(shared)
+                        && !Files.getFileStore(shared).equals(Files.getFileStore(authorityRoot)),
+                "host has no second writable device");
+        Path source =
+                Files.writeString(authorityRoot.toRealPath().resolve("source.txt"), "kept");
+        Path target = shared.resolve("protos-i232-" + System.nanoTime());
+        try {
+            CliResult result =
+                    runCli(
+                            "--allow-filesystem=/",
+                            "--filesystem-mode=portable",
+                            "-e",
+                            """
+                            Files: import("std:io/files")
+                            Paths: import("std:io/paths")
+                            print(Error.handle(
+                                () => {
+                                    Files.moveNew(filesystem, Paths.parse("%s"), Paths.parse("%s")).value()
+                                    "moved"
+                                },
+                                (error) => { "refused" }
+                            ))
+                            """
+                                    .formatted(
+                                            source.toString().substring(1),
+                                            target.toString().substring(1)));
+            assertEquals(0, result.code(), result.stderr());
+            assertTrue(result.stdout().startsWith("refused\n"), result.stdout());
+            assertEquals("kept", Files.readString(source));
+            assertTrue(Files.notExists(target, LinkOption.NOFOLLOW_LINKS));
+        } finally {
+            Files.deleteIfExists(target);
+        }
+    }
+
+    @Test
     void decodedArchiveExtractionUsesNestedAndExclusiveCreation() throws Exception {
         Path root = Files.createDirectories(authorityRoot.resolve("grant"));
         Path outside = Files.createDirectories(authorityRoot.resolve("outside"));
@@ -439,11 +528,13 @@ final class ProtosFilesystemLanguageConformanceTest {
     private static final String REINFORCED_MODE = "--filesystem-mode=reinforced";
 
     /** Runs one library fixture under the explicitly selected portable ordinary grant. */
-    private static CliResult runPortable(Path root, String file) {
-        return runCli(
-                "--allow-filesystem=" + root,
-                "--filesystem-mode=portable",
-                CASE_ROOT.resolve("library").resolve(file).toAbsolutePath().toString());
+    private static CliResult runPortable(Path root, String file, String... grants) {
+        List<String> arguments = new ArrayList<>();
+        arguments.add("--allow-filesystem=" + root);
+        arguments.add("--filesystem-mode=portable");
+        arguments.addAll(List.of(grants));
+        arguments.add(CASE_ROOT.resolve("library").resolve(file).toAbsolutePath().toString());
+        return runCli(arguments.toArray(String[]::new));
     }
 
     /**

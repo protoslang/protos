@@ -15,7 +15,7 @@
 
 // Capability-confined file and tree operations of std:io/files: recursive
 // directory creation, exclusive file writing, streaming copy, tree copying
-// and glob, temporary resources and explicit timestamps. Run it over an empty directory grant:
+// and glob, permissions, exclusive moves, temporary resources and explicit timestamps. Run it over an empty directory grant:
 //
 //     mkdir -p ./files-demo
 //     protos --allow-filesystem=./files-demo --filesystem-mode=reinforced --allow-entropy protos/examples/filesystem/library-files.protos
@@ -69,6 +69,22 @@ if(copied == 13) {
 // Tree copying plans the whole source before creating the new destination.
 Files.copyTree(filesystem, Paths.parse("site"), filesystem, Paths.parse("backup")).value()
 
+// moveNew publishes a finished tree under a name that must not exist yet.
+Files.moveNew(filesystem, Paths.parse("backup"), Paths.parse("release")).value()
+say("backup published as release")
+Files.moveNew(filesystem, Paths.parse("release"), Paths.parse("backup")).value()
+
+// Permissions are the nine POSIX bits, or null where the system has none.
+page: Paths.parse("backup/pages/index.html")
+if(Files.metadata(filesystem, page).value().permissions !== null) {
+    Files.setPermissions(filesystem, page, 0o640).value()
+    Files.copy(filesystem, page, filesystem, Paths.parse("backup/private.html"), keepPermissions: true).value()
+    kept: Files.metadata(filesystem, Paths.parse("backup/private.html")).value().permissions
+    if(kept == 0o640) {
+        say("the copy kept its permissions")
+    }
+}
+
 // Metadata describes the entry itself; absence answers null.
 metadata: Files.metadata(filesystem, Paths.parse("backup/pages/index.html")).value()
 say("backup index is a " + metadata.kind)
@@ -87,8 +103,10 @@ Files.walk(filesystem, Paths.parse("site"), (path, kind) => {
     true
 }).value()
 
-// Explicit Entropy supplies 16 random bytes per name. One exclusive attempt,
-// no private-permission or automatic-deletion guarantee: the caller owns both.
+// Explicit Entropy supplies 16 random bytes per name. One exclusive attempt and
+// no automatic deletion: the caller owns both entries. With POSIX permissions
+// they are private, and a temporary file keeps 0o600 when it is moved into
+// place unless the program calls Files.setPermissions first.
 staging: Files.createTemporaryDirectory(filesystem, Path.relative(), entropy, prefix: "stage-").value()
 temporary: Files.createTemporaryFile(filesystem, staging, entropy, suffix: ".part").value()
 (() => {

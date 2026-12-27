@@ -1,0 +1,193 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// std:io/files permissions and exclusive moves over a real writable grant with
+// POSIX permissions, portable or reinforced. The host prepares: special.txt
+// ("x") with mode 0o6755; write-only.txt ("x") with mode 0o200; `fifo`; and
+// outside-link, a symbolic link to a directory outside the grant. It verifies
+// afterwards what the link points to and the special bits. Prints "ok".
+
+Assertions: import("std:test/assertions")
+Files: import("std:io/files")
+Paths: import("std:io/paths")
+
+fs: filesystem
+p: (text) => { Paths.parse(text) }
+
+requireIoError: (body) => {
+    failure: Assertions.signals(IOError, body)
+    Assertions.require(failure.parent() === IOError)
+    null
+}
+
+requireInvalid: (body) => {
+    Assertions.signals(InvalidIOArgument, body)
+    null
+}
+
+write: (text, content) => { Files.writeNewText(fs, p(text), content, Encoding.UTF8).value() }
+textOf: (text) => { Files.readAllText(fs, p(text), Encoding.UTF8).value() }
+modeOf: (text) => { Files.metadata(fs, p(text)).value().permissions }
+exists: (text) => { Files.exists(fs, p(text)).value() }
+set: (text, permissions) => { Files.setPermissions(fs, p(text), permissions).value() }
+
+// ----- metadata and setPermissions -----
+
+write("file.txt", "content")
+Files.createDirectory(fs, p("dir")).value()
+for(name in Array("file.txt", "dir")) {
+    // 0o777 is stored whole, so the process umask does not apply.
+    for(permissions in Array(0o777, 0o640, 0o501, 0o700)) {
+        Assertions.require(set(name, permissions) === fs)
+        Assertions.require(modeOf(name) == permissions)
+    }
+}
+Assertions.require(Integer.recognizes(Files.metadata(fs, Path.relative()).value().permissions))
+
+// Special bits are neither reported nor kept.
+Assertions.require(modeOf("special.txt") == 0o755)
+set("special.txt", 0o755)
+Assertions.require(modeOf("special.txt") == 0o755)
+
+// Its owner cannot read this entry, but can write to it.
+Assertions.require(modeOf("write-only.txt") == 0o200)
+set("write-only.txt", 0o600)
+Assertions.require(textOf("write-only.txt") == "x")
+
+for(name in Array("outside-link", "fifo")) {
+    Assertions.require(modeOf(name) === null)
+    requireIoError(() => { set(name, 0o700) })
+}
+requireIoError(() => { set("missing", 0o700) })
+requireIoError(() => { set("outside-link/secret.txt", 0o700) })
+for(bad in Array(-1, 0o1000, 1.0, "644", null, true, 9223372036854775808)) {
+    requireInvalid(() => { set("file.txt", bad) })
+}
+Assertions.require(modeOf("file.txt") == 0o700)
+
+// ----- moveNew -----
+
+write("a.txt", "a")
+Assertions.require(Files.moveNew(fs, p("a.txt"), p("b.txt")).value() === fs)
+Assertions.require(!exists("a.txt"))
+Assertions.require(textOf("b.txt") == "a")
+
+Files.createDirectories(fs, p("tree/inner")).value()
+write("tree/inner/leaf.txt", "leaf")
+Files.moveNew(fs, p("tree"), p("moved")).value()
+Assertions.require(!exists("tree"))
+Assertions.require(textOf("moved/inner/leaf.txt") == "leaf")
+
+// An occupied name of any kind, even an empty one, is refused unchanged.
+write("empty.txt", "")
+Files.createDirectory(fs, p("empty-dir")).value()
+for(source in Array("b.txt", "moved")) {
+    for(target in Array("file.txt", "empty.txt", "empty-dir", "moved/inner", "outside-link", "fifo")) {
+        if(!((source == "moved") && (target == "moved/inner"))) {
+            requireIoError(() => { Files.moveNew(fs, p(source), p(target)).value() })
+        }
+        Assertions.require(exists(target))
+    }
+    Assertions.require(exists(source))
+}
+Assertions.require(textOf("file.txt") == "content")
+
+// A refused move creates nothing.
+requireIoError(() => { Files.moveNew(fs, p("missing"), p("never")).value() })
+Assertions.require(!exists("never"))
+requireIoError(() => { Files.moveNew(fs, p("b.txt"), p("absent/never")).value() })
+requireInvalid(() => { Files.moveNew(fs, p("moved"), p("moved")).value() })
+requireInvalid(() => { Files.moveNew(fs, p("moved"), p("moved/inner/deeper")).value() })
+requireInvalid(() => { Files.moveNew(fs, Path.relative(), p("root")).value() })
+requireInvalid(() => { Files.moveNew(fs, p("b.txt"), Path.relative()).value() })
+requireInvalid(() => { Files.moveNew(fs, "b.txt", p("c")).value() })
+Assertions.require(textOf("b.txt") == "a")
+
+// A link moves as itself.
+Files.moveNew(fs, p("outside-link"), p("moved-link")).value()
+Assertions.require(Files.isLink(fs, p("moved-link")).value())
+Assertions.require(!exists("outside-link"))
+
+// Competing moves to one name have exactly one winner and lose nothing.
+write("first.txt", "1")
+write("second.txt", "2")
+attempts: Array(
+    Files.moveNew(fs, p("first.txt"), p("winner.txt")),
+    Files.moveNew(fs, p("second.txt"), p("winner.txt"))
+)
+won: 0
+for(attempt in attempts) {
+    won = won + Error.handle(() => {
+        attempt.value()
+        1
+    }, (ignored) => 0)
+}
+Assertions.require(won == 1)
+Assertions.require(exists("first.txt") != exists("second.txt"))
+if(exists("first.txt")) {
+    Assertions.require(textOf("winner.txt") == "2")
+} else {
+    Assertions.require(textOf("winner.txt") == "1")
+}
+
+// ----- copy and copyTree with keepPermissions -----
+
+set("file.txt", 0o751)
+Assertions.require(Files.copy(fs, p("file.txt"), fs, p("kept.txt"), keepPermissions: true).value() == 7)
+Assertions.require(modeOf("kept.txt") == 0o751)
+Assertions.require(textOf("kept.txt") == "content")
+write("plain.txt", "")
+Files.copy(fs, p("file.txt"), fs, p("not-kept.txt")).value()
+Assertions.require(modeOf("not-kept.txt") == modeOf("plain.txt"))
+// A copy that fails keeps its partial result private.
+requireIoError(() => {
+    Files.copy(fs, p("file.txt"), fs, p("partial.txt"), maxBytes: 1, keepPermissions: true).value()
+})
+Assertions.require(modeOf("partial.txt") <= 0o600)
+requireInvalid(() => { Files.copy(fs, p("file.txt"), fs, p("n"), keepPermissions: 1).value() })
+requireInvalid(() => { Files.copyTree(fs, p("moved"), fs, p("n"), keepPermissions: null).value() })
+requireIoError(() => { Files.copy(fs, p("file.txt"), fs, p("absent/n"), keepPermissions: true).value() })
+Assertions.require(!exists("n"))
+
+// Read-only directories receive their permissions after their descendants.
+set("moved/inner/leaf.txt", 0o440)
+set("moved/inner", 0o555)
+set("moved", 0o511)
+set("moved", 0o755)
+Files.copyTree(fs, p("moved"), fs, p("tree-kept"), keepPermissions: true).value()
+Assertions.require(modeOf("tree-kept") == 0o755)
+Assertions.require(modeOf("tree-kept/inner") == 0o555)
+Assertions.require(modeOf("tree-kept/inner/leaf.txt") == 0o440)
+Assertions.require(textOf("tree-kept/inner/leaf.txt") == "leaf")
+
+// ----- temporary entries -----
+
+temporary: Files.createTemporaryFile(fs, Path.relative(), entropy).value()
+Assertions.require(Files.metadata(fs, temporary.path).value().permissions <= 0o600)
+Assertions.require((Files.metadata(fs, temporary.path).value().permissions % 0o100) == 0)
+temporary.file.close().value()
+private: Files.createTemporaryDirectory(fs, Path.relative(), entropy).value()
+Assertions.require((Files.metadata(fs, private).value().permissions % 0o100) == 0)
+// Moving keeps the private permissions; setPermissions publishes the file.
+Files.moveNew(fs, temporary.path, p("report.txt")).value()
+Assertions.require((modeOf("report.txt") % 0o100) == 0)
+set("report.txt", 0o644)
+Assertions.require(modeOf("report.txt") == 0o644)
+
+// Let the host remove the read-only trees.
+set("moved/inner", 0o755)
+set("tree-kept/inner", 0o755)
+
+print("ok")

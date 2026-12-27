@@ -246,11 +246,14 @@ final class ProtosCapturedFilesystemCustodyTest {
                     "no public Filesystem surface is added");
 
             List<Object> file = rawMetadata(binding, activation, prelude, "five.txt");
-            assertEquals(6, file.size());
+            assertEquals(7, file.size());
             assertEquals("regular", ((com.protoslang.protos.runtime.ProtosStringValue) file.get(0)).value());
             assertEquals(5L, file.get(1));
-            for (int index = 2; index < 6; index++) {
-                assertSame(Boolean.FALSE, file.get(index), "captured timestamps are unavailable");
+            for (int index = 2; index < 7; index++) {
+                assertSame(
+                        Boolean.FALSE,
+                        file.get(index),
+                        "captured timestamps and permissions are unavailable");
             }
             assertEquals(0L, rawMetadata(binding, activation, prelude, "nested", "empty.txt").get(1));
             List<Object> directory = rawMetadata(binding, activation, prelude, "nested");

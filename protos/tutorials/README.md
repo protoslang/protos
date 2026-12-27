@@ -145,8 +145,8 @@ are all in the 0.4.387 prerelease; an older installed version may lack some.
 | [`18-application-libraries/08-text-operations.protos`](18-application-libraries/08-text-operations.protos) | `std:text`: cut, search, split, trim and join; replacement; grapheme boundaries | none | [text](../../docs/guide/library/text.md#text-operations) |
 | [`12-system-resources/13-exit-status.protos`](12-system-resources/13-exit-status.protos) | `process.setExitCode`: range, last choice, early return, uncaught Errors | none | [exit status](../../docs/guide/11-process-io-filesystems-and-authority.md#choose-the-exit-status) |
 | [`12-system-resources/10-portable-paths.protos`](12-system-resources/10-portable-paths.protos) | `std:io/paths` parse, components, parent, name, extension, stem, join, format; rejected portable text | none | [I/O helpers](../../docs/guide/library/io.md#learning-path-for-paths-and-files) |
-| [`12-system-resources/11-file-and-directory-operations.protos`](12-system-resources/11-file-and-directory-operations.protos) | Directories, exclusive `writeNewText`, reading, metadata versus proven absence, predicates, bounded copy, owned-subtree removal | `--allow-filesystem=<existing disposable dir>`; reports through a Process writer | [I/O helpers](../../docs/guide/library/io.md#learning-path-for-paths-and-files) |
-| [`12-system-resources/12-temporary-files.protos`](12-system-resources/12-temporary-files.protos) | Temporary directory and file, the returned record, writing and closing the owned File, explicit removal | `--allow-filesystem=<existing disposable dir>` and `--allow-entropy`; reports through a Process writer | [I/O helpers](../../docs/guide/library/io.md#temporary-resources-and-explicit-timestamps) |
+| [`12-system-resources/11-file-and-directory-operations.protos`](12-system-resources/11-file-and-directory-operations.protos) | Directories, exclusive `writeNewText`, reading, metadata versus proven absence, predicates, bounded copy, exclusive move, owned-subtree removal | `--allow-filesystem=<existing disposable dir>`; reports through a Process writer | [I/O helpers](../../docs/guide/library/io.md#learning-path-for-paths-and-files) |
+| [`12-system-resources/12-temporary-files.protos`](12-system-resources/12-temporary-files.protos) | Temporary directory and file, the returned record, writing and closing the owned File, permissions before publishing, explicit removal | `--allow-filesystem=<existing disposable dir>` and `--allow-entropy`; reports through a Process writer | [I/O helpers](../../docs/guide/library/io.md#temporary-resources-and-explicit-timestamps) |
 | [`19-terminal-and-ui/01-semantic-widgets.protos`](19-terminal-and-ui/01-semantic-widgets.protos) | `std:ui` widgets as ordinary objects, Button results, weights, enablement, Label severity, frozen child snapshots, validators | none | [UI](../../docs/guide/library/ui.md) |
 | [`19-terminal-and-ui/02-first-screen.protos`](19-terminal-and-ui/02-first-screen.protos) | Pending drawing, explicit presentation, acquisition and close | manual: controlling terminal and library grants; [invocations](19-terminal-and-ui/README.md#the-terminal-lessons) | [terminal](../../docs/guide/library/terminal.md) |
 | [`19-terminal-and-ui/03-unicode-and-presentation.protos`](19-terminal-and-ui/03-unicode-and-presentation.protos) | Unicode logical widths, colors and styled spaces | manual: controlling terminal and library grants; [invocations](19-terminal-and-ui/README.md#the-terminal-lessons) | [terminal](../../docs/guide/library/terminal.md) |
@@ -225,6 +225,7 @@ a second exclusive write was refused
 today.txt is a regular file of 10 bytes
 a missing entry answers null
 copied 10 bytes
+moved the copy to a new name
 removed lesson-files
 ```
 
@@ -234,6 +235,7 @@ Expected output of lesson 12:
 created a temporary directory
 wrote 13 bytes to a temporary file
 read back: draft content
+published the file for other users
 removed the temporary resources
 ```
 
