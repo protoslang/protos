@@ -17,6 +17,11 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.23
+
+- `I230`: the shared development and CI image installs the published Protos
+  0.5.22, which has the operations that the ported automation scripts use.
+
 ## 0.5.22
 
 - `I230`: the Protos port of the documentation publication trusts the
