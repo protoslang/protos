@@ -29,7 +29,6 @@ Regex: import("std:regex/regex")
 Text: import("std:text")
 
 Code: import("./checks/Code.protos")
-Command: import("./common/Command.protos")
 Failures: import("./common/Failures.protos")
 Git: import("./common/Git.protos")
 GuardCommand: import("./checks/GuardCommand.protos")
@@ -254,20 +253,20 @@ report: (command, result) => {
             command.error(
                 "LEGACY_EXECUTION_REGRESSION: path=" + violation.path +
                     " family=" + violation.family +
-                    " base=" + Command.decimal(violation.before) +
-                    " head=" + Command.decimal(violation.after)
+                    " base=" + Text.decimal(violation.before) +
+                    " head=" + Text.decimal(violation.after)
             )
         }
         command.exit(2)
     } else {
         command.print(
-            "LEGACY_EXECUTION_GUARD_SCANNED_FILES=" + Command.decimal(result.scannedFiles)
+            "LEGACY_EXECUTION_GUARD_SCANNED_FILES=" + Text.decimal(result.scannedFiles)
         )
         for(family in families) {
             command.print(
                 "LEGACY_EXECUTION_COUNT: family=" + family +
-                    " base=" + Command.decimal(result.baseTotals[family]) +
-                    " head=" + Command.decimal(result.headTotals[family])
+                    " base=" + Text.decimal(result.baseTotals[family]) +
+                    " head=" + Text.decimal(result.headTotals[family])
             )
         }
         command.print("LEGACY_EXECUTION_GUARD: PASS")

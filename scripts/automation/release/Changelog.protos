@@ -20,7 +20,6 @@ Regex: import("std:regex/regex")
 Text: import("std:text")
 
 Candidate: import("./ReleaseCandidate.protos")
-Command: import("../common/Command.protos")
 Failures: import("../common/Failures.protos")
 ReleaseIdentity: import("./ReleaseIdentity.protos")
 
@@ -115,7 +114,7 @@ successor: (digits) => {
     for(digit in digits) {
         value = (value * 10) + Text.indexOf("0123456789", digit)
     }
-    result: Command.decimal(value + 1)
+    result: Text.decimal(value + 1)
     while(result.size() < digits.size()) {
         result = "0" + result
     }

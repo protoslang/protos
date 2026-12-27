@@ -15,7 +15,7 @@
 
 // Publishes one authorized release that is already prepared and checked, like
 // dist/publish_release.py. **It pushes a public tag and makes a GitHub release.**
-// It needs `git`, `gh`, `sha256sum` and `realpath`:
+// It needs `git`, `gh` and `sha256sum`:
 //
 //     protos scripts/automation/publish_release.protos \
 //         --authorization <file> --candidate <checkout> --envelope-dir <directory>
@@ -168,7 +168,7 @@ missingAssets: (plan, release) => {
             !published.containsKey(name),
             "GitHub Release contains duplicate asset name: " + name
         )
-        published[name] = Command.decimal(identity.value.coefficient)
+        published[name] = Text.decimal(identity.value.coefficient)
     }
 
     expected: Map()
@@ -373,12 +373,12 @@ complete: (plan, state, noteStart) => {
 }
 
 publish: (command, values) => {
-    candidate: programs.resolve(values["candidate"])
+    candidate: files.resolve(values["candidate"])
     operations: Publication.open(
         programs, files, Git.open(execution, process, candidate), candidate,
-        programs.resolve(values["envelope-dir"])
+        files.resolve(values["envelope-dir"])
     )
-    prepared: operations.prepare(programs.resolve(values["authorization"]))
+    prepared: operations.prepare(files.resolve(values["authorization"]))
     plan: {
         authorization: prepared.authorization
         candidate: candidate

@@ -122,7 +122,7 @@ bounded: (text) => {
 }
 
 numberOf: (node) => { Evidence.integerAt(node, "number") }
-shownNumber: (node) => { "PR #" + Command.decimal(numberOf(node)) }
+shownNumber: (node) => { "PR #" + Text.decimal(numberOf(node)) }
 headOf: (node) => { textAt(node, ["headRefOid"]) }
 isConflicting: (node) => { textAt(node, ["mergeable"]) == "CONFLICTING" }
 
@@ -150,7 +150,7 @@ precedesInQueue: (left, right) => {
     if(first == other) {
         numberOf(left) < numberOf(right)
     } else {
-        Command.precedes(first, other)
+        Text.precedes(first, other)
     }
 }
 // Answers the text of the facts that must not change after the selection.
@@ -290,7 +290,7 @@ fetcher: (programs, finalization, token) => {
                 ).code
                 shownCode: "None"
                 if(code !== null) {
-                    shownCode = Command.decimal(code)
+                    shownCode = Text.decimal(code)
                 }
                 require(
                     code == 0,
@@ -790,7 +790,7 @@ coordinate: (github, evidence, finalization, fetch, trusted, log) => {
         if(present.blocked.size() > 0) {
             warn(
                 "Skipping conflicting PRs: " +
-                    Text.join(Arrays.map(present.blocked, Command.decimal), ", ")
+                    Text.join(Arrays.map(present.blocked, Text.decimal), ", ")
             )
         }
         isReady = present.ordered.size() > 0

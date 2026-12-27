@@ -132,9 +132,9 @@ requireLibraryVersions: (runtime) => {
 requireLibraries: (runtime) => {
     needed: commaSeparated(runtime["dt_needed"], "Native dt_needed")
     closure: commaSeparated(runtime["shared_library_closure"], "Native shared_library_closure")
-    require(ascending(needed, Command.precedes), "Native dt_needed is not deterministic")
+    require(ascending(needed, Text.precedes), "Native dt_needed is not deterministic")
     require(
-        ascending(closure, Command.precedes),
+        ascending(closure, Text.precedes),
         "Native shared_library_closure is not deterministic"
     )
     require(
@@ -306,13 +306,13 @@ rolesOf: (manifest, assets) => {
     require(count !== null, "manifest asset_count is not an integer")
     require(
         count == assets.size(),
-        "manifest asset_count mismatch: " + Command.decimal(count) + " != " +
-            Command.decimal(assets.size())
+        "manifest asset_count mismatch: " + Text.decimal(count) + " != " +
+            Text.decimal(assets.size())
     )
     roles: Map()
     index: 0
     while(index < count) {
-        prefix: "asset." + Command.decimal(index)
+        prefix: "asset." + Text.decimal(index)
         key: manifestValue(manifest, prefix + ".key")
         require(
             (key != "") && !roles.containsKey(key),
@@ -374,7 +374,7 @@ assetRows: (index, asset, role) => {
         ["notice_sha256", asset.noticeDigest],
         ...Arrays.map(runtimeDetails(asset), (detail) => { [detail[0], detail[2]] })
     ]
-    prefix: "asset." + Command.decimal(index) + "."
+    prefix: "asset." + Text.decimal(index) + "."
     Arrays.map(rows, (row) => { [prefix + row[0], row[1]] })
 }
 
@@ -384,7 +384,7 @@ manifestText: (source, assets, roles, specification, notesDigest) => {
         ["distribution_model", model],
         ...Envelope.identityRows(source),
         ["specification_revision", specification],
-        ["asset_count", Command.decimal(assets.size())]
+        ["asset_count", Text.decimal(assets.size())]
     ]
     index: 0
     for(asset in assets) {
@@ -481,7 +481,7 @@ open: (programs, files, print) => {
     archives: Archives.open(programs, files)
 
     readAsset: (path) => {
-        archive: archives.inspect(programs.resolve(path), require)
+        archive: archives.inspect(files.resolve(path), require)
         members: Texts.setOf(archive.members)
         require(
             members.size() == archive.members.size(),
@@ -563,7 +563,7 @@ open: (programs, files, print) => {
         capabilities: Envelope.normalizeClaims(capabilityValues, "capability")
         limitations: Envelope.normalizeClaims(limitationValues, "limitation")
         roles: parseRoles(roleValues, assets)
-        directory: programs.resolve(output)
+        directory: files.resolve(output)
         for(asset in assets) {
             files.write(directory + "/" + asset.name + ".sha256", checksumOf(asset))
         }
@@ -584,7 +584,7 @@ open: (programs, files, print) => {
     verify: (paths, directoryPath) => {
         assets: readAssets(paths)
         source: commonSource(assets)
-        directory: programs.resolve(directoryPath)
+        directory: files.resolve(directoryPath)
         manifestPath: directory + "/" + Envelope.manifestName
         notesPath: directory + "/" + Envelope.notesName
         require(

@@ -15,7 +15,8 @@
 
 // Builds the Native distribution from the executable in target/native, like
 // dist/build_native.py. Run it from the repository root. It needs `file`,
-// `readelf`, `ldd`, `getconf`, `gzip`, `unzip`, `sha256sum` and `realpath`:
+// `readelf`, `ldd`, `getconf`, `gzip`, `unzip`, `find`, `cp` and
+// `sha256sum`:
 //
 //     protos scripts/automation/build_native.protos [--allow-dirty] \
 //         [--public-prerelease --release-baseline <commit>]
@@ -35,7 +36,6 @@ Identity: import("./release/ReleaseIdentity.protos")
 NativeElf: import("./release/NativeElf.protos")
 Programs: import("./common/Programs.protos")
 Texts: import("./common/Texts.protos")
-ZipWriter: import("./release/ZipWriter.protos")
 
 Arrays: import("std:collections/array")
 Regex: import("std:regex/regex")
@@ -173,7 +173,7 @@ systemValues: (text) => {
 
 // Answers the system and the glibc of this host after checking them.
 buildHost: () => {
-    values: systemValues(files.read(programs.resolve("/etc/os-release")))
+    values: systemValues(files.read(files.resolve("/etc/os-release")))
     valueOf: (key) => {
         value: Texts.valueOf(values, key)
         if(value === null) {
@@ -228,8 +228,8 @@ requireExecutable: (path) => {
         "Native executable is missing: target/native/protos; " +
             "build the canonical Native Image first"
     )
-    mode: ZipWriter.permissions(Text.trim(programs.output("stat", ["-L", "-c", "%a", path])))
-    require((mode.div(64) % 2) == 1, "Native executable is not executable: " + path)
+    permissions: files.metadata(files.resolve(path)).permissions
+    require((permissions.div(64) % 2) == 1, "Native executable is not executable: " + path)
 }
 
 runtimeLines: (facts) => {
@@ -239,7 +239,7 @@ runtimeLines: (facts) => {
         "distribution_format=protos-native-image-posix-v1",
         "artifact_kind=" + facts.metadata["artifact_kind"],
         "native_runtime_kind=graalvm-native-image-truffle",
-        "java_bytecode_release=" + Command.decimal(facts.contract.bytecode),
+        "java_bytecode_release=" + Text.decimal(facts.contract.bytecode),
         "external_java_required=false",
         "graalvm_release=" + facts.contract.release,
         "native_image_version=" + facts.contract.release,
@@ -357,7 +357,7 @@ collectFacts: (values, binary, version, pom) => {
 }
 
 build: (command, values) => {
-    root: programs.resolve(".")
+    root: files.resolve(".")
     require(files.exists(".git"), "dist/build_native.py must run from a Git checkout")
     pom: Distribution.pomRoot(files.read("pom.xml"))
     require(pom !== null, "pom.xml is not valid XML")

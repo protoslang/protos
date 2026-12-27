@@ -203,7 +203,7 @@ open: (programs, files, git, candidate, directory) => {
         require(files.isDirectory(candidate), "candidate worktree is missing: " + candidate)
         top: Text.trim(commands.output(["git", "rev-parse", "--show-toplevel"]))
         require(
-            programs.resolve(top) == candidate,
+            files.resolve(top) == candidate,
             "candidate path is not the exact Git worktree root"
         )
         head: Text.trim(commands.output(["git", "rev-parse", "HEAD"]))
@@ -229,7 +229,7 @@ open: (programs, files, git, candidate, directory) => {
 
     // Answers an archive of the manifest and its checksum file after checking both.
     readArtifact: (manifest, index, kinds) => {
-        key: "asset." + Command.decimal(index) + "."
+        key: "asset." + Text.decimal(index) + "."
         valueOf: (name) => {
             value: Texts.valueOf(manifest, key + name)
             if(value === null) {

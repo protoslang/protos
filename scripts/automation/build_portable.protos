@@ -14,7 +14,7 @@
 // the specific language governing rights and limitations under the License.
 
 // Builds the portable JVM distribution, like dist/build_portable.py. Run it from
-// the repository root. It needs `gzip`, `unzip`, `sha256sum` and `realpath`, and
+// the repository root. It needs `gzip`, `unzip`, `find`, `cp` and `sha256sum`, and
 // Maven unless the project is already built:
 //
 //     protos scripts/automation/build_portable.protos [--allow-dirty] \
@@ -100,8 +100,8 @@ requireClassfile: (jar, release) => {
     major: (bytes[6] * 256) + bytes[7]
     require(
         major == (release + 44),
-        "Protos classfile major " + Command.decimal(major) + " does not match " +
-            "Java " + Command.decimal(release) + " (expected " + Command.decimal(release + 44) +
+        "Protos classfile major " + Text.decimal(major) + " does not match " +
+            "Java " + Text.decimal(release) + " (expected " + Text.decimal(release + 44) +
             ")"
     )
 }
@@ -121,7 +121,7 @@ copyRuntime: (source, target) => {
     files.createDirectories(target)
     // One program for all files is faster than one for each.
     sources: Arrays.map(names, (name) => { source + "/" + name })
-    programs.output("cp", ["-L", "--preserve=mode,timestamps", "--", ...sources, target])
+    programs.copy(sources, target)
     digestsIn: (directory) => { Text.join(programs.digests(directory, names), " ") }
     require(
         digestsIn(source) == digestsIn(target),
@@ -151,7 +151,7 @@ copyRuntime: (source, target) => {
 runtimeLines: (release) => {
     [
         "distribution_format=protos-portable-posix-jvm-v1",
-        "java_bytecode_release=" + Command.decimal(release),
+        "java_bytecode_release=" + Text.decimal(release),
         "java_feature=25",
         "java_version=" + javaVersion,
         "java_vendor_contains=GraalVM",
@@ -195,7 +195,7 @@ requireMembers: (contents, name) => {
 }
 
 build: (command, values) => {
-    root: programs.resolve(".")
+    root: files.resolve(".")
     require(files.exists(".git"), "dist/build_portable.py must run from a Git checkout")
     version: projectVersion()
     dirty: git.output(["status", "--porcelain=v1", "--untracked-files=all"]) != ""
@@ -219,7 +219,7 @@ build: (command, values) => {
     require(files.kind(jar) == "regular", "shaded project jar not found: " + jar)
     release: bytecodeRelease()
     requireClassfile(jar, release)
-    command.print("DIST_CLASSFILE_MAJOR: " + Command.decimal(release + 44))
+    command.print("DIST_CLASSFILE_MAJOR: " + Text.decimal(release + 44))
 
     output: root + "/target/distributions"
     bundle: output + "/" + name
@@ -243,7 +243,7 @@ build: (command, values) => {
     command.print("phase=dist03 copy canonical root-POM runtime projection")
     names: copyRuntime(root + "/target/runtime", bundle + "/lib/runtime")
     command.print("DIST_RUNTIME_PROJECTION_CHECK: PASS")
-    command.print("DIST_RUNTIME_PROJECTION_JARS: " + Command.decimal(names.size()))
+    command.print("DIST_RUNTIME_PROJECTION_JARS: " + Text.decimal(names.size()))
     distribution.writeLines(bundle + "/SOURCE.txt", Distribution.keyValueLines(metadata))
     distribution.writeLines(bundle + "/RUNTIME.txt", runtimeLines(release))
     distribution.writeLines(bundle + "/DEPENDENCIES.txt", dependencyLines(names))

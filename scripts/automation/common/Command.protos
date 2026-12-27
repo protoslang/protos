@@ -17,55 +17,21 @@
 
 Arrays: import("std:collections/array")
 CommandLine: import("std:cli/command_line")
-JSON: import("std:json/json")
 ProcessStreams: import("std:io/process_streams")
 Text: import("std:text")
-
-/// Answers the decimal text of an Integer.
-decimal: (value) => {
-    JSON.encode(JSON.number(value, 0))
-}
 
 /// Answers the value of a text of decimal digits, or null for any other text.
 integer: (text) => {
     result: null
-    if(text != "") {
-        result = 0
-    }
-    for(scalar in text) {
-        digit: Text.indexOf("0123456789", scalar)
-        if((digit === null) || (result === null)) {
-            result = null
-        } else {
-            result = (result * 10) + digit
-        }
+    if(!Text.startsWith(text, "-")) {
+        result = Text.integer(text)
     }
     result
 }
 
-bytesPrecede: (first, second) => {
-    index: 0
-    while((index < first.size()) && (index < second.size()) && (first[index] == second[index])) {
-        index = index + 1
-    }
-    result: index < second.size()
-    if(result && (index < first.size())) {
-        result = first[index] < second[index]
-    }
-    result
-}
-
-/// Answers whether String `left` precedes `right` in Unicode scalar order,
-/// which is also the order of their UTF-8 bytes.
-precedes: (left, right) => {
-    bytesPrecede(Encoding.UTF8.encode(left), Encoding.UTF8.encode(right))
-}
-
-/// Answers a new Array with the Strings of `texts` in that order.
+/// Answers a new Array with the Strings of `texts` in Unicode scalar order.
 sorted: (texts) => {
-    keyed: Arrays.map(texts, (text) => { { text: text; bytes: Encoding.UTF8.encode(text) } })
-    ordered: Arrays.sort(keyed, (left, right) => { bytesPrecede(left.bytes, right.bytes) })
-    Arrays.map(ordered, (entry) => { entry.text })
+    Arrays.sort(texts, (left, right) => { Text.precedes(left, right) })
 }
 
 /// Answers a new Array with file paths in the order of their components.

@@ -15,8 +15,8 @@
 
 // Writes the release notes, manifest and checksums for built archives, like
 // dist/prepare_release_metadata.py. Several archives, or one with a role, give
-// the metadata of a release with several archives. It needs `unzip`,
-// `sha256sum` and `realpath`:
+// the metadata of a release with several archives. It needs `unzip` and
+// `sha256sum`:
 //
 //     protos scripts/automation/prepare_release_metadata.protos \
 //         --archive <zip> --spec-revision <X.Y.Z> --capability <text> \

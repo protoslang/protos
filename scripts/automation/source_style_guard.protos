@@ -27,9 +27,7 @@ Regex: import("std:regex/regex")
 Text: import("std:text")
 
 Code: import("./checks/Code.protos")
-Command: import("./common/Command.protos")
 Failures: import("./common/Failures.protos")
-Git: import("./common/Git.protos")
 GuardCommand: import("./checks/GuardCommand.protos")
 
 exceptionsPath: "scripts/source_style_exceptions.json"
@@ -221,7 +219,7 @@ loadExceptions: (git, head) => {
     reasons: Map()
     index: 0
     for(entry in entries) {
-        prefix: exceptionsPath + " exceptions[" + Command.decimal(index) + "]"
+        prefix: exceptionsPath + " exceptions[" + Text.decimal(index) + "]"
         if(entry.kind != "object") {
             Failures.fail(prefix + " must be an object")
         }
@@ -252,7 +250,7 @@ loadExceptions: (git, head) => {
         if(actual != maximum) {
             Failures.fail(
                 prefix + " max_count must equal current head count for " + path + "/" + family +
-                    ": declared=" + Command.decimal(maximum) + " actual=" + Command.decimal(actual)
+                    ": declared=" + Text.decimal(maximum) + " actual=" + Text.decimal(actual)
             )
         }
         reasons[key] = Text.trim(reason)
@@ -280,8 +278,8 @@ check: (git, base, head) => {
                 increase: {
                     family: family
                     text: "path=" + pair.head + " family=" + family +
-                        " base=" + Command.decimal(baseCounts[family]) +
-                        " head=" + Command.decimal(headCounts[family])
+                        " base=" + Text.decimal(baseCounts[family]) +
+                        " head=" + Text.decimal(headCounts[family])
                 }
                 key: family + ":" + pair.head
                 if(exceptions.containsKey(key)) {
@@ -329,11 +327,11 @@ report: (command, result) => {
         command.exit(2)
     } else {
         command.print(
-            "SOURCE_STYLE_GUARD_SCANNED_CHANGED_FILES=" + Command.decimal(result.scannedFiles)
+            "SOURCE_STYLE_GUARD_SCANNED_CHANGED_FILES=" + Text.decimal(result.scannedFiles)
         )
-        command.print("SOURCE_STYLE_GUARD_EXCEPTION_ENTRIES=" + Command.decimal(result.exceptions))
+        command.print("SOURCE_STYLE_GUARD_EXCEPTION_ENTRIES=" + Text.decimal(result.exceptions))
         command.print(
-            "SOURCE_STYLE_GUARD_ALLOWED_INCREASES=" + Command.decimal(result.allowed.size())
+            "SOURCE_STYLE_GUARD_ALLOWED_INCREASES=" + Text.decimal(result.allowed.size())
         )
         command.print("SOURCE_STYLE_GUARD: PASS")
     }

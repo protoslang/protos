@@ -23,6 +23,7 @@ Text: import("std:text")
 XML: import("std:xml/xml")
 
 Command: import("../common/Command.protos")
+HostFiles: import("../common/HostFiles.protos")
 ZipWriter: import("./ZipWriter.protos")
 
 mavenNamespace: "http://maven.apache.org/POM/4.0.0"
@@ -96,8 +97,8 @@ requireTrees: (names, trees, require) => {
     }
 }
 
-/// Answers the operations; they need `chmod`, `cp`, `find`, `gzip`, `sha256sum`
-/// and `unzip`. All paths are absolute. The word `subject` starts the message
+/// Answers the operations; they need `cp`, `find`, `gzip`, `sha256sum` and
+/// `unzip`. All paths are absolute. The word `subject` starts the message
 /// about a missing source.
 ///
 /// - `copyFile(source, target)` and `copyTree(source, target)` keep permissions
@@ -111,25 +112,18 @@ requireTrees: (names, trees, require) => {
 ///   extracts the archive and compares names, permissions and digests.
 open: (programs, files, hostPaths, entropy, require, subject) => {
     writer: ZipWriter.open(programs, hostPaths)
-    copy: (source, target) => {
-        programs.output("cp", ["-rL", "--preserve=mode,timestamps", "--", source, target])
-    }
-    parentOf: (path) => {
-        parts: Text.split(path, "/")
-        Text.join(Arrays.take(parts, parts.size() - 1), "/")
-    }
     copyFile: (source, target) => {
         found: files.exists(source) && !files.isDirectory(source)
         require(found, subject + "file is missing: " + source)
-        files.createDirectories(parentOf(target))
-        copy(source, target)
+        files.createDirectories(HostFiles.parentOf(target))
+        programs.copy([source], target)
     }
     copyTree: (source, target) => {
         require(files.isDirectory(source), subject + "tree is missing: " + source)
-        files.createDirectories(parentOf(target))
-        copy(source, target)
+        files.createDirectories(HostFiles.parentOf(target))
+        programs.copy([source], target)
     }
-    makeExecutable: (path) => { programs.output("chmod", ["755", path]) }
+    makeExecutable: (path) => { files.setPermissions(path, 0o755) }
     writeLines: (path, lines) => { files.write(path, Text.join(lines, "\n") + "\n") }
 
     // Answers the `paths` of all files without an order, and the Map `modes` from
@@ -173,7 +167,7 @@ open: (programs, files, hostPaths, entropy, require, subject) => {
     commitMoment: (git) => {
         seconds: Command.integer(Text.trim(git.output(["show", "-s", "--format=%ct", "HEAD"])))
         text: ISO8601.formatInstant(Instant(seconds * 1000000000))
-        if(Command.precedes(text, "1980")) {
+        if(Text.precedes(text, "1980")) {
             text = "1980-01-01T00:00:00Z"
         }
         part: (start, end) => { Text.slice(text, start, end) }
@@ -184,7 +178,7 @@ open: (programs, files, hostPaths, entropy, require, subject) => {
 
     // Calls `body` with a new directory next to `path` and removes it.
     withDirectoryBeside: (path, body) => {
-        directory: files.createTemporaryDirectory(parentOf(path), entropy)
+        directory: files.createTemporaryDirectory(HostFiles.parentOf(path), entropy)
         (() => { body(directory) }).ensure(() => { files.removeTree(directory) })
     }
 

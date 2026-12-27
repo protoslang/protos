@@ -58,7 +58,7 @@ candidatePath: (version) => {
     if((cache == "~") || Text.startsWith(cache, "~/")) {
         cache = home + Text.slice(cache, 1, cache.size())
     }
-    programs.resolve(cache + "/protos/release-candidates/protos-" + version + "-candidate")
+    files.resolve(cache + "/protos/release-candidates/protos-" + version + "-candidate")
 }
 
 // Answers what a Git command writes, without surrounding white space.
@@ -74,8 +74,8 @@ gitOutput: (git, arguments) => {
 
 // Removes the generated metadata of an earlier run, only inside `target`.
 removeEnvelope: (candidate, envelope) => {
-    target: programs.resolve(candidate + "/target")
-    path: programs.resolve(envelope)
+    target: files.resolve(candidate + "/target")
+    path: files.resolve(envelope)
     prefix: target + "/"
     require(
         Text.startsWith(path, prefix) &&
@@ -118,7 +118,7 @@ prepare: (command, selectionPath, capabilities, limitations) => {
     Checks.requireTagAvailable(git, tag)
 
     candidate: candidatePath(version)
-    files.createDirectories(programs.resolve(candidate + "/.."))
+    files.createDirectories(HostFiles.parentOf(candidate))
     revision: candidates.materialize(selectionPath, candidate, "main")
 
     distributions: candidate + "/target/distributions/"
@@ -136,7 +136,7 @@ prepare: (command, selectionPath, capabilities, limitations) => {
         code: programs.attached(program, arguments, candidate, variables)
         shown: "a signal"
         if(code !== null) {
-            shown = Command.decimal(code)
+            shown = Text.decimal(code)
         }
         require(code == 0, label + " failed with status " + shown)
     }

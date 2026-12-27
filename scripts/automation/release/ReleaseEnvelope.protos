@@ -255,7 +255,7 @@ open: (programs, files, print) => {
     archives: Archives.open(programs, files)
 
     readPortable: (path, require) => {
-        archive: archives.inspect(programs.resolve(path), require)
+        archive: archives.inspect(files.resolve(path), require)
         requirePreparation(
             archive.rootCount == 1,
             "candidate archive must contain exactly one top-level root"
@@ -278,7 +278,7 @@ open: (programs, files, print) => {
         )
         capabilities: normalizeClaims(capabilityValues, "capability")
         limitations: normalizeClaims(limitationValues, "limitation")
-        directory: programs.resolve(directoryPath)
+        directory: files.resolve(directoryPath)
         digest: programs.digest(asset.path)
         checksum: checksumText(digest, asset.name)
         notes: notesText(asset, digest, specification, capabilities, limitations)
@@ -307,7 +307,7 @@ open: (programs, files, print) => {
 
     verify: (path, directoryPath) => {
         asset: readPortable(path, requirePreparation)
-        directory: programs.resolve(directoryPath)
+        directory: files.resolve(directoryPath)
         checksumName: asset.name + ".sha256"
         for(name in [manifestName, notesName, checksumName]) {
             requireVerification(

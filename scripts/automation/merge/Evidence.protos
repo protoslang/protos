@@ -265,11 +265,11 @@ open: (programs, files, archives, timing, entropy, finalization, token, warn) =>
         while(!isComplete) {
             require(
                 page <= pageLimit,
-                "more than " + Command.decimal(pageLimit * 100) + " " + key +
+                "more than " + Text.decimal(pageLimit * 100) + " " + key +
                     " for one exact identity; refusing to guess"
             )
             present: listOf(
-                get(path + "?" + query + "&per_page=100&page=" + Command.decimal(page)), key
+                get(path + "?" + query + "&per_page=100&page=" + Text.decimal(page)), key
             )
             found = [...found, ...present]
             isComplete = present.size() < 100
@@ -286,9 +286,9 @@ open: (programs, files, archives, timing, entropy, finalization, token, warn) =>
             isValid = number > 0
         }
         require(isValid, "artifact has no valid immutable ID")
-        shown: "artifact " + Command.decimal(number)
-        path: api + "/actions/artifacts/" + Command.decimal(number) + "/zip"
-        total: Command.decimal(downloadDelays.size())
+        shown: "artifact " + Text.decimal(number)
+        path: api + "/actions/artifacts/" + Text.decimal(number) + "/zip"
+        total: Text.decimal(downloadDelays.size())
         bytes: null
         index: 0
         while(bytes === null) {
@@ -299,7 +299,7 @@ open: (programs, files, archives, timing, entropy, finalization, token, warn) =>
                 ).value()
             }
             index = index + 1
-            attempt: Command.decimal(index)
+            attempt: Text.decimal(index)
             bytes = Transport.handle(
                 () => { raw(path, []) },
                 (failure) => {
@@ -358,9 +358,9 @@ open: (programs, files, archives, timing, entropy, finalization, token, warn) =>
     // of a run, or null.
     runArtifact: (run, attempt, kind, name, limit) => {
         prefix: kind + "-"
-        suffix: "-" + Command.decimal(attempt)
+        suffix: "-" + Text.decimal(attempt)
         listed: items(
-            api + "/actions/runs/" + Command.decimal(run) + "/artifacts", "artifacts"
+            api + "/actions/runs/" + Text.decimal(run) + "/artifacts", "artifacts"
         )
         found: Arrays.filter(listed, (artifact) => {
             label: textAt(artifact, ["name"])
@@ -380,7 +380,7 @@ open: (programs, files, archives, timing, entropy, finalization, token, warn) =>
             require(
                 found.size() == 1,
                 "expected exactly one " + kind + " artifact for attempt " +
-                    Command.decimal(attempt) + ", found " + Command.decimal(found.size())
+                    Text.decimal(attempt) + ", found " + Text.decimal(found.size())
             )
             artifact: found[0]
             require(
@@ -417,15 +417,15 @@ open: (programs, files, archives, timing, entropy, finalization, token, warn) =>
         require(
             found !== null,
             "expected exactly one aggregate artifact for attempt " +
-                Command.decimal(attempt) + ", found 0"
+                Text.decimal(attempt) + ", found 0"
         )
         found
     }
 
     // Answers `{ run; job }` for a successful run and its job `name`.
     verifyRun: (number, attempt, events, name) => {
-        path: api + "/actions/runs/" + Command.decimal(number) + "/attempts/" +
-            Command.decimal(attempt)
+        path: api + "/actions/runs/" + Text.decimal(number) + "/attempts/" +
+            Text.decimal(attempt)
         run: get(path)
         require(
             (integerAt(run, "id") == number) && (integerAt(run, "run_attempt") == attempt),
@@ -467,7 +467,7 @@ open: (programs, files, archives, timing, entropy, finalization, token, warn) =>
         })
         require(
             aggregates.size() == 1,
-            "expected exactly one " + name + " job in attempt " + Command.decimal(attempt)
+            "expected exactly one " + name + " job in attempt " + Text.decimal(attempt)
         )
         require(isSuccess(aggregates[0]), name + " did not succeed")
         { run: run; job: aggregates[0] }
@@ -575,7 +575,7 @@ open: (programs, files, archives, timing, entropy, finalization, token, warn) =>
         member(get(api + "/git/ref/heads/" + branch), ["object", "sha"])
     }
     pullRequest: (number) => {
-        pull: get(api + "/pulls/" + Command.decimal(number))
+        pull: get(api + "/pulls/" + Text.decimal(number))
         require(integerAt(pull, "number") == number, "PR identity mismatch")
         pull
     }
@@ -602,7 +602,7 @@ open: (programs, files, archives, timing, entropy, finalization, token, warn) =>
     requireLocal: (commit, label, number) => {
         source: "origin"
         if(number !== null) {
-            source = "origin refs/pull/" + Command.decimal(number) + "/head"
+            source = "origin refs/pull/" + Text.decimal(number) + "/head"
         }
         fetchHint(source, () => { finalization.requireCommit(commit, label) })
     }
@@ -707,7 +707,7 @@ open: (programs, files, archives, timing, entropy, finalization, token, warn) =>
         require(isCommitName(candidate), "evidence event candidate is invalid")
         require(
             textAt(found.artifact, ["name"]) ==
-                ("aggregate-" + candidate + "-" + Command.decimal(attempt)),
+                ("aggregate-" + candidate + "-" + Text.decimal(attempt)),
             "artifact name does not match the event candidate"
         )
         actual: commitIdentity(candidate, "event candidate")
@@ -766,7 +766,7 @@ open: (programs, files, archives, timing, entropy, finalization, token, warn) =>
         require(isCommitName(base), "base must be an exact 40-hex SHA")
         require(isCommitName(head), "head must be an exact 40-hex SHA")
         pull: pullRequest(number)
-        subject: "PR #" + Command.decimal(number)
+        subject: "PR #" + Text.decimal(number)
         require(textAt(pull, ["state"]) == "open", subject + " is no longer open")
         require(
             textAt(pull, ["head", "sha"]) == head,
@@ -827,7 +827,7 @@ open: (programs, files, archives, timing, entropy, finalization, token, warn) =>
             (textAt(run, ["conclusion"]) == "failure")) {
             number: integerAt(run, "id")
             require(number !== null, "run identity mismatch")
-            jobs: items(api + "/actions/runs/" + Command.decimal(number) + "/jobs", "jobs")
+            jobs: items(api + "/actions/runs/" + Text.decimal(number) + "/jobs", "jobs")
             hasFailed: (node, names) => {
                 Arrays.contains(names, textAt(node, ["name"])) &&
                     (textAt(node, ["conclusion"]) == "failure")
@@ -895,7 +895,7 @@ open: (programs, files, archives, timing, entropy, finalization, token, warn) =>
                 detail = "no completed run"
             }
             Failures.fail(
-                "no successful prospective FULL evidence for PR #" + Command.decimal(number) +
+                "no successful prospective FULL evidence for PR #" + Text.decimal(number) +
                     " head " + head + " on base " + base + " (" + state + "; " + detail + ")"
             )
         }
@@ -981,7 +981,7 @@ open: (programs, files, archives, timing, entropy, finalization, token, warn) =>
         require(
             textAt(acceptance.artifact, ["name"]) ==
                 ("acceptance-" + displayed(Json.memberOf(accepted, "eventCandidate")) + "-" +
-                    Command.decimal(attempt)),
+                    Text.decimal(attempt)),
             "acceptance artifact name does not match its event candidate"
         )
         base: textAt(accepted, ["base"])
@@ -1083,7 +1083,7 @@ open: (programs, files, archives, timing, entropy, finalization, token, warn) =>
         validated: textAt(integration, ["validatedCommit"])
         require(
             textAt(found.artifact, ["name"]) ==
-                ("aggregate-" + validated + "-" + Command.decimal(attempt)),
+                ("aggregate-" + validated + "-" + Text.decimal(attempt)),
             "artifact name does not match the validated commit"
         )
         declared: Json.memberOf(integration, "pullRequest")
@@ -1148,7 +1148,7 @@ open: (programs, files, archives, timing, entropy, finalization, token, warn) =>
         pull: mergedPull(number)
         require(
             textAt(pull, ["merge_commit_sha"]) == revision,
-            revision + " is not the integration endpoint of PR #" + Command.decimal(number)
+            revision + " is not the integration endpoint of PR #" + Text.decimal(number)
         )
         verified: verifyRun(run, attempt, ["workflow_dispatch", "schedule"], aggregateJob)
         require(
@@ -1169,7 +1169,7 @@ open: (programs, files, archives, timing, entropy, finalization, token, warn) =>
         )
         require(
             textAt(found.artifact, ["name"]) ==
-                ("aggregate-" + revision + "-" + Command.decimal(attempt)),
+                ("aggregate-" + revision + "-" + Text.decimal(attempt)),
             "artifact name mismatch"
         )
         identity: integratedIdentity(revision, mainRef)

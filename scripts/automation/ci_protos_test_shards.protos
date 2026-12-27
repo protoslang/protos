@@ -183,19 +183,19 @@ makeResult: (options, exitStatus) => {
         ]
     }
     if(exitStatus != 0) {
-        reasons = [...reasons, "nonzero process exit status " + Command.decimal(exitStatus)]
+        reasons = [...reasons, "nonzero process exit status " + Text.decimal(exitStatus)]
     }
     if(summary.outcome != "completed") {
         reasons = [...reasons, "infrastructure-aborted invocation"]
     }
     if(summary.failed != 0) {
-        reasons = [...reasons, Command.decimal(summary.failed) + " failed Cases"]
+        reasons = [...reasons, Text.decimal(summary.failed) + " failed Cases"]
     }
     if(summary.passed != shard.size()) {
         reasons = [
             ...reasons,
-            Command.decimal(summary.passed) + " passed Cases for " +
-                Command.decimal(shard.size()) + " listed CaseRefs"
+            Text.decimal(summary.passed) + " passed Cases for " +
+                Text.decimal(shard.size()) + " listed CaseRefs"
         ]
     }
     status: "pass"

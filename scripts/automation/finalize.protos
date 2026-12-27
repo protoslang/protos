@@ -135,7 +135,7 @@ materialize: (finalization, encoded, candidate) => {
 }
 
 // Changes the files of the checkout. `prefix` is that of its paths.
-applyChange: (finalization, files, programs, prefix, base, head) => {
+applyChange: (finalization, files, prefix, base, head) => {
     requirePlainDirectories: (path) => {
         current: ""
         parts: Text.split(path, "/")
@@ -229,16 +229,16 @@ applyChange: (finalization, files, programs, prefix, base, head) => {
             }
         }
         added: Arrays.map(Finalization.keysOf(change.additions), (path) => { prefix + path })
-        if(added.size() > 0) {
-            programs.output("chmod", ["644", "--", ...added])
+        for(path in added) {
+            files.setPermissions(path, 0o644)
         }
         ["MODE=applied", ...Finalization.report(change)]
     }
 }
-apply: (finalization, files, programs, prefix, base, head) => {
+apply: (finalization, files, prefix, base, head) => {
     actual: finalization.line(["rev-parse", "HEAD"])
     if(actual == head) {
-        applyChange(finalization, files, programs, prefix, base, head)
+        applyChange(finalization, files, prefix, base, head)
     } else {
         require(
             Text.join(finalization.parents(actual), " ") == head,
@@ -284,7 +284,7 @@ Command.run(
                     root: null
                     prefix: ""
                     if(values.containsKey("root")) {
-                        root = programs.resolve(values["root"])
+                        root = files.resolve(values["root"])
                         prefix = root + "/"
                     }
                     finalization: Finalization.open(programs, files, entropy, root)
@@ -303,7 +303,7 @@ Command.run(
                         lines = Finalization.report(finalization.calculate(base, head))
                     }
                     if(name == "apply") {
-                        lines = apply(finalization, files, programs, prefix, base, head)
+                        lines = apply(finalization, files, prefix, base, head)
                     }
                     if(name == "classify") {
                         lines = classificationLines(

@@ -65,7 +65,7 @@ readFragments: (root, pending) => {
             Failures.fail(root.display(pending) + " is not a directory")
         }
         entries = Arrays.sort(root.entries(pending), (left, right) => {
-            Command.precedes(left.name, right.name)
+            Text.precedes(left.name, right.name)
         })
     }
     fragments: Arrays.filter(entries, (entry) => { entry.name != Changelog.readme })

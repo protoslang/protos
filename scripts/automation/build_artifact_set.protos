@@ -16,7 +16,7 @@
 // Builds or checks the artifact set of one clean revision, like
 // dist/build_artifact_set.py. It never makes a release. Run it from the
 // repository root with a `protos` outside `target`, because it runs `mvn clean`.
-// It needs `cmp`, `unzip`, `sha256sum` and `realpath`, and `java` to build:
+// It needs `cmp`, `unzip` and `sha256sum`, and `java` to build:
 //
 //     protos scripts/automation/build_artifact_set.protos \
 //         [--verify <directory> [--expect-revision <commit>]]
@@ -166,9 +166,7 @@ assemble: (command, sets, root, staging, revision, version) => {
     command.print("phase=artifact-set-envelope")
     distributions: root + "/target/distributions"
     for(name in [names.portable, sets.nativeArchive(distributions, version)]) {
-        programs.output("cp", [
-            "--no-preserve=mode", "--", distributions + "/" + name, staging + "/" + name
-        ])
+        files.copy(distributions + "/" + name, staging + "/" + name)
     }
     sets.write(staging, revision, version)
     sets.verify(staging, revision)
@@ -177,7 +175,7 @@ assemble: (command, sets, root, staging, revision, version) => {
 
 build: (command) => {
     require(files.exists(".git"), "dist/build_artifact_set.py must run from a Git checkout")
-    root: programs.resolve(".")
+    root: files.resolve(".")
     revision: gitOutput(["rev-parse", "HEAD"])
     require(
         Versions.commitName.fullMatch(revision) !== null,
@@ -198,7 +196,7 @@ build: (command) => {
     (() => {
         files.createDirectories(staging)
         assemble(command, sets, root, staging, revision, version)
-        programs.output("mv", ["-T", "--", staging, output])
+        files.moveNew(staging, output)
     }).ensure(() => { removeTree(staging) })
 
     command.print("ARTIFACT_SET: " + output)
@@ -209,7 +207,7 @@ build: (command) => {
 verify: (command, directory, expected) => {
     failure: Failures.checker("artifact-set verification failed: ")
     sets: ArtifactSet.open(programs, files, archives, failure)
-    found: sets.verify(programs.resolve(directory), expected)
+    found: sets.verify(files.resolve(directory), expected)
     command.print("ARTIFACT_SET_REVISION: " + found.revision)
     command.print("ARTIFACT_SET_VERIFY: PASS")
 }

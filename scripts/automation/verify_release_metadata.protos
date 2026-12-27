@@ -14,7 +14,7 @@
 // the specific language governing rights and limitations under the License.
 
 // Checks the release notes, manifest and checksums of built archives, like
-// dist/verify_release_metadata.py. It needs `unzip`, `sha256sum` and `realpath`:
+// dist/verify_release_metadata.py. It needs `unzip` and `sha256sum`:
 //
 //     protos scripts/automation/verify_release_metadata.protos \
 //         --archive <zip> --envelope-dir <directory>

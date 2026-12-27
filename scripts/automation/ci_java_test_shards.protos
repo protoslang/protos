@@ -222,7 +222,7 @@ includesText: (classes) => {
 eachIncludes: (plan, directory, use) => {
     index: 1
     while(index <= plan.value["shards"].value.size()) {
-        path: directory + "/shard-" + Command.decimal(index) + ".includes"
+        path: directory + "/shard-" + Text.decimal(index) + ".includes"
         use(path, includesText(selection(plan, index)))
         index = index + 1
     }
@@ -290,7 +290,7 @@ readSuite: (path, suites) => {
     }
     requireCount: (attribute, actual) => {
         require(
-            attributeOf(suite, attribute, "-1") == Command.decimal(actual),
+            attributeOf(suite, attribute, "-1") == Text.decimal(actual),
             "inconsistent XML counts"
         )
     }
@@ -436,9 +436,9 @@ perform: (command, name, options) => {
             count: plan.value["shards"].value.size()
             indices: []
             while(indices.size() < count) {
-                indices = [...indices, Command.decimal(indices.size() + 1)]
+                indices = [...indices, Text.decimal(indices.size() + 1)]
             }
-            command.print("count=" + Command.decimal(count))
+            command.print("count=" + Text.decimal(count))
             command.print("indices=[" + Text.join(indices, ", ") + "]")
         }
     }

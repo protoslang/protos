@@ -22,9 +22,17 @@ Text: import("std:text")
 
 Failures: import("./Failures.protos")
 
+/// Answers the path of the directory that has the entry `path`.
+parentOf: (path) => {
+    parts: Text.split(path, "/")
+    Text.join(Arrays.take(parts, parts.size() - 1), "/")
+}
+
 /// Answers an object with file operations on path texts. A path with `..` and
 /// every input or output error signal a Failure that names the path.
 ///
+/// - `resolve(name)` answers the absolute path without links, which may name
+///   something that does not exist.
 /// - `metadata(name)` answers the record of `Files.metadata`, or null.
 /// - `kind(name)` answers its kind, or null when there is no such entry.
 /// - `exists(name)` answers whether there is an entry of any kind, and
@@ -33,10 +41,18 @@ Failures: import("./Failures.protos")
 /// - `entries(name)` answers the entries of a directory.
 /// - `find(name, pattern)` answers the component Arrays, relative to the
 ///   directory, that `Files.glob` finds.
+/// - `kinds(name)` answers a Map from the path of each entry below the directory
+///   that is not a directory itself to its kind.
 /// - `read(name)`, `readBytes(name)` and `remove(name)` use one file.
 /// - `write(name, text)` replaces the contents of one file in place and creates
 ///   its missing parent directories.
 /// - `create(name)` answers an open, empty File, which the caller closes.
+/// - `setPermissions(name, permissions)` changes a file or directory.
+/// - `copy(source, target)` copies the contents of a file to a new one. It follows
+///   a link.
+/// - `moveNew(source, target)` moves an entry to a name that must not exist, and
+///   `replace(source, target)` replaces the target. Both paths must be absolute, or
+///   both relative.
 /// - `removeTree(name)` removes a directory with its contents.
 /// - `createTemporaryDirectory(parent, entropy)` creates an empty directory in the
 ///   directory `parent` and answers its name. The caller removes it.
@@ -70,6 +86,12 @@ open: (hostPaths) => {
         )
     }
 
+    resolve: (name) => {
+        Error.handle(
+            () => { hostPaths.resolve(name).value() },
+            (error) => { Failures.fail("cannot resolve " + name) }
+        )
+    }
     metadata: (name) => {
         attempt("inspect", name, (fs, path) => { Files.metadata(fs, path).value() })
     }
@@ -110,6 +132,19 @@ open: (hostPaths) => {
             })
         })
     }
+    kinds: (name) => {
+        attempt("search", name, (fs, path) => {
+            depth: Paths.components(path).size()
+            result: Map()
+            Files.walk(fs, path, (found, kind) => {
+                if(kind != "directory") {
+                    result[Text.join(Arrays.drop(Paths.components(found), depth), "/")] = kind
+                }
+                true
+            }).value()
+            result
+        })
+    }
     read: (name) => {
         attempt("read", name, (fs, path) => {
             Files.readAllText(fs, path, Encoding.UTF8).value()
@@ -130,6 +165,27 @@ open: (hostPaths) => {
             fs.open(path, write: true, create: true, truncate: true).value()
         })
     }
+    setPermissions: (name, permissions) => {
+        attempt("change the permissions of", name, (fs, path) => {
+            Files.setPermissions(fs, path, permissions).value()
+        })
+    }
+    copy: (source, target) => {
+        resolved: resolve(source)
+        attempt("copy " + source + " to", target, (fs, path) => {
+            Files.copy(baseOf(resolved).filesystem, pathOf(resolved), fs, path).value()
+        })
+    }
+    moveNew: (source, target) => {
+        attempt("move " + source + " to", target, (fs, path) => {
+            Files.moveNew(fs, pathOf(source), path).value()
+        })
+    }
+    replace: (source, target) => {
+        attempt("move " + source + " to", target, (fs, path) => {
+            fs.replace(pathOf(source), path).value()
+        })
+    }
     remove: (name) => {
         attempt("remove", name, (fs, path) => { fs.remove(path).value() })
     }
@@ -137,10 +193,11 @@ open: (hostPaths) => {
         attempt("remove", name, (fs, path) => { Files.removeTree(fs, path).value() })
     }
     createTemporaryDirectory: (parent, entropy) => {
-        attempt("create a directory in", parent, (fs, path) => {
+        directory: resolve(parent)
+        attempt("create a directory in", directory, (fs, path) => {
             created: Files.createTemporaryDirectory(fs, path, entropy).value()
             components: Paths.components(created)
-            parent + "/" + components[components.size() - 1]
+            directory + "/" + components[components.size() - 1]
         })
     }
     createDirectories: (name) => {
@@ -148,16 +205,22 @@ open: (hostPaths) => {
     }
 
     {
+        resolve: resolve
         metadata: metadata
         kind: kind
         exists: exists
         isDirectory: isDirectory
         entries: entries
         find: find
+        kinds: kinds
         read: read
         readBytes: readBytes
         write: write
         create: create
+        setPermissions: setPermissions
+        copy: copy
+        moveNew: moveNew
+        replace: replace
         remove: remove
         removeTree: removeTree
         createTemporaryDirectory: createTemporaryDirectory

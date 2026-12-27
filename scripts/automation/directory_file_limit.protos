@@ -219,13 +219,13 @@ report: (command, counts, prospective) => {
         label = "PROSPECTIVE"
         command.print("INVENTORY=PROSPECTIVE")
     }
-    command.print("DIRECT_FILE_LIMIT=" + Command.decimal(limit))
-    command.print("APPLICABLE_DIRECTORIES=" + Command.decimal(counts.size()))
-    command.print(label + "_REGULAR_FILES=" + Command.decimal(total))
-    command.print("VIOLATING_DIRECTORIES=" + Command.decimal(offenders.size()))
+    command.print("DIRECT_FILE_LIMIT=" + Text.decimal(limit))
+    command.print("APPLICABLE_DIRECTORIES=" + Text.decimal(counts.size()))
+    command.print(label + "_REGULAR_FILES=" + Text.decimal(total))
+    command.print("VIOLATING_DIRECTORIES=" + Text.decimal(offenders.size()))
     for(directory in Command.sorted(offenders)) {
         command.print(
-            "VIOLATION count=" + Command.decimal(counts[directory]) + " directory=" +
+            "VIOLATION count=" + Text.decimal(counts[directory]) + " directory=" +
                 Json.stringText(directory)
         )
     }

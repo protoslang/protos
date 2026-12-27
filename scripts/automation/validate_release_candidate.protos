@@ -15,7 +15,7 @@
 
 // Validates a built release candidate and never publishes it, like
 // dist/validate_release_candidate.py. Run it from the root of the candidate
-// checkout. It needs `unzip`, `sha256sum` and `realpath`:
+// checkout. It needs `unzip` and `sha256sum`:
 //
 //     protos scripts/automation/validate_release_candidate.protos \
 //         --archive <zip> --envelope-dir <directory> --candidate-audit <file>
@@ -37,9 +37,9 @@ validate: (command, values) => {
     files: HostFiles.open(hostPaths)
     git: Git.open(execution, process, ".")
     envelope: Envelope.open(programs, files, command.print)
-    archive: programs.resolve(values["archive"])
-    directory: programs.resolve(values["envelope-dir"])
-    audit: programs.resolve(values["candidate-audit"])
+    archive: files.resolve(values["archive"])
+    directory: files.resolve(values["envelope-dir"])
+    audit: files.resolve(values["candidate-audit"])
 
     source: envelope.readPortable(archive, Archives.requireMetadata).source
     specification: Checks.currentSpecification(files)

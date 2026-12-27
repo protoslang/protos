@@ -113,7 +113,7 @@ interpreterOf: (headers, require) => {
     found: enclosedTexts(headers, "[Requesting program interpreter:")
     require(
         found.size() == 1,
-        "expected exactly one ELF interpreter, found " + Command.decimal(found.size())
+        "expected exactly one ELF interpreter, found " + Text.decimal(found.size())
     )
     interpreter: Text.trim(found[0])
     require(
@@ -211,7 +211,7 @@ requireMachine: (header, require) => {
 /// unless the program `path` runs on Linux x86-64 with a glibc of at most the
 /// version `newestGlibc`.
 inspect: (programs, files, path, newestGlibc, require) => {
-    binary: programs.resolve(path)
+    binary: files.resolve(path)
     require(files.kind(binary) == "regular", "Native executable is missing: " + binary)
     outputOf: (program, options) => {
         arguments: [...options, binary]
@@ -252,7 +252,7 @@ inspect: (programs, files, path, newestGlibc, require) => {
     requireResolved(outputOf("ldd", []), needed, require)
     isa: instructionSets(readelf("--notes"))
     require(
-        files.kind(programs.resolve(interpreter)) == "regular",
+        files.kind(files.resolve(interpreter)) == "regular",
         "ELF interpreter is not resolved on the validation host: " + interpreter
     )
 

@@ -173,8 +173,8 @@ specificationSections: (changelog) => {
             ]
             sections.add({
                 revision: numbers
-                name: Text.join(Arrays.map(numbers, Command.decimal), ".")
-                series: Text.join(Arrays.map(Arrays.take(numbers, 2), Command.decimal), ".")
+                name: Text.join(Arrays.map(numbers, Text.decimal), ".")
+                series: Text.join(Arrays.map(Arrays.take(numbers, 2), Text.decimal), ".")
                 start: start
                 end: end
                 width: match.group(3).size()
@@ -187,7 +187,7 @@ specificationSections: (changelog) => {
 }
 
 padded: (value, width) => {
-    text: Command.decimal(value)
+    text: Text.decimal(value)
     while(text.size() < width) {
         text = "0" + text
     }
@@ -214,8 +214,8 @@ blockArchive: (changelog, sections, series, low, existing) => {
     }
     require(
         isComplete,
-        "specification block " + series + "." + Command.decimal(low) + "–" +
-            Command.decimal(high) +
+        "specification block " + series + "." + Text.decimal(low) + "–" +
+            Text.decimal(high) +
             " is incomplete, duplicated or malformed; refusing to archive it"
     )
     require(isContiguous, "completed specification block is not contiguous")
@@ -306,7 +306,7 @@ archiveBlocks: (changelog, existing) => {
         }
         index = index - 1
     }
-    ordered: Arrays.sort(archives, (left, right) => { Command.precedes(left.path, right.path) })
+    ordered: Arrays.sort(archives, (left, right) => { Text.precedes(left.path, right.path) })
     for(archive in ordered) {
         text = linked(text, archive)
     }
@@ -317,7 +317,7 @@ archiveBlocks: (changelog, existing) => {
 // Answers the introduction, which links it, and the Map `additions`.
 archiveSeries: (changelog, closed, existing) => {
     key: versionKey(closed)
-    name: Command.decimal(key[0]) + "." + Command.decimal(key[1])
+    name: Text.decimal(key[0]) + "." + Text.decimal(key[1])
     path: "changelog/CHANGELOG-" + name + ".md"
     require(
         !existing.containsKey(path),
@@ -547,7 +547,7 @@ open: (programs, files, entropy, root) => {
             require(
                 sameNumbers(versionKey(requested), [current[0], current[1] + 1, 0]),
                 subject + "the next minor series after " + baseVersion + " starts at " +
-                    Command.decimal(current[0]) + "." + Command.decimal(current[1] + 1) + ".0"
+                    Text.decimal(current[0]) + "." + Text.decimal(current[1] + 1) + ".0"
             )
             approved: seriesVersion(base, seriesApproval)
             require(
@@ -561,8 +561,8 @@ open: (programs, files, entropy, root) => {
     }
     nextPatchVersion: (snapshot) => {
         key: versionKey(snapshot)
-        Command.decimal(key[0]) + "." + Command.decimal(key[1]) + "." +
-            Command.decimal(key[2] + 1) + snapshotSuffix
+        Text.decimal(key[0]) + "." + Text.decimal(key[1]) + "." +
+            Text.decimal(key[2] + 1) + snapshotSuffix
     }
 
     // Answers the fragments of `head`, with `path` and `text`, in order.

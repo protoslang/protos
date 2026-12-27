@@ -127,7 +127,7 @@ valueText: (node, margin, gap, quote) => {
         if(node.value.exponent != 0) {
             Failures.fail("only plain Integers are supported in JSON")
         }
-        result = Command.decimal(node.value.coefficient)
+        result = Text.decimal(node.value.coefficient)
     }
     if(result === null) {
         result = JSON.encode(node)

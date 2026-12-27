@@ -21,8 +21,16 @@ Text: import("std:text")
 
 Failures: import("./Failures.protos")
 
-/// Answers a ByteWritable that keeps what the program `name` writes, with
-/// `bytes()` and `text()`. Text that is not valid UTF-8 signals a Failure.
+// Answers the text of what the program `name` wrote.
+decoded: (name, bytes) => {
+    Error.handle(
+        () => { Encoding.UTF8.decode(bytes) },
+        (error) => { Failures.fail(name + " output is not valid UTF-8") }
+    )
+}
+
+/// Answers a ByteWritable that keeps what the program `name` writes, for `into`.
+/// `text()` answers it; text that is not valid UTF-8 signals a Failure.
 sink: (name) => {
     collected: Encoding.UTF8.encode("")
     {
@@ -33,36 +41,7 @@ sink: (name) => {
                 }
             }).future()
         }
-        bytes: () => { collected }
-        text: () => {
-            Error.handle(
-                () => { Encoding.UTF8.decode(collected) },
-                (error) => { Failures.fail(name + " output is not valid UTF-8") }
-            )
-        }
-    }
-}
-
-// Answers a ByteReadable of an ASCII text, in parts of a size that a program accepts.
-source: (text) => {
-    position: 0
-    {
-        read: (count) => {
-            size: count
-            if(size > 32768) {
-                size = 32768
-            }
-            end: position + size
-            if(end > text.size()) {
-                end = text.size()
-            }
-            part: null
-            if(end > position) {
-                part = Encoding.UTF8.encode(Text.slice(text, position, end))
-            }
-            position = end
-            (() => { part }).future()
-        }
+        text: () => { decoded(name, collected) }
     }
 }
 
@@ -70,9 +49,10 @@ source: (text) => {
 /// `directory` of a program is an absolute path, or null for the launch
 /// directory. An exit code is null when a signal ended the program.
 ///
-/// - `run(program, arguments, directory)` answers `code` and the sinks `output`
-///   and `errors`. `runWith` does the same after changing the environment with the
-///   Map `variables`. The program reads the ASCII text `input`, if any.
+/// - `run(program, arguments, directory)` answers `code`, `output` and `errors`.
+///   The last two have `bytes()` and `text()`; text that is not valid UTF-8 signals
+///   a Failure. `runWith` does the same after changing the environment with the Map
+///   `variables`. The program reads the text `input`, if any.
 /// - `into(program, arguments, directory, output, errors)` writes to the two
 ///   ByteWritables, for example open files, and answers the exit code.
 /// - `output(program, arguments)` answers the text of the output, or signals a
@@ -80,48 +60,50 @@ source: (text) => {
 /// - `attached(program, arguments, directory, variables)` leaves the output to
 ///   the streams of `process` and answers the exit code. The Map `variables`
 ///   changes the environment.
-/// - `resolve(path)` answers the absolute path without links, which may name
-///   something that does not exist.
+/// - `copy(sources, target)` copies files, or one directory tree, with their
+///   permissions and times. It follows links. Several files go into the directory
+///   `target`. The library cannot set the times of a file that a path text names.
 /// - `digest(path)` answers the hexadecimal SHA-256 digest of a file of any size.
 /// - `digests(directory, paths)` answers those of several files, in order. The
 ///   paths are relative to the absolute path `directory`.
 /// - `temporaryParent()` answers the directory for temporary files.
 open: (execution, process) => {
-    start: (program, arguments, directory, variables, input, output, errors) => {
-        // Programs need the caller's environment, for example PATH and HOME.
-        environment: Map()
-        process.environment().each((name, value) => { environment[name] = value })
+    // Programs need the caller's environment, for example PATH and HOME.
+    commandOf: (program, arguments, directory, variables) => {
+        environment: Commands.environment(process.environment())
         variables.each((name, value) => { environment[name] = value })
-        result: Commands.run(
-            execution,
-            [Commands.command(program, arguments, environment, directory)],
-            input,
-            output,
-            [errors]
-        ).wait().value()
+        Commands.command(program, arguments, environment, directory)
+    }
+    start: (program, arguments, directory, variables, output, errors) => {
+        command: commandOf(program, arguments, directory, variables)
+        result: Commands.run(execution, [command], null, output, [errors]).wait().value()
         if(result.error !== null) {
             result.error.signal()
         }
         result.statuses[0].exitCode()
     }
     runWith: (program, arguments, directory, variables, input: null) => {
-        output: sink(program)
-        errors: sink(program)
-        reader: null
+        bytes: null
         if(input !== null) {
-            reader = source(input)
+            bytes = Encoding.UTF8.encode(input)
         }
-        code: start(program, arguments, directory, variables, reader, output, errors)
-        { code: code; output: output; errors: errors }
+        command: commandOf(program, arguments, directory, variables)
+        result: Commands.capture(execution, command, input: bytes).value()
+        captured: (written) => {
+            { bytes: () => { written }; text: () => { decoded(program, written) } }
+        }
+        {
+            code: result.status.exitCode()
+            output: captured(result.output)
+            errors: captured(result.errors)
+        }
     }
     run: (program, arguments, directory) => { runWith(program, arguments, directory, Map()) }
     attached: (program, arguments, directory, variables) => {
-        start(
-            program, arguments, directory, variables, null, process.stdout(), process.stderr()
-        )
+        start(program, arguments, directory, variables, process.stdout(), process.stderr())
     }
     into: (program, arguments, directory, output, errors) => {
-        start(program, arguments, directory, Map(), null, output, errors)
+        start(program, arguments, directory, Map(), output, errors)
     }
     outputOf: (program, arguments) => {
         result: run(program, arguments, null)
@@ -131,9 +113,8 @@ open: (execution, process) => {
         result.output.text()
     }
 
-    resolve: (path) => {
-        resolved: outputOf("realpath", ["-m", "--", path])
-        Text.slice(resolved, 0, resolved.size() - 1)
+    copy: (sources, target) => {
+        outputOf("cp", ["-rL", "--preserve=mode,timestamps", "--", ...sources, target])
     }
     digest: (path) => {
         // The line starts with a backslash when the name in it is escaped.
@@ -160,7 +141,7 @@ open: (execution, process) => {
         if((parent === null) || (parent == "")) {
             parent = "/tmp"
         }
-        resolve(parent)
+        parent
     }
 
     {
@@ -169,7 +150,7 @@ open: (execution, process) => {
         into: into
         output: outputOf
         attached: attached
-        resolve: resolve
+        copy: copy
         digest: digest
         digests: digests
         temporaryParent: temporaryParent

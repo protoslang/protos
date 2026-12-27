@@ -15,7 +15,7 @@
 
 // Builds the optional FFM provider as a JAR of its own, like
 // dist/build_ffm_provider.py. Run it from the repository root. It needs `javac`
-// 25, `gzip`, `unzip`, `find`, `cp`, `mv` and `realpath`:
+// 25, `gzip`, `unzip`, `find` and `cp`:
 //
 //     protos scripts/automation/build_ffm_provider.protos \
 //         <portable archive or installation> --output <directory>
@@ -129,13 +129,12 @@ archivedJars: (archive, scratch) => {
 
 // Answers the paths of the files in a directory that end with `suffix`, sorted.
 filesWith: (directory, suffix) => {
-    listing: programs.output("find", [directory, "-type", "f", "-name", "*" + suffix, "-print0"])
-    paths: Text.split(listing, "\u{0}")
-    Command.sorted(Arrays.take(paths, paths.size() - 1))
+    found: files.find(directory, "**/*" + suffix)
+    Command.sorted(Arrays.map(found, (path) => { directory + "/" + Text.join(path, "/") }))
 }
 
 compile: (javac, jars, classes) => {
-    root: programs.resolve(provider)
+    root: files.resolve(provider)
     sources: []
     if(files.isDirectory(root + "/java")) {
         sources = filesWith(root + "/java", ".java")
@@ -156,7 +155,7 @@ compile: (javac, jars, classes) => {
     if(result.code != 0) {
         code: "by a signal"
         if(result.code !== null) {
-            code = Command.decimal(result.code)
+            code = Text.decimal(result.code)
         }
         require(false, "javac exit " + code + "\n" + result.errors.text())
     }
@@ -203,9 +202,9 @@ entriesFor: (directory, names) => {
 
 build: (command, values) => {
     javac: compiler()
-    distribution: programs.resolve(values["distribution"])
+    distribution: files.resolve(values["distribution"])
     require(files.exists(distribution), "distribution not found: " + distribution)
-    output: programs.resolve(values["output"])
+    output: files.resolve(values["output"])
     scratch: files.createTemporaryDirectory(programs.temporaryParent(), entropy)
     (() => {
         jars: null
@@ -222,16 +221,13 @@ build: (command, values) => {
         requireClasses(classes, names)
 
         files.createDirectories(classes + "/META-INF/services")
-        programs.output("cp", [
-            "-L", "--preserve=mode,timestamps", "--",
-            provider + "/resources/" + service, classes + "/" + service
-        ])
+        programs.copy([provider + "/resources/" + service], classes + "/" + service)
         entries: entriesFor(classes, [...names, service])
         writer.compress(classes, "6")
         files.createDirectories(output)
         partial: output + "/" + jarName + ".partial"
         writer.write(partial, classes, entries)
-        programs.output("mv", ["-f", "--", partial, output + "/" + jarName])
+        files.replace(partial, output + "/" + jarName)
     }).ensure(() => { files.removeTree(scratch) })
     command.print(output + "/" + jarName)
 }

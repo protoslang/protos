@@ -23,7 +23,6 @@ Trust: import("std:tls/client").Trust
 Uri: import("std:uri")
 UrlClient: import("std:http/url_client").UrlClient
 
-Command: import("../common/Command.protos")
 Failures: import("../common/Failures.protos")
 Json: import("../common/Json.protos")
 Projection: import("../common/Projection.protos")
@@ -195,7 +194,7 @@ open: (authorities, credentials, prefix) => {
             }
         }
         if((token === null) || (token == "")) {
-            status: " (HTTP " + Command.decimal(response.status) + ")"
+            status: " (HTTP " + Text.decimal(response.status) + ")"
             if(credentials === null) {
                 signalAs(Denied, "anonymous token request failed" + status)
             }
@@ -240,7 +239,7 @@ open: (authorities, credentials, prefix) => {
                     if(status >= 500) {
                         signalAs(
                             Uncertain,
-                            method + " " + pathOf(url) + ": HTTP " + Command.decimal(status)
+                            method + " " + pathOf(url) + ": HTTP " + Text.decimal(status)
                         )
                     }
                     result = response
@@ -254,7 +253,7 @@ open: (authorities, credentials, prefix) => {
     // Fails unless the status is the expected one.
     requireStatus: (expected, method, url, response) => {
         if(response.status != expected) {
-            message: method + " " + pathOf(url) + ": HTTP " + Command.decimal(response.status)
+            message: method + " " + pathOf(url) + ": HTTP " + Text.decimal(response.status)
             if((credentials === null) && Arrays.contains([401, 403, 404], response.status)) {
                 signalAs(Denied, message)
             }

@@ -141,17 +141,11 @@ withoutLast: (text, count) => { Text.slice(text, 0, text.size() - count) }
 sha256: (text) => { Json.hexadecimal(SHA256.digest(Encoding.UTF8.encode(text))) }
 
 // Answers a Map from the path of each file and link below `directory` to its
-// kind, `f` or `l`.
-entryKinds: (programs, directory) => {
+// kind. It is empty without such a directory.
+entryKinds: (files, directory) => {
     result: Map()
-    found: programs.run(
-        "find", [directory, "(", "-type", "f", "-o", "-type", "l", ")", "-printf", "%y %P\\0"], null
-    )
-    for(line in Text.split(found.output.text(), "\u{0}")) {
-        if(line != "") {
-            parts: Text.splitFirst(line, " ")
-            result[parts[1]] = parts[0]
-        }
+    if(files.isDirectory(directory)) {
+        result = files.kinds(directory)
     }
     result
 }
@@ -175,7 +169,7 @@ readSnapshot: (files, programs, root) => {
     }
 
     names: Command.sorted(Text.lines(files.read(upstream + selectorName)))
-    kinds: entryKinds(programs, upstream + "tests")
+    kinds: entryKinds(files, upstream + "tests")
     present: []
     kinds.each((name, kind) => { present = [...present, name] })
     selected: Texts.setOf(names)
@@ -190,7 +184,7 @@ readSnapshot: (files, programs, root) => {
     texts: Map()
     byteCount: 0
     for(name in names) {
-        require(kinds[name] == "f", "retained fixture is a symlink: " + name)
+        require(kinds[name] == "regular", "retained fixture is a symlink: " + name)
         bytes: files.readBytes(upstream + "tests/" + name)
         byteCount = byteCount + bytes.size()
         texts[name] = Projection.decoded(bytes)
@@ -291,7 +285,7 @@ buildCases: (snapshot) => {
 
 requireCounts: (counts) => {
     shown: Arrays.map(counts, (pair) => {
-        Texts.quoted(pair[0]) + ": " + Command.decimal(pair[1])
+        Texts.quoted(pair[0]) + ": " + Text.decimal(pair[1])
     })
     require(
         counts[1][1] == expectedByteCount,
@@ -388,7 +382,7 @@ provenanceText: (counts, sumsDigest) => {
         }),
         "",
         "[inventory]",
-        ...Arrays.map(counts, (pair) => { pair[0] + " = " + Command.decimal(pair[1]) }),
+        ...Arrays.map(counts, (pair) => { pair[0] + " = " + Text.decimal(pair[1]) }),
         setting("sha256sums-sha256", sumsDigest),
         "",
         "[not-applicable]",
@@ -559,25 +553,23 @@ vendor: (files, programs, root, source) => {
         index = index + 1
     }
     names: Text.lines(files.read(source + "/tests/" + selectorName))
-    kinds: entryKinds(programs, source + "/tests")
+    kinds: entryKinds(files, source + "/tests")
     for(name in names) {
         require(
-            Texts.valueOf(kinds, name) == "f",
+            Texts.valueOf(kinds, name) == "regular",
             "upstream fixture is not a regular file: " + name
         )
     }
 
-    files.createDirectories(upstream + "/tests")
-    copy: (options, paths, target, directory) => {
-        result: programs.run(
-            "cp", ["--no-preserve=mode", ...options, "--", ...paths, target], directory
-        )
-        require(result.code == 0, "cannot copy the files: " + Text.trim(result.errors.text()))
-    }
+    files.createDirectories(upstream)
     for(file in pinnedFiles) {
-        copy([], [source + "/" + file.path], upstream + "/" + file.name, null)
+        files.copy(source + "/" + file.path, upstream + "/" + file.name)
     }
-    copy(["--parents"], names, upstream + "/tests", source + "/tests")
+    for(name in names) {
+        target: upstream + "/tests/" + name
+        files.createDirectories(HostFiles.parentOf(target))
+        files.copy(source + "/tests/" + name, target)
+    }
     generate(files, programs, root)
 }
 
@@ -616,7 +608,7 @@ Command.run(
                     // Paths with `..` are only accepted after this.
                     root: ""
                     if(values.containsKey("root")) {
-                        root = programs.resolve(values["root"]) + "/"
+                        root = files.resolve(values["root"]) + "/"
                     }
                     report: "toml-test projection: "
                     if(name == "check") {
@@ -631,12 +623,7 @@ Command.run(
                         command.print(report + "generated; sha256sums-sha256 " + digest)
                     }
                     if(name == "vendor") {
-                        // `cp` runs in another directory, so both paths are absolute.
-                        target: root
-                        if(root == "") {
-                            target = programs.resolve(".") + "/"
-                        }
-                        digest: vendor(files, programs, target, programs.resolve(values["from"]))
+                        digest: vendor(files, programs, root, files.resolve(values["from"]))
                         command.print(report + "vendored; sha256sums-sha256 " + digest)
                     }
                 },

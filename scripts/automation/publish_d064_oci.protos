@@ -15,7 +15,7 @@
 
 // Publishes the documentation of a checked artifact set to GHCR as an OCI
 // artifact, like dist/publish_d064_oci.py. **It writes to a public registry.**
-// It needs `flock`, `unzip`, `sha256sum` and `realpath`, and the credentials in
+// It needs `flock`, `unzip` and `sha256sum`, and the credentials in
 // GHCR_USERNAME and GHCR_TOKEN:
 //
 //     protos scripts/automation/publish_d064_oci.protos \
@@ -228,7 +228,7 @@ run: (command, values) => {
     name: environmentValue("GHCR_USERNAME")
     token: environmentValue("GHCR_TOKEN")
     require((name != "") && (token != ""), "GHCR_USERNAME/GHCR_TOKEN unset")
-    directory: programs.resolve(values["artifact-set"])
+    directory: files.resolve(values["artifact-set"])
     authorities: { network: network; resolver: resolver }
     admission: null
     result: null

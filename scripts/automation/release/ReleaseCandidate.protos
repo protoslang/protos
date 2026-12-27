@@ -76,7 +76,7 @@ readKeys: (text, require) => {
     for(line in Text.lines(text)) {
         lineNumber = lineNumber + 1
         if(line != "") {
-            label: "selection line " + Command.decimal(lineNumber)
+            label: "selection line " + Text.decimal(lineNumber)
             parts: Text.splitFirst(line, "=")
             require(parts !== null, label + " is not key=value")
             require((parts[0] != "") && (parts[1] != ""), label + " has empty key/value")
@@ -146,7 +146,7 @@ pomVersion: (text, require, subject) => {
 // public one. A failure starts with `count` or `different`.
 withPublicVersion: (pom, selection, require, count, different) => {
     matches: projectVersion.findAll(pom)
-    require(matches.size() == 1, count + "; found " + Command.decimal(matches.size()))
+    require(matches.size() == 1, count + "; found " + Text.decimal(matches.size()))
     match: matches[0]
     snapshot: selection["release_baseline_version"]
     require(match.group(1) == snapshot, different + ": " + Texts.mismatch(match.group(1), snapshot))

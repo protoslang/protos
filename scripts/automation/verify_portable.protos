@@ -15,7 +15,7 @@
 
 // Checks the identity and the internal checksums of a portable archive without
 // running it, like dist/verify_portable.py. Run it from the repository root. It
-// needs `unzip`, `sha256sum` and `realpath`:
+// needs `unzip` and `sha256sum`:
 //
 //     protos scripts/automation/verify_portable.protos [--archive <zip>] \
 //         [--public-prerelease --release-baseline <commit>] \
@@ -249,7 +249,7 @@ verify: (command, values) => {
     if((archive === null) || (archive == "")) {
         archive = "target/distributions/" + root + "-posix-jvm.zip"
     }
-    archive = programs.resolve(archive)
+    archive = files.resolve(archive)
     require(files.kind(archive) == "regular", "archive is missing: " + archive)
 
     prefix: root + "/"
@@ -273,7 +273,7 @@ verify: (command, values) => {
         "DIST_SOURCE_REVISION_CHECK: PASS revision=" + head,
         "DIST_ARTIFACT_MODE_CHECK: PASS mode=" + mode,
         "DIST_SOURCE_CLEAN_CHECK: " + cleanliness,
-        "DIST_INTERNAL_CHECKSUM_COVERAGE_CHECK: PASS files=" + Command.decimal(recorded.size()),
+        "DIST_INTERNAL_CHECKSUM_COVERAGE_CHECK: PASS files=" + Text.decimal(recorded.size()),
         "DIST_INTERNAL_CHECKSUM_VALUE_CHECK: PASS",
         "DIST001_B2_VERIFY: PASS"
     ]) {
