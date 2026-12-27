@@ -62,7 +62,7 @@ sink: (name) => {
 ///   changes the environment.
 /// - `copy(sources, target)` copies files, or one directory tree, with their
 ///   permissions and times. It follows links. Several files go into the directory
-///   `target`. The library cannot set the times of a file that a path text names.
+///   `target`. `Files.setTimes` works only in the reinforced filesystem mode.
 /// - `digest(path)` answers the hexadecimal SHA-256 digest of a file of any size.
 /// - `digests(directory, paths)` answers those of several files, in order. The
 ///   paths are relative to the absolute path `directory`.
