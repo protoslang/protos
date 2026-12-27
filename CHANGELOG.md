@@ -17,6 +17,12 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.22
+
+- `I230`: the Protos port of the documentation publication trusts the
+  certificates of the system, because a Native Protos has no Java certificates
+  and could not connect to the registry.
+
 ## 0.5.21
 
 - `I230`: added Protos ports of the legacy execution guard, the source style
