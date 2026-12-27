@@ -3059,14 +3059,17 @@ terminal representability remains separately owned by `../io/TERMINAL.md`.
 ### Standard Library text operations
 
 `std:text` exports exactly `slice`, `indexOf`, `startsWith`, `endsWith`, `split`,
-`splitFirst`, `lines`, `trim` and `join` (D318-E). Import is inert, requires no
-authority and follows ordinary MODULE caching. Core `String` does not change.
+`splitFirst`, `lines`, `trim`, `join` (D318-E), `decimal`, `integer` and
+`precedes` (D322-C). Import is inert, requires no authority and follows ordinary
+MODULE caching. Core `String` and `Integer` do not change.
 
-Every `text`, `sought`, `prefix`, `suffix` and `separator` must be a semantic
-String. `start`, `end` and `from` must be semantic Integers and are Unicode
+Every `text`, `sought`, `prefix`, `suffix`, `separator`, `left` and `right` must
+be a semantic String, and `value` a semantic Integer. `start`, `end` and `from`
+must be semantic Integers and are Unicode
 scalar offsets, as in `String.at`. An argument of the wrong type or outside its
-range signals an ordinary `Error`. There are no negative offsets and no
-conversions.
+range signals an ordinary `Error`. There are no negative offsets. Only `decimal`
+and `integer` convert between Integers and text; no operation converts an
+argument implicitly.
 
 Text is compared exactly, scalar by scalar. Searches proceed from left to right
 and their matches do not overlap. The operations invoke no user behavior, do not
@@ -3084,6 +3087,9 @@ grapheme cluster. Every returned Array is a new open standard Array.
 | `lines(text)` | An Array of the Strings that successive `readLine()` calls answer when the decoded input is exactly `text` |
 | `trim(text)` | `text` without its leading and trailing scalars that have the Unicode 17.0.0 `White_Space` property |
 | `join(parts, separator)` | The Strings of `parts` in order, with `separator` between each two. `parts` must be a standard Array whose elements are all semantic Strings |
+| `decimal(value)` | The shortest decimal text of `value`, of any size, in ASCII digits, with a leading `-` when it is negative |
+| `integer(text)` | The Integer of a `text` that is exactly an optional `-` and one or more ASCII digits, or `null` for any other String. Leading zeros are admitted |
+| `precedes(left, right)` | Whether `left` comes before `right` in Unicode scalar order: the first different scalar decides, and a proper prefix comes first. Equal Strings answer `false` |
 
 An empty `separator` signals `Error` in `split` and `splitFirst`; `join` accepts
 it. Line terminators and the treatment of a final unterminated line are owned by
@@ -3098,6 +3104,9 @@ Text.split(",a,,", ",")   // ["", "a", "", ""]
 Text.lines("")            // []
 Text.lines("a\n\n")       // ["a", ""]
 Text.join([], ",")        // ""
+Text.integer("-007")      // -7
+Text.integer("+1")        // null
+Text.precedes("a", "ab")  // true
 ```
 
 ### Exact String semantic value and identity

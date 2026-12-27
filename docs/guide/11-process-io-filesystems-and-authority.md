@@ -660,8 +660,11 @@ A **command description** is a frozen data record (executable, argument Array,
 complete environment Map, working directory). It holds no authority and can be
 reused for many runs. `Commands.run` starts the stages from last to first,
 connects stdout of each stage to stdin of the next, and streams raw Bytes with
-one bounded chunk in flight per route; it never captures whole output and never
-converts bytes to text. There is no shell and no command-string parsing.
+one bounded chunk in flight per route; it never keeps whole output and never
+converts bytes to text. For one program with small output, `Commands.capture`
+answers its exit status and complete output; see
+[the short form](library/io.md#the-short-form-one-program-and-its-output). There is
+no shell and no command-string parsing.
 
 The routes are **byte** routes. `stdin` is a `ByteReadable` (or `null` for an
 immediate EOF), `stdout` and each `stderr` entry are `ByteWritable`s (or `null`

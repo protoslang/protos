@@ -13,14 +13,15 @@
 // WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
 // the specific language governing rights and limitations under the License.
 // FILESYSTEM.md §20.6: the single source implementation of the public locate
-// selector. The runtime binds this Closure as the local "locate" slot of the
-// host-provisioned hostPaths capability; it is never a Prelude binding, module
-// member or slot of any shared prototype.
+// and resolve selectors. The runtime binds these Closures as the local slots of
+// the host-provisioned hostPaths capability; they are never Prelude bindings,
+// module members or slots of any shared prototype.
 //
 // The private bridge, reached through the unpublished bootstrap anchor
 // _coreHostPathsBridge, authenticates the capability and resolves the text in
-// the host. It answers the located Filesystem and the exact final name, or null
-// when the text denotes a directory without a final name.
+// the host. Its locate answers the located Filesystem and the exact final name,
+// or null when the text denotes a directory without a final name. Its resolve
+// answers the absolute text with links resolved.
 _coreHostPathsLocateMethod: (text, followLink: false) => {
     hostPaths: this
     (() => {
@@ -42,5 +43,20 @@ _coreHostPathsLocateMethod: (text, followLink: false) => {
             path: finalPath
         }
         result.freeze()
+    }).future()
+}
+
+_coreHostPathsResolveMethod: (text) => {
+    hostPaths: this
+    (() => {
+        valid: String.recognizes(text)
+        if(valid) {
+            valid = text != ""
+        }
+        if(!valid) {
+            failure: InvalidIOArgument {}
+            failure.signal()
+        }
+        _coreHostPathsBridge.resolve(hostPaths, text)
     }).future()
 }

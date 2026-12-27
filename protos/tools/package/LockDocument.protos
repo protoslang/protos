@@ -16,6 +16,7 @@
 Syntax: import("./LockSyntax.protos")
 Version: import("./ReleaseVersion.protos")
 Arrays: import("std:collections/array")
+Text: import("std:text")
 
 expectBare: (tokens, index, expected) => {
     if(index >= tokens.size()) {
@@ -404,45 +405,8 @@ parseStructural: (text) => {
     }
 }
 
-bytesLess: (left, right) => {
-    index: 0
-    decided: false
-    result: false
-    rightSize: right.size()
-
-    for(leftOctet in left) {
-        decided.ifFalse(() => {
-            if(index < rightSize) {
-                rightOctet: right[index]
-
-                if(leftOctet < rightOctet) {
-                    result = true
-                    decided = true
-                }
-
-                decided.ifFalse(() => {
-                    if(leftOctet > rightOctet) {
-                        result = false
-                        decided = true
-                    }
-                })
-            }
-        })
-
-        index = index + 1
-    }
-
-    decided.ifFalse(() => {
-        result = left.size() < right.size()
-    })
-
-    result
-}
-
 qstringLess: (left, right) => {
-    leftBytes: Encoding.UTF8.encode(Syntax.renderQstring(left))
-    rightBytes: Encoding.UTF8.encode(Syntax.renderQstring(right))
-    bytesLess(leftBytes, rightBytes)
+    Text.precedes(Syntax.renderQstring(left), Syntax.renderQstring(right))
 }
 
 refKindRank: (ref) => {

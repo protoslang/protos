@@ -167,7 +167,7 @@ final class ProtosLib027CommandsIntegrationTest {
         String probe = GUEST + """
                 probe: () => {
                     check("no-grant", context.hasSlot("execution") == false) +
-                        check("surface", Commands.slotNames().size() == 2)
+                        check("surface", Commands.slotNames().size() == 4)
                 }
                 """;
         try (ProtosStandaloneHostedSession session =
@@ -475,6 +475,66 @@ final class ProtosLib027CommandsIntegrationTest {
                             (text(c.state) == "again\\n"))
                 }
                 """));
+    }
+
+    /** I233: both outputs exceed the native pipe capacity while the input is still being sent. */
+    @Test
+    void captureKeepsLargeInputAndBothOutputs(@TempDir Path directory) throws IOException {
+        assumePrograms("/bin/sh", "/bin/cat", "/usr/bin/head", "/usr/bin/tr");
+        assertEquals("", report(directory, """
+                probe: () => {
+                    script: "/usr/bin/head -c 200000 /dev/zero | /usr/bin/tr '\\\\000' e >&2; /bin/cat; exit 3"
+                    command: Commands.command("/bin/sh", ["-c", script], Map(), null)
+                    payload: pattern(200000)
+                    result: Commands.capture(execution, command, input: payload).value()
+                    check("status", result.status.exitCode() == 3) +
+                        check("output", sameOctets(result.output, payload)) +
+                        check("errors", (result.errors.size() == 200000) && (result.errors[0] == 101))
+                }
+                """));
+    }
+
+    @Test
+    void captureReportsAFailedStartAndReceivesOnlyTheChosenEnvironment(@TempDir Path directory)
+            throws IOException {
+        assumePrograms("/usr/bin/env");
+        assertEquals("", report(directory, """
+                probe: () => {
+                    missing: Commands.command("/nonexistent/protos-i233", [], Map(), null)
+                    kind: IOError.handle(() => { Commands.capture(execution, missing).value(); "started" },
+                        (error) => { "io" })
+                    entries: Map()
+                    entries["ONLY"] = "value"
+                    env: Commands.command("/usr/bin/env", [], entries, null)
+                    listed: Commands.capture(execution, env).value()
+                    check("missing", kind == "io") +
+                        check("environment", Encoding.UTF8.decode(listed.output) == "ONLY=value\\n")
+                }
+                """));
+    }
+
+    @Test
+    void cancellingACaptureEndsTheProgram(@TempDir Path directory) throws Exception {
+        assumePrograms("/bin/sleep");
+        Set<Long> before = childIds();
+        assertEquals("", report(directory, """
+                probe: () => {
+                    started: null
+                    // Delegates to the grant and tells when the program was acquired.
+                    observed: {
+                        start: (executable, arguments, environment, workingDirectory) => {
+                            started = execution.start(executable, arguments, environment, workingDirectory)
+                            started
+                        }
+                    }
+                    future: Commands.capture(observed, Commands.command("/bin/sleep", ["30"], Map(), null))
+                    while(started === null) { (() => { null }).future().value() }
+                    started.value()
+                    future.cancel()
+                    check("cancelled", Cancelled.handle(() => { future.value(); false }, (error) => { true }))
+                }
+                """));
+        assertNoNewChild(before);
     }
 
     @Test

@@ -354,6 +354,8 @@ public final class ProtosCoreBootstrap {
                         ProtosHostPathsHostFacility.createBridge(),
                         bootstrapContext,
                         bootstrapActivation);
+        ProtosClosureValue hostPathsResolveMethod =
+                takeCapabilityMethod("_coreHostPathsResolveMethod", bootstrapContext);
 
         Object contextBinding =
                 bootstrapContext
@@ -760,7 +762,7 @@ public final class ProtosCoreBootstrap {
         // The source-backed facility hides its runtime behind guest code, so the Prelude keeps
         // that identity privately for runtimeForPrelude (semantic transfer and Actor consumers).
         prelude.bindModuleRuntimeForRuntime(moduleRuntime);
-        prelude.bindHostPathsLocateMethodForRuntime(hostPathsLocateMethod);
+        prelude.bindHostPathsMethodsForRuntime(hostPathsLocateMethod, hostPathsResolveMethod);
         /*
          * The numeric constructor belongs to the entered language Context from
          * the moment its Core exists; the first established Core keeps it.
@@ -775,9 +777,9 @@ public final class ProtosCoreBootstrap {
 
     /*
      * Declares the single source implementation of one selector that each host-provisioned
-     * capability binds as its own slot (Filesystem open, hostPaths locate). The private bridge
-     * stays in the unpublished bootstrap context as its lexical anchor (like _corePathKernel and
-     * _coreResolverBridge); the method itself is captured privately for the Prelude and removed
+     * capability binds as its own slot (Filesystem open, hostPaths locate and resolve). The private
+     * bridge stays in the unpublished bootstrap context as its lexical anchor (like
+     * _corePathKernel and _coreResolverBridge); the method itself is captured privately for the Prelude and removed
      * from the context. Nothing is opened and the Closure is not executed.
      */
     private ProtosClosureValue loadCapabilityMethod(
@@ -790,6 +792,12 @@ public final class ProtosCoreBootstrap {
             throws IOException {
         bootstrapContext.createLocalSlot(bridgeSlot, bridge);
         sourceLoader.load(source).call(bootstrapActivation);
+        return takeCapabilityMethod(methodSlot, bootstrapContext);
+    }
+
+    /** Captures and removes one method that a loaded capability source declared. */
+    private static ProtosClosureValue takeCapabilityMethod(
+            String methodSlot, ProtosObjectValue bootstrapContext) {
         Object value =
                 bootstrapContext
                         .readLocalSlot(methodSlot)

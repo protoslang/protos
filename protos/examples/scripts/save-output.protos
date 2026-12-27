@@ -1,0 +1,65 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// Runs a program and saves what it writes, creating the missing directories:
+//
+//     protos protos/examples/scripts/save-output.protos reports/today/files.txt ls -l
+//
+// The program receives the environment of this one plus LC_ALL=C. When it ends
+// with another status than 0, nothing is saved and its error output is shown.
+
+Commands: import("std:io/commands")
+HostFiles: import("std:io/host_files")
+ProcessStreams: import("std:io/process_streams")
+Text: import("std:text")
+Arrays: import("std:collections/array")
+
+out: ProcessStreams.stdoutWriter(process)
+err: ProcessStreams.stderrWriter(process)
+
+main: (arguments) => {
+    if(arguments.size() < 2) {
+        err.writeLine("usage: save-output.protos <file> <program> [arguments]").value()
+        return 2
+    }
+
+    // Nothing is inherited unless the program passes it on.
+    environment: Commands.environment(process.environment())
+    environment["LC_ALL"] = "C"
+    command: Commands.command(arguments[1], Arrays.drop(arguments, 2), environment, null)
+
+    result: Commands.capture(execution, command).value()
+    if(!result.status.exited() || (result.status.exitCode() != 0)) {
+        process.stderr().write(result.errors).value()
+        return 1
+    }
+
+    // The absolute path, with links resolved, of a file that may not exist yet.
+    file: hostPaths.resolve(arguments[0]).value()
+    HostFiles.createDirectories(hostPaths, Text.slice(file, 0, lastSlash(file) + 1)).value()
+    HostFiles.writeBytes(hostPaths, file, result.output).value()
+    out.writeLine("saved " + Text.decimal(result.output.size()) + " bytes in " + file).value()
+    0
+}
+
+lastSlash: (path) => {
+    index: path.size() - 1
+    while(path[index] != "/") {
+        index = index - 1
+    }
+    index
+}
+
+process.setExitCode(main(process.args()))

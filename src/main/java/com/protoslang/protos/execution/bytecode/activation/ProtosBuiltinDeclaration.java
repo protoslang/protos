@@ -125,6 +125,7 @@ public enum ProtosBuiltinDeclaration {
     HMAC_SHA256_FACILITY_DIGEST("ProtosHmacSha256Facility.digest"),
     HMAC_SHA256_FACILITY_VERIFY("ProtosHmacSha256Facility.verify"),
     HOST_PATHS_HOST_FACILITY_LOCATE("ProtosHostPathsHostFacility.locate"),
+    HOST_PATHS_HOST_FACILITY_RESOLVE("ProtosHostPathsHostFacility.resolve"),
     HTTP_ASYNC_FACILITY_CLOSABLE("ProtosHttpAsyncFacility.closable"),
     HTTP_ASYNC_FACILITY_CLOSE_ALLOWED("ProtosHttpAsyncFacility.closeAllowed"),
     HTTP_ASYNC_FACILITY_ENTER_SERVICE("ProtosHttpAsyncFacility.enterService"),

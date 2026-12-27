@@ -34,26 +34,15 @@
 // function keys or plain dragging for themselves and never deliver them.
 
 Screen: import("std:terminal/screen")
-
-digitText: Array("0", "1", "2", "3", "4", "5", "6", "7", "8", "9")
-// Decimal text of a nonnegative Integer, for display on the Screen.
-decimal: (value) => {
-    text: digitText[value.mod(10)]
-    rest: value.div(10)
-    while(rest > 0) {
-        text = digitText[rest.mod(10)] + text
-        rest = rest.div(10)
-    }
-    text
-}
+Text: import("std:text")
 
 describe: (event) => {
     answer: null
     if(event.kind == "key") { answer = Array("key:       " + event.key) }
     if(event.kind == "text") { answer = Array("text:      " + event.text) }
     if(event.kind == "resize") {
-        answer = Array("Resized to " + decimal(event.rows) + " rows and " +
-            decimal(event.columns) + " columns")
+        answer = Array("Resized to " + Text.decimal(event.rows) + " rows and " +
+            Text.decimal(event.columns) + " columns")
     }
     if(event.kind == "mouse") {
         // button is null only for scrolling or an unidentified release.
@@ -66,8 +55,8 @@ describe: (event) => {
         if(modifiers == "") { modifiers = " none" }
         answer = Array(
             "action:    " + event.action,
-            "row:       " + decimal(event.row),
-            "column:    " + decimal(event.column),
+            "row:       " + Text.decimal(event.row),
+            "column:    " + Text.decimal(event.column),
             "button:    " + button,
             "modifiers:" + modifiers
         )

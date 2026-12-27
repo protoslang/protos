@@ -16,7 +16,7 @@
 // Summarize embedded tabular data and write a new CSV table.
 //
 // CSV fields are Strings. Turning a quantity column into numbers is done here,
-// explicitly, by the application; the CSV library never guesses types.
+// explicitly, with Text.integer; the CSV library never guesses types.
 
 CSV: import("std:csv/csv")
 Arrays: import("std:collections/array")
@@ -30,17 +30,6 @@ records: Arrays.drop(rows, 1)
 print(header[2])                         // quantity
 print(records.size())                    // 4
 
-// Application-level interpretation of the quantity column: a small explicit
-// conversion of an ASCII decimal String into an Integer.
-digits: %{"0": 0; "1": 1; "2": 2; "3": 3; "4": 4; "5": 5; "6": 6; "7": 7; "8": 8; "9": 9}
-toInteger: (text) => {
-    result: 0
-    for(character in text) {
-        result = result * 10 + digits[character]
-    }
-    result
-}
-
 totals: Map()
 order: Array()
 for(record in records) {
@@ -49,7 +38,7 @@ for(record in records) {
         totals[category] = 0
         order = Arrays.append(order, category)
     }
-    totals[category] = totals[category] + toInteger(record[2])
+    totals[category] = totals[category] + Text.integer(record[2])
 }
 print(totals["office"])                  // 17
 print(totals["kitchen"])                 // 4
