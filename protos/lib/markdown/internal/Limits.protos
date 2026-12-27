@@ -18,10 +18,6 @@ input: (source, prototype) => {
     if(source.size() > 1048576) { prototype().signal() }
 }
 
-// Text-bearing slots, in inspection order.
-textSlots: ["value", "info", "destination", "title"]
-textSlots.freeze()
-
 verify: (root, prototype) => {
     stack: { node: root; depth: 0; next: null }
     count: 0
@@ -32,11 +28,13 @@ verify: (root, prototype) => {
         count = count + 1
         if((count > 262144) || (entry.depth > 128)) { prototype().signal() }
         node: entry.node
-        for(name in textSlots) {
-            if(node.hasSlot(name)) {
-                value: node.slotValue(name)
-                if(value !== null) { text = text + value.size() }
-            }
+        if(node.hasSlot("value")) {
+            text = text + node.value.size()
+            if(node.hasSlot("info") && (node.info !== null)) { text = text + node.info.size() }
+        }
+        if(node.hasSlot("destination")) {
+            text = text + node.destination.size()
+            if(node.title !== null) { text = text + node.title.size() }
         }
         if(text > 8388608) { prototype().signal() }
         if(node.hasSlot("children")) {

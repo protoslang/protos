@@ -13,25 +13,33 @@
 // WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
 // the specific language governing rights and limitations under the License.
 
-//! Physical maximal backtick runs indexed by length and source position.
+//! Code spans delimited by whole physical backtick runs of equal width.
 Source: import("./Source.protos")
 Builders: import("./Builders.protos")
 
-index: (s) => {
-    grouped: Map()
+// last is null until a search reaches the end of the text without a closer.
+// From then on it maps the width of every later run to its last position, so
+// no other search can fail and each scalar is searched a bounded number of times.
+state: () => { { last: null } }
+
+// Position of the first whole run of exactly width scalars at or after
+// begin, or -1.
+closer: (s, begin, width, scan) => {
+    known: scan.last
+    if((known !== null) && ((known.containsKey(width) === false) || (known[width] < begin))) { ^(-1) }
     length: Source.size(s)
-    i: Source.find(s, 0, length, 96)
+    last: null
+    i: Source.find(s, begin, length, 96)
     while(i >= 0) {
-        start: i
-        i = Source.runEnd(s, i, length, 96)
-        width: i - start
-        if(grouped.containsKey(width) === false) { grouped[width] = Builders.array() }
-        Builders.push(grouped[width], start)
-        i = Source.find(s, i, length, 96)
+        end: Source.runEnd(s, i, length, 96)
+        if(end - i == width) { ^i }
+        if(last === null) { last = Map() }
+        last[end - i] = i
+        i = Source.find(s, end, length, 96)
     }
-    positions: Map()
-    grouped.each((width, builder) => { positions[width] = Builders.finish(builder) })
-    { positions: positions }
+    if(last === null) { last = Map() }
+    scan.last = last
+    -1
 }
 
 space: (c) => { (c == 32) || (c == 10) || (c == 13) }
@@ -40,20 +48,11 @@ space: (c) => { (c == 32) || (c == 10) || (c == 13) }
 // may follow an escaped backtick, so the effective width can be a suffix.
 // Only a whole physical run of exactly that width closes. Without a closer
 // the value is null and end is the end of the opening run.
-recognize: (s, start, runs) => {
+recognize: (s, start, scan) => {
     begin: Source.runEnd(s, start, Source.size(s), 96)
     width: begin - start
-    none: { value: null; end: begin }
-    if(runs.positions.containsKey(width) === false) { ^none }
-    candidates: runs.positions[width]
-    low: 0
-    high: candidates.size()
-    while(low < high) {
-        mid: (low + high).div(2)
-        if(candidates[mid] < begin) { low = mid + 1 } else { high = mid }
-    }
-    if(low == candidates.size()) { ^none }
-    end: candidates[low]
+    end: closer(s, begin, width, scan)
+    if(end < 0) { ^{ value: null; end: begin } }
     finish: end
     if(space(Source.at(s, begin)) && space(Source.at(s, end - 1))) {
         allSpaces: true

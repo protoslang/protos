@@ -156,7 +156,7 @@ parse: (lines, extension, budget, names: null) => {
 
     appendLine: (subject, physical) => {
         if(top.lines === null) { top.lines = Builders.array() }
-        Builders.push(top.lines, { subject: subject; start: physical.start; end: physical.end; terminator: physical.terminator; terminatorRange: physical.terminatorRange })
+        Builders.push(top.lines, { subject: subject; start: physical.start; end: physical.end; terminator: physical.terminator })
         top.end = physical.end
 
         if(top.kind == "codeBlock") {
@@ -275,7 +275,10 @@ parse: (lines, extension, budget, names: null) => {
                     if(Source.size(remaining) == 0) { top.lines = null; close() }
                 }
                 if((handled === false) && extension && (top.kind == "paragraph")) {
-                    alignment: Tables.alignments(subject)
+                    // A delimiter row begins with a pipe, a colon or a hyphen.
+                    lead: Source.at(subject, prefix.index)
+                    alignment: null
+                    if((lead == 124) || (lead == 58) || (lead == 45)) { alignment = Tables.alignments(subject) }
                     if(alignment !== null) {
                         headerLine: null
                         if(top.lines !== null) { headerLine = top.lines.last }

@@ -16,7 +16,9 @@
 //! Exact Markdown classification; generated Unicode data is version-pinned.
 Builders: import("./Builders.protos")
 Categories: import("./generated/UnicodeCategories.protos")
-Folding: import("./generated/UnicodeCaseFolding.protos")
+
+// The first non-ASCII scalar of a reference label loads the foldings.
+foldings: null
 
 alpha: (c) => { ((c >= 65) && (c <= 90)) || ((c >= 97) && (c <= 122)) }
 digit: (c) => { (c >= 48) && (c <= 57) }
@@ -63,11 +65,12 @@ string: (c) => { output: Builders.text(); Builders.scalar(output, c); Builders.s
 // The full case-folding mapping of a non-ASCII scalar, or null when the
 // scalar folds to itself.
 mapping: (c) => {
+    if(foldings === null) { foldings = import("./generated/UnicodeCaseFolding.protos").entries }
     low: 0
-    high: Folding.entries.size()
+    high: foldings.size()
     while(low < high) {
         mid: (low + high).div(2)
-        entry: Folding.entries[mid]
+        entry: foldings[mid]
         if(c == entry[0]) { ^entry[1] }
         if(c < entry[0]) { high = mid } else { low = mid + 1 }
     }
