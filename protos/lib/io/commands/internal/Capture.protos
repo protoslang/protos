@@ -1,0 +1,89 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! One run of one command with its input and output in memory (COMMANDS.md
+//! §12). The run keeps every rule of custody, cleanup and cancellation; this
+//! source only supplies its borrowed endpoints and reads its result.
+
+Descriptions: import("./Descriptions.protos")
+Run: import("./Run.protos")
+
+// A ByteReadable over the private `bytes`.
+reader: (bytes) => {
+    size: bytes.size()
+    offset: 0
+    {
+        read: (maxBytes) => {
+            chunk: null
+            if(offset < size) {
+                end: offset + maxBytes
+                if(end > size) {
+                    end = size
+                }
+                chunk = Encoding.UTF8.encode("")
+                while(offset < end) {
+                    chunk.add(bytes[offset])
+                    offset = offset + 1
+                }
+            }
+            (() => { chunk }).future()
+        }
+    }
+}
+
+// A ByteWritable that keeps everything in `received`.
+writer: (received) => {
+    {
+        write: (bytes) => {
+            for(octet in bytes) {
+                received.add(octet)
+            }
+            (() => { null }).future()
+        }
+    }
+}
+
+/// Validates the arguments and copies `input` synchronously, then answers the
+/// Future whose Task owns the run, so cancelling it unwinds the run.
+capture: (execution, command, input) => {
+    description: Descriptions.admit(command)
+    stdin: null
+    if(input !== null) {
+        // Latin1 maps every octet to one scalar: an exact private copy that
+        // also rejects anything other than Bytes.
+        stdin = reader(Encoding.Latin1.encode(Encoding.Latin1.decode(input)))
+    }
+
+    (() => {
+        output: Encoding.UTF8.encode("")
+        errors: Encoding.UTF8.encode("")
+        result: Run.run(execution, Array(description), stdin, writer(output), Array(writer(errors)))
+            .wait().value()
+        (result.error === null).ifFalse(() => {
+            result.error.signal()
+        })
+        // A cancelled operation leaves no Error in the run, but the output or
+        // the status may be incomplete.
+        if(result.cancelledOperations.size() > 0) {
+            IOError().signal()
+        }
+        answer: {
+            status: result.statuses[0]
+            output: output
+            errors: errors
+        }
+        answer.freeze()
+    }).future()
+}

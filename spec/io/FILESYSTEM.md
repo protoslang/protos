@@ -1149,13 +1149,14 @@ that restriction.
 Filesystem and an ordinary Path. `PROCESS_IO.md` §22 owns when a host grants it.
 It is not a Filesystem, has no standard prototype or constructor, and possessing
 a Path, a Filesystem, `std:io/paths` or `std:io/files` does not imply it. Its
-only operation is:
+only operations are:
 
 ```text
 hostPaths.locate(text, followLink: false) -> Future
+hostPaths.resolve(text) -> Future of String
 ```
 
-The Future resolves to a fresh frozen object with exactly two slots:
+The Future of `locate` resolves to a fresh frozen object with exactly two slots:
 
 - `filesystem`: a writable portable Filesystem, that is, an ordinary
   controlled-namespace authorization (§20.1), over one real host directory. The
@@ -1186,21 +1187,66 @@ is not a link.
 govern every later operation, and a link or special file that remains at `path`
 is still rejected by the operations that reject it.
 
+**Absolute text (D322-C).** `resolve` answers the absolute host text of the entry that
+`text` names, with every link resolved, including a final one. Relative text and
+`..` have the same meaning as in `locate`. When the entry or some of its
+directories are missing, the names of that missing remainder are appended as they
+are written; a `.` in it names no entry and is omitted, and a `..` in it fails
+with `InvalidIOArgument`. A link whose target is missing resolves to the text of
+that target. Text without a final name that names an existing entry other than a
+directory fails with `IOError`.
+
+`resolve` creates and changes nothing and gives no authority. Its answer
+describes one moment: it serves messages and the arguments of other programs, not
+as a check before use.
+
 **Windows.** Drive-absolute and UNC paths are accepted. Drive-relative (`D:foo`)
 and root-relative (`\foo`) text, the `\\?\` and `\\.\` prefixes, reserved device
-names and alternate data streams are rejected.
+names and alternate data streams are rejected. `resolve` answers one of the two
+accepted forms, with `\` as separator.
 
 **Failures.** Every failure of an admitted call is a failure of its Future. A
 `text` that is not a String, is empty, is rejected above or cannot be
 represented by the host, and a `followLink` that is not a Boolean, fail with
 `InvalidIOArgument` without observing the host. A missing or inaccessible parent
-or directory, or a missing target, fails with `IOError`.
+or directory, or a missing target, fails with `IOError`. In `resolve`, a missing
+entry is not a failure; a loop of links or a directory that cannot be read fails
+with `IOError`, and an answer that is not representable as a String fails with
+`InvalidIOArgument`.
 
 **Lifetime and transfer.** `hostPaths` and the located Filesystems belong to the
 Actor that received the grant. They have no transfer or delegation contract:
 they cannot cross to another Actor, to isolated parallel work or to another
 Process. The end of the Process revokes the capability, every located Filesystem
 and their open Files.
+
+### 20.7 Files named by host path text (`std:io/host_files`, D322-C)
+
+`std:io/host_files` is a Standard Library module. Import is inert and grants no
+authority: every function receives a `hostPaths` capability (§20.6). It exports
+exactly five functions, and each answers a Future:
+
+| Operation | Result |
+|---|---|
+| `readText(hostPaths, text, encoding, followLink: false)` | The contents decoded with `encoding`, as `readAllText` |
+| `readBytes(hostPaths, text, followLink: false)` | The contents as new `Bytes`, as `readAllBytes` |
+| `writeText(hostPaths, text, content, encoding)` | `null`, after writing the encoded `content`, as `writeAllText` |
+| `writeBytes(hostPaths, text, bytes)` | `null`, after writing `bytes`, as `writeAllBytes` |
+| `createDirectories(hostPaths, text)` | `null`, after creating every missing directory |
+
+`text` and `followLink` have the meaning and the failures of `hostPaths.locate`.
+Reading and writing then behave as the named operation of `std:io/files` on the
+located Filesystem and Path. In particular, `content` is encoded and `bytes` are
+copied synchronously at the call, writing replaces the contents in place and is
+not atomic, and a final link is never written through. Writing does not create
+directories.
+
+`createDirectories` accepts directories that already exist, including through a
+link, and creates the missing ones in order. It fails with `IOError` when an
+existing entry of the text is not a directory or is a link whose target is
+missing. A `..` after a missing component fails with `InvalidIOArgument` before
+anything is created. Directories already created remain after a failure or a
+cancellation.
 
 ---
 ## 21. URL and Path

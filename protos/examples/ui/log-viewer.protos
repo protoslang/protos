@@ -20,7 +20,7 @@ UI: import("std:ui")
 Terminal: import("std:ui/terminal")
 Screen: import("std:terminal/screen")
 Arrays: import("std:collections/array")
-JSON: import("std:json/json")
+Text: import("std:text")
 Label: UI.Label
 Column: UI.Column
 Row: UI.Row
@@ -33,7 +33,7 @@ MenuItem: UI.MenuItem
 data: Array()
 index: 0
 while(index < 100) {
-    data = Arrays.append(data, "Log record " + JSON.encode(JSON.number(index + 1, 0)))
+    data = Arrays.append(data, "Log record " + Text.decimal(index + 1))
     index = index + 1
 }
 data.freeze()

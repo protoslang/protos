@@ -103,6 +103,16 @@ say("stopped after the child started: " + yes(stopped.stopped && stopped.started
 blocker.terminate().value()
 blocker.wait().value()
 
-// 6. Endpoints you pass are borrowed: the run never closes them.
+// 6. capture is the short form for one program with small output: it answers the exit
+//    status and the complete Bytes. environment copies the Process environment to an open
+//    Map, so what the program inherits is always your choice.
+environment: Commands.environment(process.environment())
+environment["LC_ALL"] = "C"
+copy: Commands.command("/bin/cat", [], environment, null)
+captured: Commands.capture(execution, copy, input: Encoding.UTF8.encode("kept in memory")).value()
+say("captured: " + Encoding.UTF8.decode(captured.output))
+say("captured exit code 0: " + yes(captured.status.exitCode() == 0))
+
+// 7. Endpoints you pass are borrowed: the run never closes them.
 say("borrowed sinks still open: " + yes((first.state.closes == 0) && (second.state.closes == 0) &&
     (errors.state.closes == 0)))

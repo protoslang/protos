@@ -23,7 +23,7 @@ UI: import("std:ui")
 Models: import("std:ui/editor")
 Terminal: import("std:ui/terminal")
 Screen: import("std:terminal/screen")
-JSON: import("std:json/json")
+Text: import("std:text")
 Window: UI.Window
 Label: UI.Label
 Button: UI.Button
@@ -36,7 +36,6 @@ MenuItem: UI.MenuItem
 Editor: Models.Editor
 EditorView: Models.EditorView
 
-decimal: (value) => JSON.encode(JSON.number(value, 0))
 keyboard: false
 for(argument in process.args()) {
     (argument == "--keyboard-only").ifFalse(() => Error().signal())
@@ -80,12 +79,12 @@ screen: Screen.openControlling(mouse: mouse, keys: keys, controlKeys: true,
         extendedColors: true)
     add: () => {
         app.serial = app.serial + 1
-        editor: Editor("// Independent document " + decimal(app.serial) + "\n" +
+        editor: Editor("// Independent document " + Text.decimal(app.serial) + "\n" +
             "value: 42\n\tWide text: 界 e\u{301}\n" +
             "A long line: abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\n" +
             "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n")
         window: null
-        window = Window("Document " + decimal(app.serial), EditorView(editor), close: () => {
+        window = Window("Document " + Text.decimal(app.serial), EditorView(editor), close: () => {
             app.pending = { kind: "close"; window: window }
             null
         })

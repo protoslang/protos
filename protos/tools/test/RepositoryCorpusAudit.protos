@@ -28,6 +28,7 @@
 //! the result does not depend on the order in which any input was enumerated.
 
 Arrays: import("std:collections/array")
+Text: import("std:text")
 RepositoryTestOwnership: import("./RepositoryTestOwnership.protos")
 ArrayAccumulator: import("./ArrayAccumulator.protos")
 
@@ -128,27 +129,6 @@ identityKey: (identity) => {
 
 diagnosticKey: (code, path, identity) => {
     keyField(code) + "|" + keyField(path) + "|" + identityKey(identity)
-}
-
-// No Standard Library String ordering exists, so diagnostics are ordered by
-// the UTF-8 octets of their keys, as LockDocument orders its fields. Keys are
-// unique, so the order is total.
-textLess: (left, right) => {
-    leftOctets: Encoding.UTF8.encode(left)
-    rightOctets: Encoding.UTF8.encode(right)
-    result: leftOctets.size() < rightOctets.size()
-    decided: false
-    index: 0
-    while((decided == false) && (index < leftOctets.size()) && (index < rightOctets.size())) {
-        leftOctet: leftOctets[index]
-        rightOctet: rightOctets[index]
-        (leftOctet == rightOctet).ifFalse(() => {
-            result = leftOctet < rightOctet
-            decided = true
-        })
-        index = index + 1
-    }
-    result
 }
 
 textSet: (values) => {
@@ -340,7 +320,7 @@ audit: (physicalSources, intendedSources, exclusions, registrations, repositoryO
 
     ordered: Arrays.sort(
         ArrayAccumulator.finish(diagnostics),
-        (left, right) => textLess(left[0], right[0])
+        (left, right) => Text.precedes(left[0], right[0])
     )
     sorted: Arrays.map(ordered, (entry) => entry[1])
     sorted.freeze()

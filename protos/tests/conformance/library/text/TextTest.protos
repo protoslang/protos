@@ -17,6 +17,7 @@
 Assertions: import("std:test/assertions")
 Test: import("std:test/test")
 Text: import("std:text")
+Arrays: import("std:collections/array")
 Regex: import("std:regex/regex")
 
 same: (actual, expected) => {
@@ -62,10 +63,11 @@ linesRead: (text) => {
 }
 
 tests: [
-    Test("exactly the nine functions are exported", () => {
+    Test("exactly the twelve functions are exported", () => {
         names: [
             "slice", "indexOf", "startsWith", "endsWith", "split",
-            "splitFirst", "lines", "trim", "join"
+            "splitFirst", "lines", "trim", "join",
+            "decimal", "integer", "precedes"
         ]
         Assertions.require(Text === import("std:text"))
         Assertions.require(Text.slotNames().size() == names.size())
@@ -212,6 +214,72 @@ tests: [
         rejects(() => Text.join(["a", null], ","))
         rejects(() => Text.join([], null))
     }),
+    Test("decimal answers the shortest text of any Integer", () => {
+        Assertions.require(Text.decimal(0) == "0")
+        Assertions.require(Text.decimal(7) == "7")
+        Assertions.require(Text.decimal(10) == "10")
+        Assertions.require(Text.decimal(-1) == "-1")
+        Assertions.require(Text.decimal(-120) == "-120")
+        Assertions.require(Text.decimal(999999999999999999) == "999999999999999999")
+        Assertions.require(Text.decimal(1000000000000000000) == "1000000000000000000")
+        Assertions.require(Text.decimal(1000000000000000001) == "1000000000000000001")
+        Assertions.require(Text.decimal(9223372036854775807) == "9223372036854775807")
+        Assertions.require(Text.decimal(-9223372036854775807 - 1) == "-9223372036854775808")
+        Assertions.require(
+            Text.decimal(1000000000000000000000000000000000000000) ==
+                "1000000000000000000000000000000000000000")
+        Assertions.require(
+            Text.decimal(-120000000000000000034000000000000000005) ==
+                "-120000000000000000034000000000000000005")
+        for(value in [null, true, 1.0, "1", [], {}, Integer]) {
+            rejects(() => Text.decimal(value))
+        }
+        null
+    }),
+    Test("integer reads an optional minus and ASCII digits only", () => {
+        Assertions.require(Text.integer("0") == 0)
+        Assertions.require(Text.integer("42") == 42)
+        Assertions.require(Text.integer("-42") == -42)
+        Assertions.require(Text.integer("-0") == 0)
+        Assertions.require(Text.integer("0007") == 7)
+        Assertions.require(Text.integer("-007") == -7)
+        others: [
+            "", "-", "+1", "--1", "1-", " 1", "1 ", "1\n", "1.0", "1e3", "0x1",
+            "1_000", "a", "1a", "\u{661}", "\u{FF11}", "\u{2212}1"
+        ]
+        for(text in others) {
+            Assertions.require(Text.integer(text) === null)
+        }
+        null
+    }),
+    Test("integer reads the text that decimal answers", () => {
+        samples: [
+            0, 9, 10, -10, 999999999999999999, 1000000000000000000,
+            -9223372036854775807 - 1, 123456789012345678901234567890123456789012345678901234567890
+        ]
+        for(value in samples) {
+            Assertions.require(Text.integer(Text.decimal(value)) == value)
+        }
+        null
+    }),
+    Test("precedes is Unicode scalar order", () => {
+        ascending: [
+            "", "\u{0}", "A", "AB", "B", "a", "a\u{0}", "aa", "ab", "\u{7F}", "\u{80}", "\u{E9}",
+            "\u{7FF}", "\u{800}", "\u{FEFF}", "\u{FFFD}", "\u{10000}", "\u{1F600}", "\u{1F600}a",
+            "\u{1F601}", "\u{10FFFF}"
+        ]
+        left: 0
+        while(left < ascending.size()) {
+            right: 0
+            while(right < ascending.size()) {
+                Assertions.require(Text.precedes(ascending[left], ascending[right]) == (left < right))
+                right = right + 1
+            }
+            left = left + 1
+        }
+        same(Arrays.sort(["b", "a", "\u{1F600}", "", "ab", "\u{FFFD}"], Text.precedes),
+            ["", "a", "ab", "b", "\u{FFFD}", "\u{1F600}"])
+    }),
     Test("non-String arguments signal ordinary Error", () => {
         for(value in nonStrings) {
             rejects(() => Text.slice(value, 0, 0))
@@ -227,6 +295,9 @@ tests: [
             rejects(() => Text.splitFirst("a", value))
             rejects(() => Text.lines(value))
             rejects(() => Text.trim(value))
+            rejects(() => Text.integer(value))
+            rejects(() => Text.precedes(value, "a"))
+            rejects(() => Text.precedes("a", value))
             rejects(() => Text.join(["a"], value))
         }
         null

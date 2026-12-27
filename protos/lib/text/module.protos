@@ -14,13 +14,13 @@
 // the specific language governing rights and limitations under the License.
 
 //! Operations over whole Strings: slicing, literal search, splitting, lines,
-//! trimming and joining.
+//! trimming, joining, scalar order and the decimal text of Integers.
 //!
 //! Positions are Unicode scalar offsets, as in `String.at`, so a result may
 //! divide a grapheme cluster; `std:text/graphemes` gives safe boundaries.
 //! Comparison is exact, scalar by scalar, without normalization or locale.
 //! An argument of the wrong type or outside its range signals an ordinary
-//! Error; nothing is converted. Every returned Array is new and open.
+//! Error; no argument is converted. Every returned Array is new and open.
 
 Arrays: import("std:collections/array")
 
@@ -122,6 +122,25 @@ whiteSpace:
 
 isWhiteSpace: (scalar) => {
     find(whiteSpace, scalar, 0) !== null
+}
+
+decimalDigits: "0123456789"
+
+// A large Integer is divided into blocks of this many digits, so that most
+// digit divisions work on small Integers.
+blockDigits: 18
+decimalBlock: 1000000000000000000
+
+// Whether the scalar `left` comes before the different scalar `right`. The
+// order of UTF-8 octets is the order of the scalars that they encode.
+scalarPrecedes: (left, right) => {
+    leftOctets: Encoding.UTF8.encode(left)
+    rightOctets: Encoding.UTF8.encode(right)
+    index: 0
+    while(leftOctets[index] == rightOctets[index]) {
+        index = index + 1
+    }
+    leftOctets[index] < rightOctets[index]
 }
 
 /// Answers the scalars of `text` at the half-open range `[start, end)`, with
@@ -254,4 +273,83 @@ this.join: (parts, separator) => {
         index = index + 1
     }
     "".concat(...pieces)
+}
+
+/// Answers the shortest decimal text of the Integer `value`, of any size, with
+/// a leading `-` when it is negative.
+this.decimal: (value) => {
+    Integer.recognizes(value).ifFalse(() => {
+        Error().signal()
+    })
+    rest: value
+    if(value < 0) {
+        rest = 0 - value
+    }
+    // Digits are found from the last to the first.
+    found: collector()
+    while(rest >= decimalBlock) {
+        block: rest % decimalBlock
+        added: 0
+        while(added < blockDigits) {
+            found.add(decimalDigits[block % 10])
+            block = block.div(10)
+            added = added + 1
+        }
+        rest = rest.div(decimalBlock)
+    }
+    while(rest >= 10) {
+        found.add(decimalDigits[rest % 10])
+        rest = rest.div(10)
+    }
+    found.add(decimalDigits[rest])
+    if(value < 0) {
+        found.add("-")
+    }
+    "".concat(...Arrays.reverse(found.toArray()))
+}
+
+/// Answers the Integer of a `text` that is exactly an optional `-` and one or
+/// more ASCII digits, or `null` for any other String. Leading zeros are
+/// admitted; a `+`, spaces and other digits are not.
+this.integer: (text) => {
+    requireString(text)
+    octets: Encoding.UTF8.encode(text)
+    size: octets.size()
+    start: 0
+    if((size > 0) && (octets[0] == 45)) {
+        start = 1
+    }
+    value: 0
+    index: start
+    while((index < size) && (octets[index] >= 48) && (octets[index] <= 57)) {
+        value = value * 10 + (octets[index] - 48)
+        index = index + 1
+    }
+    result: null
+    if((size > start) && (index == size)) {
+        result = value
+        if(start == 1) {
+            result = 0 - value
+        }
+    }
+    result
+}
+
+/// Answers whether `left` comes before `right` in Unicode scalar order: the
+/// first different scalar decides, and a proper prefix comes first. Equal
+/// Strings answer `false`, so it can order an Array with `Arrays.sort`.
+this.precedes: (left, right) => {
+    requireString(left)
+    requireString(right)
+    leftSize: left.size()
+    rightSize: right.size()
+    index: 0
+    while((index < leftSize) && (index < rightSize) && (left[index] == right[index])) {
+        index = index + 1
+    }
+    result: leftSize < rightSize
+    if((index < leftSize) && (index < rightSize)) {
+        result = scalarPrecedes(left[index], right[index])
+    }
+    result
 }
