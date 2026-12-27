@@ -1,0 +1,1 @@
+- **PERF097.** Compress each SHA-256 block in its own function, so compiled code is used within the first digest of a long message. The first digest of 424 KB takes about 175 ms instead of 800 ms on Native, and repeated ones about 12 ms instead of 33 ms.
