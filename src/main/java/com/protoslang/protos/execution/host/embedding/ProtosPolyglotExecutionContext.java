@@ -267,7 +267,7 @@ public final class ProtosPolyglotExecutionContext implements AutoCloseable {
                 () -> {
                     CallTarget target = preparePersistent(source, activation);
                     try {
-                        return target.call(activation);
+                        return target.call(ProtosFrameArguments.moduleInvocation(activation));
                     } catch (ProtosSignalException escaped) {
                         /*
                          * CLI008-C1: this unit has no Task, so the escaping occurrence is its
@@ -308,7 +308,7 @@ public final class ProtosPolyglotExecutionContext implements AutoCloseable {
                         return ProtosHostEntrySuspension.drivePersistentUnit(
                                 scheduler,
                                 actor,
-                                () -> target.call(activation),
+                                () -> target.call(ProtosFrameArguments.moduleInvocation(activation)),
                                 project,
                                 projectError,
                                 live);
