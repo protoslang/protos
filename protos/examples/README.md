@@ -72,7 +72,7 @@ instead.
 | Build and serialize a monthly report with exact decimal amounts (`std:json/json`) | [data/json-report.protos](data/json-report.protos) |
 | Parse, adjust and re-encode application settings (`std:toml/toml`) | [data/toml-settings.protos](data/toml-settings.protos) |
 | Summarize embedded CSV rows and encode a new table (`std:csv/csv`) | [data/csv-summary.protos](data/csv-summary.protos) |
-| Resolve a document's relative links against its base URI (`std:uri`) | [data/uri-links.protos](data/uri-links.protos) |
+| Resolve a document's relative links against its base URI and build a query (`std:uri`, `std:uri/form`) | [data/uri-links.protos](data/uri-links.protos) |
 | Build an escaped HTML article preview from Markdown (not a full renderer; `std:markdown`, `std:html`, `std:uri`) | [markdown/article-preview.protos](markdown/article-preview.protos) |
 | Build a reusable page with Open Graph and Twitter Card metadata (`std:html`) | [html/social-card.protos](html/social-card.protos) |
 | Translate stable message identifiers with two explicit translators, ordered fallback and plurals (`std:i18n/*`, [guide](../../docs/guide/library/i18n/README.md)) | [i18n/localized-messages.protos](i18n/localized-messages.protos) |

@@ -50,8 +50,21 @@ this.parse: TreeParser.slotValue("parse")
 
 Encoder: import("./internal/Encoder.protos")
 
-/// Encodes the node tree `root` as compact JSON text. An invalid or cyclic node
-/// signals an Error.
+/// Encodes the node tree `root` as JSON text, by default compact and with the
+/// members of each object in their own order. An invalid or cyclic node signals
+/// an Error.
+///
+/// `sortNames: true` writes the members of every object in Unicode scalar order
+/// of their names, the order of `precedes` in `std:text`. Arrays keep their
+/// order and the tree does not change.
+///
+/// `indent` is `null` or the Integer number of spaces, greater than zero, for
+/// each level. Every member and element then goes on its own line, separated by
+/// U+000A, with `": "` after a name; an empty array or object stays `[]` or
+/// `{}`, and the text does not end with a line break.
+///
+/// The options change only order and whitespace, so the result is not a
+/// canonical form. Any other option value signals an Error.
 this.encode: Encoder.slotValue("encode")
 
 EventParser: import("./internal/EventParser.protos")

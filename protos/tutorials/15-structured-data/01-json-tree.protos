@@ -56,6 +56,16 @@ summary: JSON.object(
 print(JSON.encode(summary))
 // {"order":"A-17","itemCount":2,"total":1990e-2,"shipped":false,"note":null,"tags":["stationery"]}
 
+// Two options change only the order of the members and the whitespace.
+print(JSON.encode(JSON.parse("{\"b\":[1,2],\"a\":{}}"), sortNames: true, indent: 2))
+// {
+//   "a": {},
+//   "b": [
+//     1,
+//     2
+//   ]
+// }
+
 // 4. Duplicate member names are rejected by the parser and by the constructor.
 print(Error.handle(
     () => { JSON.parse("{\"a\":1,\"a\":2}"); "accepted" },

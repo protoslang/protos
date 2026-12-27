@@ -15,6 +15,8 @@
 
 //! Private command-line help implementation.
 
+Checks: import("./Checks.protos")
+
 renderHelp: (rootSpec, commandPath) => {
     validateArray: (value) => {
         Array.recognizes(value).ifFalse(() => {
@@ -30,12 +32,7 @@ renderHelp: (rootSpec, commandPath) => {
         value
     }
 
-    rootSpec.hasSlot("kind").ifFalse(() => {
-        fail()
-    })
-    (rootSpec.slotValue("kind") == "command").ifFalse(() => {
-        fail()
-    })
+    Checks.command(rootSpec)
 
     validateArray(commandPath)
 

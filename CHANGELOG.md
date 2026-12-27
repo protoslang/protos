@@ -17,6 +17,18 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.19
+
+- `JSON.encode` accepts `sortNames: true`, which writes the members of every
+  object in Unicode scalar order of their names, and `indent`, the number of
+  spaces for each level. Without options the result is the same as before.
+- The new module `std:text/base64` encodes and decodes standard Base64 with
+  padding. It accepts only canonical text.
+- The new module `std:uri/form` encodes an Array of names and values as URL
+  parameters.
+- `std:cli/command_line` now gives the reason when it rejects a specification,
+  in the `message` of the Error.
+
 ## 0.5.18
 
 - **PERF097.** Check the names of the environment variables once instead of comparing every pair, both when a program starts and when it launches another one. The cost no longer grows sharply with the number of variables.

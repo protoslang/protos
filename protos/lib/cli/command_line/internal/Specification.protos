@@ -15,6 +15,8 @@
 
 //! Private command-line specification implementation.
 
+Checks: import("./Checks.protos")
+
 createOption: (normalizeOption) => {
     // Private presence identity: D203 binds an omitted parameter without a
     // default to null, so every required parameter defaults to this identity
@@ -32,21 +34,21 @@ createOption: (normalizeOption) => {
         valueName: missing,
         help: missing
     ) => {
-        present: (value) => {
+        present: (field, value) => {
             if(value === missing) {
-                fail()
+                Checks.reject("option", field + " is missing")
             }
         }
 
-        present(key)
-        present(long)
-        present(short)
-        present(minValues)
-        present(maxValues)
-        present(minOccurrences)
-        present(maxOccurrences)
-        present(valueName)
-        present(help)
+        present("key", key)
+        present("long", long)
+        present("short", short)
+        present("minValues", minValues)
+        present("maxValues", maxValues)
+        present("minOccurrences", minOccurrences)
+        present("maxOccurrences", maxOccurrences)
+        present("valueName", valueName)
+        present("help", help)
 
         descriptor: {
             key: key
@@ -77,17 +79,17 @@ createPositional: (normalizePositional) => {
         valueName: missing,
         help: missing
     ) => {
-        present: (value) => {
+        present: (field, value) => {
             if(value === missing) {
-                fail()
+                Checks.reject("positional", field + " is missing")
             }
         }
 
-        present(key)
-        present(minOccurrences)
-        present(maxOccurrences)
-        present(valueName)
-        present(help)
+        present("key", key)
+        present("minOccurrences", minOccurrences)
+        present("maxOccurrences", maxOccurrences)
+        present("valueName", valueName)
+        present("help", help)
 
         descriptor: {
             key: key
@@ -103,57 +105,6 @@ createPositional: (normalizePositional) => {
 
 createCommand: (normalizeOption, normalizePositional) => {
     (descriptor) => {
-        validateString: (value) => {
-            String.recognizes(value).ifFalse(() => {
-                fail()
-            })
-            value
-        }
-
-        validateOptionalString: (value) => {
-            (value === null).ifFalse(() => {
-                validateString(value)
-            })
-            value
-        }
-
-        isAlpha: (octet) => {
-            ((octet >= 65) && (octet <= 90)) ||
-                ((octet >= 97) && (octet <= 122))
-        }
-
-        isDigit: (octet) => {
-            (octet >= 48) && (octet <= 57)
-        }
-
-        validateCommandName: (value) => {
-            validateString(value)
-            source: Encoding.UTF8.encode(value)
-            if(source.size() == 0) {
-                fail()
-            }
-            isAlpha(source[0]).ifFalse(() => {
-                fail()
-            })
-            index: 1
-            while(index < source.size()) {
-                octet: source[index]
-                allowed: isAlpha(octet) || isDigit(octet) || (octet == 45)
-                allowed.ifFalse(() => {
-                    fail()
-                })
-                index = index + 1
-            }
-            value
-        }
-
-        validateArray: (value) => {
-            Array.recognizes(value).ifFalse(() => {
-                fail()
-            })
-            value
-        }
-
         // Active-path identities only: a descriptor leaves `visiting` when its own
         // canonicalization completes, so completed shared descriptors are reused.
         visiting: IdentityMap()
@@ -162,22 +113,19 @@ createCommand: (normalizeOption, normalizePositional) => {
         // positionals, returning an explicit heap frame suspended before its children.
         enterCommand: (candidate, parentFrame) => {
             if(visiting.containsKey(candidate)) {
-                fail()
+                Checks.reject("command", "it contains itself")
             }
             visiting[candidate] = true
 
-            required: (name) => {
-                candidate.hasSlot(name).ifFalse(() => {
-                    fail()
-                })
-                candidate.slotValue(name)
-            }
+            subject: "command"
+            required: (field) => Checks.required(subject, candidate, field)
 
-            nameValue: validateCommandName(required("name"))
-            helpValue: validateOptionalString(required("help"))
-            optionDescriptors: validateArray(required("options"))
-            positionalDescriptors: validateArray(required("positionals"))
-            subcommandDescriptors: validateArray(required("subcommands"))
+            nameValue: Checks.name(subject, "name", required("name"))
+            subject = "command " + nameValue
+            helpValue: Checks.optionalString(subject, "help", required("help"))
+            optionDescriptors: Checks.array(subject, "options", required("options"))
+            positionalDescriptors: Checks.array(subject, "positionals", required("positionals"))
+            subcommandDescriptors: Checks.array(subject, "subcommands", required("subcommands"))
 
             canonicalOptions: Array(...optionDescriptors)
             optionKeys: Map()
@@ -189,20 +137,20 @@ createCommand: (normalizeOption, normalizePositional) => {
                 spec: normalizeOption(entry)
 
                 if(optionKeys.containsKey(spec.key)) {
-                    fail()
+                    Checks.reject(subject, "two options have the key " + spec.key)
                 }
                 optionKeys[spec.key] = true
 
                 (spec.long === null).ifFalse(() => {
                     if(longNames.containsKey(spec.long)) {
-                        fail()
+                        Checks.reject(subject, "two options have the long name " + spec.long)
                     }
                     longNames[spec.long] = true
                 })
 
                 (spec.short === null).ifFalse(() => {
                     if(shortNames.containsKey(spec.short)) {
-                        fail()
+                        Checks.reject(subject, "two options have the short name " + spec.short)
                     }
                     shortNames[spec.short] = true
                 })
@@ -219,13 +167,13 @@ createCommand: (normalizeOption, normalizePositional) => {
                 spec: normalizePositional(entry)
 
                 if(positionalKeys.containsKey(spec.key)) {
-                    fail()
+                    Checks.reject(subject, "two positionals have the key " + spec.key)
                 }
                 positionalKeys[spec.key] = true
 
                 if(spec.maxOccurrences === null) {
                     ((positionalIndex + 1) == positionalDescriptors.size()).ifFalse(() => {
-                        fail()
+                        Checks.reject(subject, "only the last positional can repeat, not " + spec.key)
                     })
                 }
 
@@ -282,7 +230,7 @@ createCommand: (normalizeOption, normalizePositional) => {
                     result = spec
                 } else {
                     if(parentFrame.subcommandNames.containsKey(spec.name)) {
-                        fail()
+                        Checks.reject("command " + parentFrame.name, "two subcommands have the name " + spec.name)
                     }
                     parentFrame.subcommandNames[spec.name] = true
 

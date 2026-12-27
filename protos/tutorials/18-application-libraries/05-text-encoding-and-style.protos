@@ -13,7 +13,7 @@
 // WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
 // the specific language governing rights and limitations under the License.
 
-// Text encodings, Base64url and styled text.
+// Text encodings, Base64 and styled text.
 //
 // Strings are sequences of Unicode scalars. Bytes appear only when text is
 // encoded explicitly. Styled text is pure data; rendering ANSI sequences is an
@@ -23,6 +23,7 @@ UTF8: import("std:text/utf8")
 UTF16LE: import("std:text/utf16le")
 UTF16BE: import("std:text/utf16be")
 Latin1: import("std:text/latin1")
+Base64: import("std:text/base64")
 Base64url: import("std:text/base64url")
 Style: import("std:text/style")
 StyledText: import("std:text/styled_text")
@@ -56,6 +57,12 @@ print(Error.handle(() => { UTF8.decode(broken); "decoded" }, (error) => { "inval
 token: Base64url.encode(UTF8.encode("hi?"))
 print(token)                                    // aGk_
 print(UTF8.decode(Base64url.decode(token)))     // hi?
+
+// Base64 is the standard form: it uses `/` instead of `_`, and `=` padding.
+// Each codec rejects the text of the other.
+print(Base64.encode(UTF8.encode("hi?")))        // aGk/
+print(Base64.encode(UTF8.encode("hi")))         // aGk=
+print(Error.handle(() => { Base64.decode(token); "decoded" }, (error) => { "not standard Base64" }))  // not standard Base64
 
 // Styled text is data; ANSI rendering is explicit.
 message: StyledText.concat("status: ", StyledText("ok", Style("green")))

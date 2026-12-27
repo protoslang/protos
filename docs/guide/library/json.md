@@ -51,7 +51,8 @@ Every node is a fresh object with two slots, `kind` and `value`:
 
 - `JSON.parse(text)` parses one complete JSON text into a node tree. Malformed
   text, trailing content or a duplicate name signals an Error.
-- `JSON.encode(root)` answers compact JSON text. An invalid node or a cyclic
+- `JSON.encode(root, sortNames: false, indent: null)` answers JSON text, compact
+  by default. An invalid node or a cyclic
   tree signals an Error; a subtree shared twice (without a cycle) is encoded
   twice. Numbers are written from coefficient and exponent, for example
   `JSON.number(123, -2)` encodes as `123e-2` and `JSON.number(42, 0)` as `42`.
@@ -67,6 +68,33 @@ updated: JSON.object(
 )
 JSON.encode(updated)     // {"name":"api","replicas":4}
 ```
+
+### Sorted names and indentation
+
+Two options change only the order of the members and the whitespace:
+
+- `sortNames: true` writes the members of every object in Unicode scalar order
+  of their names. Arrays keep their order, and the tree does not change.
+- `indent` is the number of spaces for each level, an Integer greater than zero.
+  Every member and element goes on its own line. Empty arrays and objects stay
+  `[]` and `{}`, and there is no line break at the end.
+
+```protos
+tree: JSON.parse("{\"name\":\"api\",\"id\":7,\"tags\":[]}")
+JSON.encode(tree, sortNames: true)
+// {"id":7,"name":"api","tags":[]}
+JSON.encode(tree, sortNames: true, indent: 2) + "\n"
+// {
+//   "id": 7,
+//   "name": "api",
+//   "tags": []
+// }
+```
+
+Any other option value signals an Error. Sorted text is convenient to compare
+and to keep under version control, but it is **not** a canonical form: `1` and
+`10e-1` are the same number and are still written differently. Do not use it to
+compute a signature that another program must reproduce.
 
 ## Incremental events
 
@@ -112,8 +140,9 @@ effect, and close the underlying resource yourself. See the
 
 ## Boundaries
 
-- There is no automatic object mapping, schema validation or pretty printer.
-- Encoding is always compact; whitespace in the input is not preserved.
+- There is no automatic object mapping or schema validation.
+- Whitespace in the input is not preserved. The incremental writer is always
+  compact and keeps the order of its events.
 - Importing the module grants no authority.
 
 ## Learn more

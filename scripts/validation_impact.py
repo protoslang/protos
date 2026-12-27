@@ -104,7 +104,7 @@ LIBRARY_OWNERS = (
 LIBRARY_DEPENDENTS = {
     "crypto/sha256": ("crypto/hmac_sha256", "crypto/password", "auth/jwt"),
     "crypto/hmac_sha256": ("auth/jwt",),
-    "text/base64url": ("auth/jwt", "source"),
+    "text/base64url": ("auth/jwt", "source", "text"),
     "collections": ("source",),
     "network/ip-addresses": ("network/ip-endpoints", "network/resolvers", "http", "tls"),
     "network/ip-endpoints": ("network/resolvers", "http", "tls"),

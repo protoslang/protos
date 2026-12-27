@@ -280,6 +280,7 @@ tests: Array(
         // Mixed conformance tree, including more-specific hierarchical owners.
         for(pair in Array(
             Array("library/text/plain.protos", "text"),
+            Array("library/text/base64.protos", "text"),
             Array("library/text/base64url/roundtrip.protos", "text/base64url"),
             Array("library/crypto/sha256/a.protos", "crypto/sha256"),
             Array("library/math/integer/a.protos", "math/integer")

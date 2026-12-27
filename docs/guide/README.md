@@ -113,7 +113,8 @@ see the [tutorial overview](../../protos/tutorials/README.md).
 - [JSON](library/json.md) — `std:json/json`, exact-decimal node trees and events.
 - [TOML](library/toml.md) — `std:toml/toml`, TOML 1.1 and 1.0 semantic parsing.
 - [CSV](library/csv.md) — `std:csv/csv`, String-field rows and incremental parsing.
-- [URI references](library/uri.md) — `std:uri`, RFC 3986 parse, format and resolve.
+- [URI references](library/uri.md) — `std:uri`, RFC 3986 parse, format and resolve,
+  and `std:uri/form` for URL parameters.
 - [I/O helpers](library/io.md) — `std:io/paths` for pure portable Path
   utilities, `std:io/files`, `std:io/host_files`, `std:io/process_streams`,
   `std:io/buffered_reader`, `std:io/buffered_writer`, and `std:io/commands`
