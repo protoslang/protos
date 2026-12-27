@@ -16,6 +16,28 @@
 Assertions: import("std:test/assertions")
 Test: import("std:test/test")
 
+octetsOf: (values) => {
+    bytes: Encoding.UTF8.encode("")
+    for(value in values) {
+        bytes.add(value)
+    }
+    bytes
+}
+
+holds: (bytes, expected) => {
+    Assertions.require(bytes.size() == expected.size())
+    index: 0
+    while(index < expected.size()) {
+        Assertions.require(bytes[index] == expected[index])
+        index = index + 1
+    }
+}
+
+rejects: (body) => {
+    error: Assertions.signals(Error, body)
+    Assertions.require(error.parent() === Error)
+}
+
 tests: [
     Test("add float error", () => {
         Assertions.signals(Error, () => {
@@ -72,6 +94,90 @@ tests: [
             bytes.add(1)
             bytes.removeAt(1)
         })
+    }),
+    Test("addRange appends a half-open range and answers the receiver", () => {
+        source: octetsOf([0, 127, 128, 255])
+        bytes: octetsOf([9])
+        Assertions.require(bytes.addRange(source, 1, 3) === bytes)
+        holds(bytes, [9, 127, 128])
+        Assertions.require(bytes.addRange(source, 0, 4) === bytes)
+        holds(bytes, [9, 127, 128, 0, 127, 128, 255])
+        holds(source, [0, 127, 128, 255])
+        source[0] = 7
+        holds(bytes, [9, 127, 128, 0, 127, 128, 255])
+    }),
+    Test("addRange accepts empty ranges at every position", () => {
+        source: octetsOf([1, 2])
+        empty: octetsOf([])
+        bytes: octetsOf([5])
+        for(position in [0, 1, 2]) {
+            Assertions.require(bytes.addRange(source, position, position) === bytes)
+        }
+        bytes.addRange(empty, 0, 0)
+        holds(bytes, [5])
+        Assertions.require(empty.addRange(empty, 0, 0) === empty)
+        holds(empty, [])
+    }),
+    Test("addRange of the receiver appends what it held at the start", () => {
+        bytes: octetsOf([1, 2, 3])
+        bytes.addRange(bytes, 0, 3)
+        holds(bytes, [1, 2, 3, 1, 2, 3])
+        bytes.addRange(bytes, 2, 5)
+        holds(bytes, [1, 2, 3, 1, 2, 3, 3, 1, 2])
+        while(bytes.size() < 100000) {
+            bytes.addRange(bytes, 0, bytes.size())
+        }
+        Assertions.require(bytes[bytes.size() - 1] == 2)
+        Assertions.require(bytes[bytes.size() - 9] == 1)
+    }),
+    Test("addRange rejects invalid ranges and changes nothing", () => {
+        source: octetsOf([1, 2, 3])
+        bytes: octetsOf([9])
+        for(position in [-1, 4, 4294967296, 100000000000000000000, 1.0, "1", null, true]) {
+            rejects(() => bytes.addRange(source, position, 3))
+            rejects(() => bytes.addRange(source, 0, position))
+        }
+        rejects(() => bytes.addRange(source, 2, 1))
+        holds(bytes, [9])
+        holds(source, [1, 2, 3])
+    }),
+    Test("addRange requires standard Bytes and three arguments", () => {
+        source: octetsOf([1, 2, 3])
+        bytes: octetsOf([9])
+        delegated: source {}
+        for(value in [null, "abc", 1, [1, 2, 3], {}, source.parent(), delegated]) {
+            rejects(() => bytes.addRange(value, 0, 0))
+        }
+        rejects(() => delegated.addRange(source, 0, 1))
+        rejects(() => source.parent().addRange(source, 0, 1))
+        Assertions.signals(Error, () => bytes.addRange())
+        Assertions.signals(Error, () => bytes.addRange(source, 0))
+        Assertions.signals(Error, () => bytes.addRange(source, 0, 1, 1))
+        holds(bytes, [9])
+    }),
+    Test("addRange requires an open receiver and reads any source", () => {
+        closed: octetsOf([1, 2])
+        closed.close()
+        frozen: octetsOf([3, 4])
+        frozen.freeze()
+        for(sealed in [closed, frozen]) {
+            rejects(() => sealed.addRange(octetsOf([5]), 0, 1))
+            rejects(() => sealed.addRange(sealed, 0, 2))
+            rejects(() => sealed.addRange(sealed, 0, 0))
+        }
+        holds(closed, [1, 2])
+        holds(frozen, [3, 4])
+        holds(octetsOf([]).addRange(closed, 0, 2).addRange(frozen, 1, 2), [1, 2, 4])
+    }),
+    Test("Bytes of a derived prototype have addRange", () => {
+        Prototype: octetsOf([]).parent()
+        Derived: Prototype {}
+        bytes: Derived()
+        Assertions.require(bytes.parent() === Derived)
+        Assertions.require(bytes.addRange(octetsOf([1, 2, 3]), 1, 3) === bytes)
+        holds(bytes, [2, 3])
+        holds(octetsOf([]).addRange(bytes, 0, 1), [2])
+        rejects(() => Derived.addRange(bytes, 0, 1))
     })
 ]
 tests.freeze()

@@ -334,12 +334,7 @@ this.publish: (operations, readBoundedBytes, fs, path, entropy, expectedBytes, n
                 while(offset < content.size()) {
                     count: content.size() - offset
                     if(count > 65536) { count = 65536 }
-                    chunk: Encoding.Latin1.encode("")
-                    index: 0
-                    while(index < count) {
-                        chunk.add(content[offset + index])
-                        index = index + 1
-                    }
+                    chunk: Encoding.Latin1.encode("").addRange(content, offset, offset + count)
                     stageFile.write(chunk).value()
                     offset = offset + count
                 }

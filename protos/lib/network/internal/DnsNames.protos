@@ -434,18 +434,13 @@ uLabelClasses: (unicode, scalars) => {
 // (Bytes), or null unless it is a valid A-label: a nonempty payload that
 // decodes, is a valid U-label, and re-encodes to exactly the same octets.
 aLabelClasses: (unicode, label) => {
-    payload: Encoding.Latin1.encode("")
-    index: 4
-    while(index < label.size()) {
-        payload.add(label[index])
-        index = index + 1
-    }
+    payload: Encoding.Latin1.encode("").addRange(label, 4, label.size())
     scalars: punycodeDecode(payload)
     canonical: false
     if(scalars !== null) {
         encoded: punycodeEncode(scalars)
         canonical = encoded.size() == payload.size()
-        index = 0
+        index: 0
         while(canonical && (index < payload.size())) {
             canonical = encoded[index] == payload[index]
             index = index + 1

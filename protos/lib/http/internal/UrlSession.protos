@@ -169,12 +169,7 @@ serviceBody: (facility, prepared, limits) => {
             if(chunk === null) {
                 done = true
             } else {
-                index: 0
-                size: chunk.size()
-                while(index < size) {
-                    body.add(chunk[index])
-                    index = index + 1
-                }
+                body.addRange(chunk, 0, chunk.size())
             }
         }
         buffered: {

@@ -34,7 +34,7 @@ readExactly: (connection, size) => {
     while(received.size() < size) {
         chunk: connection.read(size - received.size()).value()
         Assertions.require(chunk !== null)
-        for(octet in chunk) { received.add(octet) }
+        received.addRange(chunk, 0, chunk.size())
     }
     received
 }

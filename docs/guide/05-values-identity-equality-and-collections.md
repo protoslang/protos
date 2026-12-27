@@ -743,7 +743,7 @@ contents agree; customizable `==` remains a separate protocol.
 | Family / role | Indexed access | Size / shape | Traversal | Structural mutation | Fresh results | State / mutability | Equality / membership |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Array — Core family | `at(i)`, `atPut(i,value)`; `array[i]`, `array[i] = value` replace existing positions | `size()`; fixed length | `each(block)` / `for`: one element per callback, shallow snapshot, ascending indices | No in-place growth or deletion | `std:collections/array`: `append`, `concat`, `slice`, `insertAt`, `removeAt`, `reverse` and other algorithms return fresh Arrays | Open and closed allow element replacement; frozen rejects it | Ordinary identity; no implicit structural equality |
-| Bytes — Core family | `at(i)`, `atPut(i,value)` and brackets read/replace octets at valid Integer indices | `size()`; resizable | `each(block)` / `for`: one Integer octet per callback, shallow snapshot, ascending indices | `add(value)` grows the same Bytes and returns the added Integer; `removeAt(index)` shrinks it and returns the removed Integer | No general `copy()` contract is published | Growth/deletion require open; closed allows existing-octet replacement; frozen rejects all these mutations | Identity-bearing; neither String nor implicitly structurally equal |
+| Bytes — Core family | `at(i)`, `atPut(i,value)` and brackets read/replace octets at valid Integer indices | `size()`; resizable | `each(block)` / `for`: one Integer octet per callback, shallow snapshot, ascending indices | `add(value)` grows the same Bytes and returns the added Integer; `addRange(source,start,end)` appends the octets of another Bytes at `[start,end)` and returns the same Bytes; `removeAt(index)` shrinks it and returns the removed Integer | No general `copy()` contract is published; appending a range to an empty Bytes copies it | Growth/deletion require open; closed allows existing-octet replacement; frozen rejects all these mutations | Identity-bearing; neither String nor implicitly structurally equal |
 | Map — Core family | `at(key)`, `atPut(key,value)`, `containsKey`, `remove`; brackets use the keyed protocol. `atPut` returns the assigned value; `remove` returns the removed value; missing `at`/`remove` signals Error | `size()` | `each(block)` supplies exactly `(key,value)`; shallow association snapshot in insertion order. A single `for` binder receives the key | Open allows insertion, replacement and removal | Library algorithms may create Maps; matching associations alone do not copy a Map | Closed allows only replacement of existing entries; frozen allows no mutation | Key selection uses `hash` and `==` with their coherence contracts; the Map itself has ordinary identity |
 | IdentityMap — Core family | Same collection operations and results as Map, including keyed brackets and missing-key Errors | `size()` | Exactly `(key,value)`; shallow association snapshot in insertion order; single `for` binder receives the key | Same as Map | Library algorithms may create IdentityMaps | Same open/closed/frozen rules as Map | Keys use `identityHashOf` and `===`, bypassing redefinable `hash`/`==`; the container has ordinary identity |
 | Set / IdentitySet — library roles | `std:collections/set` and `std:collections/identity_set` expose `contains`, `size`, `add`, `remove`, `each` and membership queries; their values retain the underlying keyed protocol | Module `size(set)` | Module `each(set,callback)` supplies one member and returns the set. Underlying Map `each` still supplies `(key,value)`; `for(item in set)` dispatches there and binds the key | `Sets.add(set,value)` / `IdentitySets.add(set,value)` mutate and return the underlying Map / IdentityMap; module removal mutates that container | `union`, `intersection`, `difference` return fresh Maps / IdentityMaps representing sets | `Set(...)` returns Map; `IdentitySet(...)` returns IdentityMap. No separate Set runtime family; mutation restrictions come from the backing Map state | Set membership uses `hash` plus `==`; IdentitySet membership uses semantic identity; containers retain ordinary identity |
@@ -760,6 +760,8 @@ contents agree; customizable `==` remains a separate protocol.
 - `map[key] = value` inserts or replaces an association, subject to key matching
   and the receiver's state.
 - `bytes.add(value)` grows the same Bytes and returns the added Integer.
+- `bytes.addRange(source,start,end)` grows the same Bytes and returns it, not
+  the added octets. `source` does not change.
 - `Arrays.append(array,value)` returns a fresh Array without changing `array`.
 - `Sets.add(set,value)` mutates and returns the Map representing the set.
 - `vector.add(other)` computes a mathematical sum and returns a fresh Vector.
@@ -1130,6 +1132,19 @@ String
 Bytes
     identity-bearing indexed byte state
 ```
+
+To copy octets from one Bytes to another, append a range. The range includes
+`start` and excludes `end`, so appending to an empty Bytes makes a copy:
+
+```js
+tag: Encoding.UTF8.encode("abcdef")
+prefix: Encoding.UTF8.encode("").addRange(tag, 0, 3)   // the octets of "abc"
+prefix.addRange(tag, 0, tag.size())                    // now "abcabcdef"
+```
+
+Both positions must be Integers with `0 <= start <= end <= source.size()`. The
+receiver must be open; `source` may be closed or frozen. An invalid call signals
+an Error and changes nothing.
 
 Encoding and byte-I/O behavior are covered in later guide material. The
 important point here is that "sequence-like" does not imply value identity.

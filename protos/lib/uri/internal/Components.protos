@@ -35,13 +35,7 @@ create: (source) => {
     }
 
     sliceText: (start, end) => {
-        buffer: Encoding.UTF8.encode("")
-        index: start
-        while(index < end) {
-            buffer.add(source[index])
-            index = index + 1
-        }
-        Encoding.UTF8.decode(buffer)
+        Encoding.UTF8.decode(Encoding.UTF8.encode("").addRange(source, start, end))
     }
 
     validateComponent: (start, end, allowSlash, allowQuestion) => {

@@ -46,12 +46,8 @@ admitSql: (sql) => {
 // The SQL text after the first (size - remaining) octets. SQLite's tail always
 // lies on a token boundary, so the suffix is complete UTF-8.
 suffix: (octets, remaining) => {
-    rest: Encoding.UTF8.encode("")
-    position: octets.size() - remaining
-    while(position < octets.size()) {
-        rest.add(octets[position])
-        position = position + 1
-    }
+    size: octets.size()
+    rest: Encoding.UTF8.encode("").addRange(octets, size - remaining, size)
     decoded: Encoding.UTF8.decode(rest)
     // The standard decoder consumes an initial BOM; here U+FEFF is SQL source
     // that SQLite must still judge, so restore it after strict validation.

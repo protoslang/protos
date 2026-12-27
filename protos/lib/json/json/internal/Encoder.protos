@@ -67,9 +67,8 @@ encode: (root, sortNames: false, indent: null) => {
     }
 
     emitAsciiText: (text) => {
-        for(octet in Encoding.UTF8.encode(text)) {
-            output.add(octet)
-        }
+        octets: Encoding.UTF8.encode(text)
+        output.addRange(octets, 0, octets.size())
     }
 
     emitHexNibble: (digit) => {

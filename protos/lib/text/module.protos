@@ -24,6 +24,11 @@
 
 Arrays: import("std:collections/array")
 
+// The runtime-provisioned range extraction is captured here and is not module
+// surface.
+ranges: _textRangeFacility
+context.removeSlot("_textRangeFacility")
+
 requireString: (value) => {
     String.recognizes(value).ifFalse(() => {
         Error().signal()
@@ -59,14 +64,7 @@ blanks: (count) => {
 
 // Answers the scalars [start, end) of `text`, already validated.
 between: (text, start, end) => {
-    count: end - start
-    scalars: blanks(count)
-    index: 0
-    while(index < count) {
-        scalars[index] = text[start + index]
-        index = index + 1
-    }
-    "".concat(...scalars)
+    ranges.between(text, start, end)
 }
 
 // Whether `sought` occurs at `position`, where it is known to fit.

@@ -32,11 +32,12 @@ source: {
     read: (maxBytes) => {
         chunk: null
         if(state.offset < input.size()) {
-            chunk = Encoding.UTF8.encode("")
-            while((state.offset < input.size()) && (chunk.size() < maxBytes)) {
-                chunk.add(input[state.offset])
-                state.offset = state.offset + 1
+            end: state.offset + maxBytes
+            if(end > input.size()) {
+                end = input.size()
             }
+            chunk = Encoding.UTF8.encode("").addRange(input, state.offset, end)
+            state.offset = end
         }
         (() => { chunk }).future()
     }
@@ -45,7 +46,7 @@ source: {
 received: Encoding.UTF8.encode("")
 target: {
     write: (bytes) => {
-        bytes.each((octet) => { received.add(octet) })
+        received.addRange(bytes, 0, bytes.size())
         (() => { target }).future()
     }
     flush: () => { (() => { target }).future() }

@@ -3335,9 +3335,9 @@ The resulting String is conceptually:
 ### Complete standard Bytes sequence semantics
 
 Standard `Bytes` is dynamically resizable through the explicit standard
-operations `add(value)` and `removeAt(index)`. This does not change the existing
-`atPut(index, value)` contract: `atPut` replaces one existing octet and never
-changes sequence length.
+operations `add(value)`, `addRange(source, start, end)` and `removeAt(index)`.
+This does not change the existing `atPut(index, value)` contract: `atPut`
+replaces one existing octet and never changes sequence length.
 
 #### Standard Bytes-producing results
 
@@ -3353,7 +3353,7 @@ mutable byte-sequence state.
 No such result is identical to a Bytes object returned by another invocation,
 to a source or argument Bytes object, to the producing receiver, or to an
 implementation-controlled buffer. Consequently, mutation of the result through
-ordinary slot operations, `atPut`, `add`, or `removeAt` cannot change another
+ordinary slot operations, `atPut`, `add`, `addRange`, or `removeAt` cannot change another
 result, a source/argument object, the producer, or any later operation's result;
 mutation of those objects cannot change the returned result. Primitive identity,
 `identityHashOf`, `IdentityMap`, default `==`/`hash`, and open/closed/frozen
@@ -3422,6 +3422,34 @@ octets and their relative order, and returns the exact supplied `value` object.
 Validation completes before sequence mutation. A failing `add` changes neither
 length nor contents.
 
+#### Standard `Bytes.addRange`
+
+```js
+bytes.addRange(source, start, end)
+```
+
+accepts exactly three positional arguments. `source` must own standard Bytes
+state; it may be open, closed or frozen, and it is not modified. `start` and
+`end` must be exact semantic `Integer` values that satisfy:
+
+```text
+0 <= start <= end <= source.size
+```
+
+No coercion, truncation, wrapping, or negative indexing is defined.
+
+The original receiver must own standard Bytes state and must be **open**.
+
+On success, `addRange` appends the octets of `source` at the half-open range
+`[start, end)`, in order, after the current last octet, preserves all existing
+octets and their relative order, and returns the receiver. An empty range is
+valid and appends nothing. When `source` is the receiver, the appended octets
+are those that it held when the operation began.
+
+Any violation signals an `Error` before sequence mutation, so a failing
+`addRange` changes neither length nor contents. The operation invokes no user
+behavior and introduces no suspension point.
+
 #### Standard `Bytes.removeAt`
 
 ```js
@@ -3467,8 +3495,8 @@ The octet argument is the exact semantic Integer value stored at snapshot time.
 Because byte values are semantic Integer values, no host byte/signed-byte object
 is exposed.
 
-The iteration snapshot is fixed for the invocation. Later `atPut`, `add`, or
-`removeAt` operations performed by callbacks or by other Actor-local work at
+The iteration snapshot is fixed for the invocation. Later `atPut`, `add`,
+`addRange`, or `removeAt` operations performed by callbacks or by other Actor-local work at
 explicit suspension points do not change which snapshot octets this invocation
 will visit or their order. Such mutations remain governed by the receiver's
 ordinary open/closed/frozen rules.
@@ -3490,16 +3518,19 @@ Standard Bytes state therefore has these mutation permissions:
 open:
     atPut     allowed for an existing index
     add       allowed
+    addRange  allowed
     removeAt  allowed
 
 closed:
     atPut     allowed for an existing index
     add       ERROR
+    addRange  ERROR
     removeAt  ERROR
 
 frozen:
     atPut     ERROR
     add       ERROR
+    addRange  ERROR
     removeAt  ERROR
 ```
 

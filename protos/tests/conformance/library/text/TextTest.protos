@@ -317,6 +317,26 @@ tests: [
         }
         null
     }),
+    Test("ranges keep scalars of every encoded length", () => {
+        text: "a\u{E9}\u{6C34}\u{1F600}e\u{301}\u{FEFF}z"
+        start: 0
+        while(start <= text.size()) {
+            end: start
+            expected: ""
+            while(end <= text.size()) {
+                Assertions.require(Text.slice(text, start, end) == expected)
+                if(end < text.size()) {
+                    expected = expected + text[end]
+                }
+                end = end + 1
+            }
+            start = start + 1
+        }
+        same(Text.split("\u{E9},\u{6C34}\u{1F600},\u{FEFF}", ","), ["\u{E9}", "\u{6C34}\u{1F600}", "\u{FEFF}"])
+        same(Text.splitFirst("\u{6C34}=\u{1F600}=", "="), ["\u{6C34}", "\u{1F600}="])
+        same(Text.lines("\u{E9}\r\n\u{1F600}\u{6C34}\r"), ["\u{E9}", "\u{1F600}\u{6C34}"])
+        Assertions.require(Text.trim("\u{3000}\u{1F600} \u{6C34}\u{2028}") == "\u{1F600} \u{6C34}")
+    }),
     Test("many fields and lines survive a round trip", () => {
         parts: ["", "a", "\u{1F600}"]
         while(parts.size() < 3000) {

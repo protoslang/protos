@@ -101,15 +101,7 @@ split: (token) => {
 
     // A private byte range is used rather than String slicing.
     copyRange: (start, stop) => {
-        bytes: Encoding.UTF8.encode("")
-        position: start
-
-        while(position < stop) {
-            bytes.add(source[position])
-            position = position + 1
-        }
-
-        Encoding.Latin1.decode(bytes)
+        Encoding.Latin1.decode(Encoding.UTF8.encode("").addRange(source, start, stop))
     }
 
     header: copyRange(0, first)

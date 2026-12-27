@@ -90,11 +90,12 @@ of: (text) => {
                 } else {
                     chunk: null
                     if(offset < incoming.size()) {
-                        chunk = Encoding.Latin1.encode("")
-                        while((offset < incoming.size()) && (chunk.size() < maxBytes)) {
-                            chunk.add(incoming[offset])
-                            offset = offset + 1
+                        end: offset + maxBytes
+                        if(end > incoming.size()) {
+                            end = incoming.size()
                         }
+                        chunk = Encoding.Latin1.encode("").addRange(incoming, offset, end)
+                        offset = end
                     }
                     answer = success(chunk)
                 }
@@ -110,9 +111,7 @@ of: (text) => {
                 if(closed) {
                     answer = failure(IOLifecycleError)
                 } else {
-                    copy.each((octet) => {
-                        outgoing.add(octet)
-                    })
+                    outgoing.addRange(copy, 0, copy.size())
                     answer = success(duplex)
                 }
             }

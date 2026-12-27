@@ -520,11 +520,7 @@ responseBodyFramer: (head, limits) => {
 /// payload signals an Error.
 encodeResponseChunk: (payload) => {
     captured: Encoding.UTF8.encode("")
-    index: 0
-    while(index < payload.size()) {
-        captured.add(payload[index])
-        index = index + 1
-    }
+    captured.addRange(payload, 0, payload.size())
     if(captured.size() == 0) {
         Error().signal()
     }
@@ -548,11 +544,7 @@ encodeResponseChunk: (payload) => {
     appendHex(captured.size())
     output.add(13)
     output.add(10)
-    index = 0
-    while(index < captured.size()) {
-        output.add(captured[index])
-        index = index + 1
-    }
+    output.addRange(captured, 0, captured.size())
     output.add(13)
     output.add(10)
     output

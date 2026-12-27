@@ -165,6 +165,81 @@ class ProtosStandardBytesProtocolTest {
     }
 
     @Test
+    void addRangeAppendsTheSelectedOctetsAndAnswersTheReceiver() throws IOException {
+        Fixture fixture = fixture();
+        ProtosBytesValue source =
+                new ProtosBytesValue(fixture.factory, new byte[] {0, 0x7f, (byte) 0x80, (byte) 0xff});
+        ProtosBytesValue bytes = fixture.create();
+        assertSame(bytes, fixture.send(bytes, "addRange", source, integer(1), integer(3)));
+        assertSame(bytes, fixture.send(bytes, "addRange", source, integer(4), integer(4)));
+        assertSame(bytes, fixture.send(bytes, "addRange", source, integer(0), integer(4)));
+        byte[] expected = {0x7f, (byte) 0x80, 0, 0x7f, (byte) 0x80, (byte) 0xff};
+        assertArrayEquals(expected, bytes.octetSnapshot());
+        // The copied octets do not share storage with their source.
+        source.indexedPut(1, integer(5));
+        assertArrayEquals(expected, bytes.octetSnapshot());
+
+        // Growth of the receiver does not change which octets of itself are appended.
+        ProtosBytesValue same = new ProtosBytesValue(fixture.factory, new byte[] {1, 2, 3});
+        assertSame(same, fixture.send(same, "addRange", same, integer(0), integer(3)));
+        assertSame(same, fixture.send(same, "addRange", same, integer(2), integer(5)));
+        assertArrayEquals(new byte[] {1, 2, 3, 1, 2, 3, 3, 1, 2}, same.octetSnapshot());
+    }
+
+    @Test
+    void addRangeFailuresChangeNothing() throws IOException {
+        Fixture fixture = fixture();
+        ProtosBytesValue source = new ProtosBytesValue(fixture.factory, new byte[] {1, 2, 3});
+        ProtosBytesValue bytes = new ProtosBytesValue(fixture.factory, new byte[] {9});
+        Object big =
+                ProtosNumericValueSupport.integerFromHost(BigInteger.ONE.shiftLeft(64), fixture.prelude);
+        for (Object invalid : List.of(
+                integer(-1), integer(4), integer(1L << 32), integer(Long.MIN_VALUE),
+                integer(Long.MAX_VALUE), big, new ProtosFloatValue(1.0),
+                new ProtosStringValue("1"), ProtosNullValue.INSTANCE)) {
+            assertDirectError(
+                    fixture, () -> fixture.send(bytes, "addRange", source, invalid, integer(3)));
+            assertDirectError(
+                    fixture, () -> fixture.send(bytes, "addRange", source, integer(0), invalid));
+        }
+        assertDirectError(
+                fixture, () -> fixture.send(bytes, "addRange", source, integer(2), integer(1)));
+        ProtosObjectValue delegated = new ProtosObjectValue(source);
+        for (Object invalid : List.of(
+                delegated, fixture.factory, new ProtosStringValue("abc"), integer(1),
+                ProtosNullValue.INSTANCE)) {
+            assertDirectError(
+                    fixture, () -> fixture.send(bytes, "addRange", invalid, integer(0), integer(0)));
+        }
+        assertDirectError(
+                fixture, () -> fixture.send(delegated, "addRange", source, integer(0), integer(1)));
+        assertDirectError(fixture, () -> fixture.send(bytes, "addRange", source, integer(0)));
+        assertDirectError(
+                fixture,
+                () -> fixture.send(bytes, "addRange", source, integer(0), integer(1), integer(1)));
+
+        for (boolean frozen : new boolean[] {false, true}) {
+            ProtosBytesValue sealed = new ProtosBytesValue(fixture.factory, new byte[] {4, 5});
+            if (frozen) {
+                sealed.freeze();
+            } else {
+                sealed.close();
+            }
+            assertDirectError(
+                    fixture, () -> fixture.send(sealed, "addRange", source, integer(0), integer(0)));
+            assertDirectError(
+                    fixture, () -> fixture.send(sealed, "addRange", sealed, integer(0), integer(2)));
+            assertArrayEquals(new byte[] {4, 5}, sealed.octetSnapshot());
+            // A closed or frozen source remains readable.
+            ProtosBytesValue copy = fixture.create();
+            assertSame(copy, fixture.send(copy, "addRange", sealed, integer(0), integer(2)));
+            assertArrayEquals(new byte[] {4, 5}, copy.octetSnapshot());
+        }
+        assertArrayEquals(new byte[] {9}, bytes.octetSnapshot());
+        assertArrayEquals(new byte[] {1, 2, 3}, source.octetSnapshot());
+    }
+
+    @Test
     void indicesAndOctetsAreRangeCheckedBeforeAnyNarrowing() throws IOException {
         Fixture fixture = fixture();
         ProtosBytesValue bytes = fixture.create();

@@ -77,12 +77,13 @@ final class ProtosCoreNativeBoundaryArchitectureTest {
                     Map.entry("execution/protocols/io/ProtosStandardTextWriterProtocol.java", 2),
                     Map.entry("execution/protocols/io/ProtosStandardProcessStreamProtocol.java", 2),
                     Map.entry("execution/protocols/io/ProtosStandardProcessProtocol.java", 1),
-                    Map.entry("execution/protocols/io/ProtosStandardBytesProtocol.java", 7),
+                    Map.entry("execution/protocols/io/ProtosStandardBytesProtocol.java", 8),
                     Map.entry("execution/protocols/io/ProtosStandardByteIoProtocol.java", 12),
                     Map.entry("execution/protocols/values/ProtosStandardObjectProtocol.java", 17),
                     Map.entry("execution/protocols/actors/ProtosStandardActorProtocol.java", 9),
                     Map.entry("execution/protocols/values/ProtosStandardIdentityMapProtocol.java", 8),
-                    Map.entry("execution/protocols/values/ProtosStandardStringProtocol.java", 6),
+                    // The private range extraction of std:text is not a String selector.
+                    Map.entry("execution/protocols/values/ProtosStandardStringProtocol.java", 7),
                     Map.entry("execution/protocols/io/ProtosStandardBufferedByteIoProtocol.java", 4),
                     Map.entry("execution/protocols/actors/ProtosStandardErrorProtocol.java", 2),
                     // Seven private primitives behind the three source-backed public selectors.
@@ -266,7 +267,7 @@ final class ProtosCoreNativeBoundaryArchitectureTest {
 
         assertEquals(EXPECTED_NATIVE_PROVIDERS, actualCore);
         assertEquals(39, actualCore.size());
-        assertEquals(159, actualCore.values().stream().mapToInt(Integer::intValue).sum());
+        assertEquals(161, actualCore.values().stream().mapToInt(Integer::intValue).sum());
         assertEquals(EXPECTED_NON_CORE_NATIVE_PROVIDERS, actualNonCore);
 
     }
@@ -682,7 +683,7 @@ final class ProtosCoreNativeBoundaryArchitectureTest {
         assertNativeSelectors(
                 "Bytes",
                 bytesPrototype,
-                Set.of("construct", "size", "at", "atPut", "each", "add", "removeAt"));
+                Set.of("construct", "size", "at", "atPut", "each", "add", "addRange", "removeAt"));
 
         ProtosObjectValue actorRefPrototype =
                 new ProtosObjectValue(ProtosObjectValue.rootObject());

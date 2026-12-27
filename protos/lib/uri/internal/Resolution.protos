@@ -133,10 +133,11 @@ create: (format) => {
                         index = index + 1
                     }
 
+                    segmentStart: index
                     while((index < size) && (source[index] != 47)) {
-                        output.add(source[index])
                         index = index + 1
                     }
+                    output.addRange(source, segmentStart, index)
                 })
             }
 
@@ -163,18 +164,10 @@ create: (format) => {
                     scan = scan + 1
                 }
 
-                copy: 0
-                while(copy <= lastSlash) {
-                    merged.add(baseBytes[copy])
-                    copy = copy + 1
-                }
+                merged.addRange(baseBytes, 0, lastSlash + 1)
             })
 
-            copy: 0
-            while(copy < referenceBytes.size()) {
-                merged.add(referenceBytes[copy])
-                copy = copy + 1
-            }
+            merged.addRange(referenceBytes, 0, referenceBytes.size())
 
             Encoding.UTF8.decode(merged)
         }

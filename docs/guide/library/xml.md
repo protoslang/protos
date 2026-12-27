@@ -119,7 +119,8 @@ XML declaration; version and standalone are preserved. No BOM or CDATA is emitte
 ```protos
 chunks: Encoding.UTF8.encode("\u{feff}")
 writer: XML.eventWriter((chunk) => {
-    for(octet in Encoding.UTF8.encode(chunk)) { chunks.add(octet) }
+    octets: Encoding.UTF8.encode(chunk)
+    chunks.addRange(octets, 0, octets.size())
 })
 parser: XML.eventParser((event) => { writer.feed(event) })
 parser.feed("<r>A &amp; B</r>")

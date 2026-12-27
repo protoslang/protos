@@ -60,13 +60,7 @@ operations: ((kernel) => {
 
     // Decodes the exact byte interval [first, last) of valid UTF-8 `bytes`.
     decodeInterval: (bytes, first, last) => {
-        output: accumulator()
-        index: first
-        while(index < last) {
-            output.add(bytes[index])
-            index = index + 1
-        }
-        Encoding.UTF8.decode(output)
+        Encoding.UTF8.decode(accumulator().addRange(bytes, first, last))
     }
 
     // Byte index of the last ASCII dot of `bytes` that is neither the first

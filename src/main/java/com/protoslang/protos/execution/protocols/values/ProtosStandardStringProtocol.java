@@ -103,6 +103,23 @@ public final class ProtosStandardStringProtocol {
         }
     }
 
+    @GenerateNodeFactory
+    abstract static class RangeNode extends ProtosBuiltinKernelNode {
+        @Specialization
+        static Object doRange(
+                VirtualFrame frame,
+                ProtosNativeClosureBody body,
+                @Cached TruffleString.CodePointLengthNode length,
+                @Cached TruffleString.SubstringNode substring) {
+            Object[] arguments = frame.getArguments();
+            ProtosPrelude prelude = ProtosFrameArguments.preludeOrNull(arguments);
+            requireArity(prelude, argumentCount(arguments), 3);
+            return range(prelude,
+                    argument(arguments, 0), argument(arguments, 1), argument(arguments, 2),
+                    length, substring);
+        }
+    }
+
     private static final ProtosNativeClosureBody STANDARD_SIZE_BODY =
             (activation, supplied) -> size(activation, supplied, TruffleString.CodePointLengthNode.getUncached());
     private static final ProtosNativeClosureBody STANDARD_AT_BODY =
@@ -189,6 +206,42 @@ public final class ProtosStandardStringProtocol {
             throw ProtosBuiltinKernelNode.error(prelude);
         }
         return receiver.scalarAtForRuntime((int) index, substring);
+    }
+
+    /**
+     * The private range extraction of {@code std:text}, which captures it and removes its
+     * bootstrap slot: {@code between(text, start, end)} answers the scalars at
+     * {@code [start, end)}. It is not a String message.
+     */
+    public static ProtosObjectValue createRangeFacility() {
+        ProtosObjectValue facility = new ProtosObjectValue(ProtosObjectValue.rootObject());
+        facility.createLocalSlot(
+                "between",
+                ProtosClosureValue.nativeClosure(
+                        ProtosBuiltinDeclaration.STANDARD_STRING_PROTOCOL_RANGE,
+                        ProtosStandardStringProtocol::range));
+        return facility.freeze();
+    }
+
+    private static Object range(ProtosActivation activation, List<?> supplied) {
+        requireArity(activation, supplied.size(), 3);
+        return range(activation.preludeOrNullForRuntime(),
+                supplied.get(0), supplied.get(1), supplied.get(2),
+                TruffleString.CodePointLengthNode.getUncached(),
+                TruffleString.SubstringNode.getUncached());
+    }
+
+    private static Object range(
+            ProtosPrelude prelude, Object text, Object start, Object end,
+            TruffleString.CodePointLengthNode length,
+            TruffleString.SubstringNode substring) {
+        ProtosStringValue string = requireStringReceiver(text, prelude);
+        long first = requireIndex(prelude, start);
+        long last = requireIndex(prelude, end);
+        if (first < 0 || first > last || last > string.scalarCountForRuntime(length)) {
+            throw ProtosBuiltinKernelNode.error(prelude);
+        }
+        return string.scalarRangeForRuntime((int) first, (int) last, substring);
     }
 
     static Object concatenateAll(

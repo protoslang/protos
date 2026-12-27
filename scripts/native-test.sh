@@ -290,6 +290,7 @@ regex_status=$?
 PROTOS_HOME="${root}" \
     "${native_bin}" \
     test --file "${root}/protos/tests/conformance/library/text/TextTest.protos" \
+    --file "${root}/protos/tests/conformance/bytes/mutation-and-growth.protos" \
     >"${text_log}" 2>&1
 text_status=$?
 

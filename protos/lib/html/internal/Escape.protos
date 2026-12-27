@@ -110,11 +110,8 @@ measure: (source, count, first, attribute) => {
 // follows it and therefore survives, even at the beginning.
 materialize: (source, count, first, attribute) => {
     output: Encoding.UTF8.encode("\u{feff}")
-    index: 0
-    while(index < first) {
-        output.add(source[index])
-        index = index + 1
-    }
+    output.addRange(source, 0, first)
+    index: first
     while(index < count) {
         octet: source[index]
         code: 0
@@ -123,12 +120,7 @@ materialize: (source, count, first, attribute) => {
             output.add(octet)
         } else {
             replaced: replacementOctets[code]
-            size: replaced.size()
-            position: 0
-            while(position < size) {
-                output.add(replaced[position])
-                position = position + 1
-            }
+            output.addRange(replaced, 0, replaced.size())
         }
         index = index + 1
     }

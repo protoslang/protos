@@ -3615,6 +3615,20 @@ function standardBytesAdd(receiver, value):
     appendOctet(bytes, octet)
     return value
 
+function standardBytesAddRange(receiver, source, start, end):
+    bytes = requireOpenBytesForResize(receiver)
+    octets = requireBytesReceiver(source)
+
+    if not isSemanticInteger(start) or not isSemanticInteger(end):
+        signal Error
+
+    if start < 0 or start > end or end > bytesOctetLength(octets):
+        signal Error
+
+    appended = snapshotBytesOctets(octets) at [start, end)
+    appendOctets(bytes, appended)
+    return receiver
+
 function standardBytesRemoveAt(receiver, index):
     bytes = requireOpenBytesForResize(receiver)
     i = requireBytesIndex(bytes, index)
@@ -3624,13 +3638,14 @@ function standardBytesRemoveAt(receiver, index):
     return removed
 ```
 
-`appendOctet` increases the logical octet length by exactly one.
+`appendOctet` increases the logical octet length by exactly one, and
+`appendOctets` by the number of appended octets.
 `removeOctetAndShiftLeft` decreases it by exactly one and preserves the relative
-order of all surviving octets. Neither operation exposes backing capacity,
+order of all surviving octets. None of these operations exposes backing capacity,
 native byte representation, or host array mechanics.
 
 The existing `standardBytesAtPut` remains replacement-only and never calls
-either resizing primitive.
+any resizing primitive.
 
 Standard Bytes iteration is conceptually:
 
@@ -3652,7 +3667,7 @@ standard Array and Map iteration. It runs before snapshot capture and invokes no
 callback.
 
 `snapshotBytesOctets` captures the logical octet values present at that point.
-Subsequent `atPut`, `add`, or `removeAt` does not rewrite the captured sequence.
+Subsequent `atPut`, `add`, `addRange`, or `removeAt` does not rewrite the captured sequence.
 An implementation may avoid a physical copy when it preserves exactly that
 observable snapshot behavior.
 
@@ -3662,7 +3677,7 @@ receiver itself. `newStandardBytes` creates fresh receiver-owned Bytes state and
 fresh identity.
 
 Closed Bytes permit existing-index replacement through the existing
-`standardBytesAtPut` contract but fail `add` and `removeAt`; frozen Bytes fail all
+`standardBytesAtPut` contract but fail `add`, `addRange` and `removeAt`; frozen Bytes fail all
 standard mutation. Read-only `size`, `at`, and `each` remain permitted.
 
 
