@@ -362,11 +362,22 @@ public final class ProtosPolyglotExecutionContext implements AutoCloseable {
                 .recognizeLexical(characters));
     }
 
+    /**
+     * Runs {@code action} entered in this Context. A thread already entered through this method, such
+     * as a carrier that runs a queued parallel job while its own job waits, runs the action directly:
+     * a Task started by the action waits through {@link com.oracle.truffle.api.TruffleContext#leaveAndEnter},
+     * which requires its thread to be entered exactly once.
+     */
     <T> T callEntered(Supplier<T> action) {
         Objects.requireNonNull(action, "action");
+        boolean alreadyEntered =
+                lifecycle.getReadHoldCount() != 0 && Context.getCurrent().equals(context);
         executionLock.lock();
         try {
             requireOpen();
+            if (alreadyEntered) {
+                return action.get();
+            }
             context.enter();
             Throwable failure = null;
             try {
