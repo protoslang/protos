@@ -1167,8 +1167,9 @@ final class ProtosI115MCompactLoweringTest {
             assertEquals(1, operations.size(), names.toString());
             int operation = operations.get(0);
             assertTrue(operation >= 2, "the indexed operation has two operands: " + names);
-            assertTrue(names.get(operation + 1).startsWith("pop"),
-                    "the operation's answer is discarded: " + names);
+            assertFalse(names.get(operation + 1).startsWith("pop")
+                            || names.get(operation + 1).startsWith("c.LoadAndClearTempLocal"),
+                    "the operation answers its value directly: " + names);
             assertTrue(names.get(operation - 2).startsWith("c.LoadScoped")
                             && names.get(operation - 1).startsWith("load.local"),
                     "the captured receiver and local index are loaded in order: " + names);

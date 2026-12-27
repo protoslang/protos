@@ -419,15 +419,6 @@ final class CanonicalToBytecodeLowerer {
      */
     private BytecodeLocal currentActivationLocal;
 
-    /**
-     * The expression most recently lowered as an indexed operation and the
-     * outcome local that operation cleared at its last use. Its owner omits
-     * its own clear of that local only when the expression it just emitted is
-     * this one, so the operation's release was the final write of the local.
-     */
-    private CanonicalExpression lastIndexedOutcomeReleaser;
-    private BytecodeLocal lastIndexedReleasedOutcome;
-
 
 
     /**
@@ -1509,7 +1500,6 @@ final class CanonicalToBytecodeLowerer {
                             builder.createLocal("sequenceResult", null);
 
                     beginStatement(builder, last);
-                    lastIndexedOutcomeReleaser = null;
 
                     boolean carrierTerminal =
                             (last instanceof CanonicalSend terminalSend
@@ -1552,12 +1542,7 @@ final class CanonicalToBytecodeLowerer {
 
                     endStatement(builder);
 
-                    emitClearComposedSequenceScratch(
-                            builder,
-                            sharedScratch,
-                            sharedScratch != null
-                                    && releasedChildResult(
-                                            last, sharedScratch.childResult()));
+                    emitClearComposedSequenceScratch(builder, sharedScratch);
 
                     builder.beginReturn();
                     builder.emitLoadLocal(result);
@@ -2985,10 +2970,9 @@ final class CanonicalToBytecodeLowerer {
             boolean clearScratch) {
         ComposedSequenceScratch scratch =
                 createComposedSequenceScratch(builder, expressions);
-        boolean childResultReleased =
-                emitDiscardedPrefix(builder, expressions, scratch, clearScratch);
+        emitDiscardedPrefix(builder, expressions, scratch, clearScratch);
         if (clearScratch) {
-            emitClearComposedSequenceScratch(builder, scratch, childResultReleased);
+            emitClearComposedSequenceScratch(builder, scratch);
         }
     }
 
@@ -2996,60 +2980,22 @@ final class CanonicalToBytecodeLowerer {
     private static void emitClearComposedSequenceScratch(
             ProtosBytecodeRootNodeGen.Builder builder,
             ComposedSequenceScratch scratch) {
-        emitClearComposedSequenceScratch(builder, scratch, false);
-    }
-
-    /*
-     * childResultReleased: the last producer of childResult already cleared
-     * it at its last use, so the owner does not clear it again.
-     */
-    private static void emitClearComposedSequenceScratch(
-            ProtosBytecodeRootNodeGen.Builder builder,
-            ComposedSequenceScratch scratch,
-            boolean childResultReleased) {
         if (scratch == null) {
             return;
         }
         builder.emitClearLocal(scratch.preparedCall());
-        if (!childResultReleased) {
-            builder.emitClearLocal(scratch.childResult());
-        }
+        builder.emitClearLocal(scratch.childResult());
         builder.emitClearLocal(scratch.resumeValue());
     }
 
-    /*
-     * Whether expression, just emitted, ended with an indexed operation
-     * that cleared childResult at its last use.
-     */
-    private boolean releasedChildResult(
-            CanonicalExpression expression, BytecodeLocal childResult) {
-        boolean indexed = expression instanceof CanonicalIndexedAssign
-                || (expression instanceof CanonicalSend send
-                        && (indexedProtocolSend(send) || isIndexedSizeSend(send)));
-        return indexed
-                && childResult != null
-                && lastIndexedOutcomeReleaser == expression
-                && lastIndexedReleasedOutcome == childResult;
-    }
-
-    private void noteIndexedOutcomeReleased(
-            CanonicalExpression expression, BytecodeLocal outcome) {
-        lastIndexedOutcomeReleaser = expression;
-        lastIndexedReleasedOutcome = outcome;
-    }
-
-    /*
-     * Returns whether the last emitted expression released childResult at
-     * its last use (see releasedChildResult).
-     */
-    private boolean emitDiscardedPrefix(
+    private void emitDiscardedPrefix(
             ProtosBytecodeRootNodeGen.Builder builder,
             java.util.List<CanonicalExpression> expressions,
             ComposedSequenceScratch scratch) {
-        return emitDiscardedPrefix(builder, expressions, scratch, true);
+        emitDiscardedPrefix(builder, expressions, scratch, true);
     }
 
-    private boolean emitDiscardedPrefix(
+    private void emitDiscardedPrefix(
             ProtosBytecodeRootNodeGen.Builder builder,
             java.util.List<CanonicalExpression> expressions,
             ComposedSequenceScratch scratch,
@@ -3061,14 +3007,11 @@ final class CanonicalToBytecodeLowerer {
         BytecodeLocal resumeValue =
                 scratch == null ? null : scratch.resumeValue();
         DiscardSink sink = null;
-        CanonicalExpression lastEmitted = null;
 
         for (CanonicalExpression expression : expressions) {
             if (isEliminableControl(expression)) {
                 continue;
             }
-            lastIndexedOutcomeReleaser = null;
-            lastEmitted = expression;
 
             // A discarded module binding whose RHS is a Closure has
             // one source-visible effect: create the named binding.
@@ -3141,7 +3084,6 @@ final class CanonicalToBytecodeLowerer {
         if (sink != null && clearSink) {
             sink.emitClear(builder);
         }
-        return lastEmitted != null && releasedChildResult(lastEmitted, childResult);
     }
 
     private void emitDiscardedScalarLocalRead(
@@ -3653,8 +3595,8 @@ final class CanonicalToBytecodeLowerer {
 
     /**
      * As above; when {@code stackResult} is set, {@code result} must be null
-     * and the completed outcome is left on the operand stack as the value of
-     * the emitted block, read and cleared once, for its consuming operation.
+     * and the operation's value is left on the operand stack as the value of
+     * the emitted block, for its consuming operation.
      */
     private void emitIndexedSend(
             ProtosBytecodeRootNodeGen.Builder builder,
@@ -3686,8 +3628,7 @@ final class CanonicalToBytecodeLowerer {
                     emitExpressionValue(
                             builder, argument, scratch, childResult, resumeValue, false);
                 }
-            }, result, childResult, resumeValue, primitiveCarrierResult, stackResult);
-            noteIndexedOutcomeReleased(send, childResult);
+            }, result, primitiveCarrierResult, stackResult);
             builder.endBlock();
             builder.endSourceSection();
             return;
@@ -3709,8 +3650,7 @@ final class CanonicalToBytecodeLowerer {
         }
         emitIndexedOperation(builder, send.message(),
                 () -> emitStagedIndexedOperands(builder, receiver, operands, null),
-                result, childResult, resumeValue, primitiveCarrierResult, stackResult);
-        noteIndexedOutcomeReleased(send, childResult);
+                result, primitiveCarrierResult, stackResult);
         builder.endBlock();
         builder.endSourceSection();
     }
@@ -3814,110 +3754,66 @@ final class CanonicalToBytecodeLowerer {
      * Protos order (receiver, then arguments), and owns the selection: its
      * standard specializations execute the standard Array/Bytes behavior
      * internally, and its fallback invokes any other selected behavior
-     * through the shared dispatcher. Only that invocation can suspend, so
-     * the result passes through the shared continuation composition before
-     * it is consumed; a resumption continues the selected invocation and
-     * never re-evaluates the operands or the selection. Like the fused
+     * through the shared dispatcher. Like the fused
      * numeric operations, the indexed operation carries no
      * {@link StandardTags.CallTag} of its own: it is located by the source
      * section of its send, and a selected invocation is located through the
-     * operation's stored bytecode index. The operation itself stores its
-     * complete result in {@code outcome}; its answer is discarded and no
-     * separate store follows it. {@code result} receives the
+     * operation's stored bytecode index. {@code result} receives the
      * selected result (for an explicit {@code atPut}, the selected method's
-     * result); a null {@code result} discards it.
+     * result); a null {@code result} discards it, unless {@code stackResult}
+     * leaves it on the operand stack.
      */
     private void emitIndexedOperation(
             ProtosBytecodeRootNodeGen.Builder builder,
             String selector,
             Runnable operands,
             BytecodeLocal result,
-            BytecodeLocal outcome,
-            BytecodeLocal resumeValue,
-            boolean primitiveCarrierResult) {
-        emitIndexedOperation(builder, selector, operands, result, outcome,
-                resumeValue, primitiveCarrierResult, false);
-    }
-
-    /**
-     * As above; when {@code stackResult} is set, the completed outcome is
-     * left on the operand stack instead of being stored or discarded.
-     */
-    private void emitIndexedOperation(
-            ProtosBytecodeRootNodeGen.Builder builder,
-            String selector,
-            Runnable operands,
-            BytecodeLocal result,
-            BytecodeLocal outcome,
-            BytecodeLocal resumeValue,
             boolean primitiveCarrierResult,
             boolean stackResult) {
-        Runnable operation = switch (selector) {
-            case "at" -> () -> {
-                builder.beginBinarySubscript(outcome);
-                operands.run();
-                builder.endBinarySubscript();
-            };
-            case "atPut" -> () -> {
-                builder.beginSetItem(outcome);
-                operands.run();
-                builder.endSetItem();
-            };
-            case "size" -> () -> {
-                builder.beginGetLen(outcome);
-                operands.run();
-                builder.endGetLen();
-            };
-            default -> throw new AssertionError(
-                    "Not an indexed selector: " + selector);
-        };
-        emitComposedIndexedOperation(builder, operation, result, outcome, resumeValue,
-                primitiveCarrierResult, stackResult);
-    }
-
-    /**
-     * The result consumption shared by every indexed operation form:
-     * {@code operation} emits one indexed operation that stores its complete
-     * result in {@code outcome}.
-     */
-    private void emitComposedIndexedOperation(
-            ProtosBytecodeRootNodeGen.Builder builder,
-            Runnable operation,
-            BytecodeLocal result,
-            BytecodeLocal outcome,
-            BytecodeLocal resumeValue,
-            boolean primitiveCarrierResult,
-            boolean stackResult) {
-
-        // The operation stores its complete result in outcome; its answer is discarded.
         currentRootEmittedContinuationPath = true;
-        builder.beginBlock();
-        operation.run();
-        builder.beginBlock();
-        builder.endBlock();
-        builder.endBlock();
-
         if (stackResult) {
-            // The completed outcome is read and cleared once, as the consumer's operand.
-            if (primitiveCarrierResult) {
-                builder.emitLoadAndClearTempLocal(outcome);
-            } else {
-                builder.beginMaterializePrimitiveNumericCarrier(true);
-                builder.emitLoadAndClearTempLocal(outcome);
-                builder.endMaterializePrimitiveNumericCarrier();
-            }
+            emitIndexedOperationValue(builder, selector, operands, primitiveCarrierResult);
         } else if (result == null) {
-            builder.emitClearLocal(outcome);
-        } else if (primitiveCarrierResult) {
-            builder.beginStoreLocal(result);
-            builder.emitLoadAndClearTempLocal(outcome);
-            builder.endStoreLocal();
+            emitIndexedOperationValue(builder, selector, operands, true);
+            // An empty last child: the enclosing block has no value and drops this one.
+            builder.beginBlock();
+            builder.endBlock();
         } else {
             builder.beginStoreLocal(result);
-            builder.beginMaterializePrimitiveNumericCarrier(true);
-            builder.emitLoadAndClearTempLocal(outcome);
-            builder.endMaterializePrimitiveNumericCarrier();
+            emitIndexedOperationValue(builder, selector, operands, primitiveCarrierResult);
             builder.endStoreLocal();
+        }
+    }
+
+    private static void emitIndexedOperationValue(
+            ProtosBytecodeRootNodeGen.Builder builder,
+            String selector,
+            Runnable operands,
+            boolean primitiveCarrierResult) {
+        if (!primitiveCarrierResult) {
+            builder.beginMaterializePrimitiveNumericCarrier(true);
+        }
+        switch (selector) {
+            case "at" -> {
+                builder.beginBinarySubscript();
+                operands.run();
+                builder.endBinarySubscript();
+            }
+            case "atPut" -> {
+                builder.beginSetItem();
+                operands.run();
+                builder.endSetItem();
+            }
+            case "size" -> {
+                builder.beginGetLen();
+                operands.run();
+                builder.endGetLen();
+            }
+            default -> throw new AssertionError(
+                    "Not an indexed selector: " + selector);
+        }
+        if (!primitiveCarrierResult) {
+            builder.endMaterializePrimitiveNumericCarrier();
         }
     }
 
@@ -6489,8 +6385,7 @@ final class CanonicalToBytecodeLowerer {
                             preparedCall, childResult, resumeValue, false);
                     emitExpressionValue(builder, assign.value(),
                             preparedCall, childResult, resumeValue, false);
-                }, null, childResult, resumeValue, false);
-                noteIndexedOutcomeReleased(assign, childResult);
+                }, null, false, false);
                 builder.endBlock();
                 builder.endSourceSection();
                 return;
@@ -6506,8 +6401,7 @@ final class CanonicalToBytecodeLowerer {
                 builder.emitLoadStackValue(receiverValue);
                 builder.emitLoadStackValue(indexValue);
                 builder.emitLoadStackValue(rhsValue);
-            }, null, childResult, resumeValue, false);
-            noteIndexedOutcomeReleased(assign, childResult);
+            }, null, false, false);
             builder.beginStoreLocal(result);
             builder.emitLoadStackValue(rhsValue);
             builder.endStoreLocal();
@@ -6539,8 +6433,7 @@ final class CanonicalToBytecodeLowerer {
                 () -> emitStagedIndexedOperands(
                         builder, receiver, java.util.List.of(index, value),
                         result != null ? value : null),
-                null, childResult, resumeValue, false);
-        noteIndexedOutcomeReleased(assign, childResult);
+                null, false, false);
 
         if (result != null) {
             builder.beginStoreLocal(result);
