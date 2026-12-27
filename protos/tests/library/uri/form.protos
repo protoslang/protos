@@ -1,0 +1,69 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! Public contract of std:uri/form (D323-B).
+Assertions: import("std:test/assertions")
+Test: import("std:test/test")
+Form: import("std:uri/form")
+Uri: import("std:uri")
+
+rejects: (body) => {
+    error: Assertions.signals(Error, body)
+    Assertions.require(error.parent() === Error)
+}
+
+tests: [
+    Test("the module has exactly one operation", () => {
+        Assertions.require(Form.slotNames().size() == 1)
+        Assertions.require(Form.hasSlot("encode"))
+    }),
+    Test("parameters keep their order and repeated names", () => {
+        Assertions.require(Form.encode([["b", "2"], ["a", "1"], ["b", "3"]]) == "b=2&a=1&b=3")
+        Assertions.require(Form.encode([["service", "ghcr.io"], ["scope", "repository:a/b:pull"]]) ==
+            "service=ghcr.io&scope=repository%3Aa%2Fb%3Apull")
+    }),
+    Test("empty parameters", () => {
+        Assertions.require(Form.encode([]) == "")
+        Assertions.require(Form.encode([["", ""]]) == "=")
+        Assertions.require(Form.encode([["a", ""], ["", "b"]]) == "a=&=b")
+    }),
+    Test("the ASCII characters that stay", () => {
+        kept: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789*-._"
+        Assertions.require(Form.encode([[kept, kept]]) == kept + "=" + kept)
+    }),
+    Test("a space is a plus sign and other ASCII is escaped", () => {
+        Assertions.require(Form.encode([["a b", " +"]]) == "a+b=+%2B")
+        Assertions.require(Form.encode([["q", "!\"#$%&'(),/:;<=>?@[\\]^`{|}~"]]) ==
+            "q=%21%22%23%24%25%26%27%28%29%2C%2F%3A%3B%3C%3D%3E%3F%40%5B%5C%5D%5E%60%7B%7C%7D%7E")
+        Assertions.require(Form.encode([["q", "\u{0}\r\n\u{7F}"]]) == "q=%00%0D%0A%7F")
+    }),
+    Test("other text is escaped as UTF-8", () => {
+        Assertions.require(Form.encode([["é", "中\u{1F600}"]]) == "%C3%A9=%E4%B8%AD%F0%9F%98%80")
+    }),
+    Test("the result is a query of std:uri", () => {
+        query: Form.encode([["q", "a b&c=d?"], ["lang", "español"]])
+        reference: Uri.parse("https://example.com/search?" + query)
+        Assertions.require(reference.query == query)
+        Assertions.require(Uri.format(reference) == "https://example.com/search?" + query)
+    }),
+    Test("anything else is rejected without conversion", () => {
+        for(value in [null, "a=b", 1, {}, Map(), ["a", "b"], [["a"]], [["a", "b", "c"]], [[]], [null],
+                [["a", 1]], [[1, "a"]], [["a", null]], [["a", true]], [["a", "b"], ["c"]]]) {
+            rejects(() => { Form.encode(value) })
+        }
+        null
+    })
+]
+tests.freeze()

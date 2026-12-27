@@ -16,7 +16,56 @@
 Assertions: import("std:test/assertions")
 Test: import("std:test/test")
 
+// The reason of a rejected specification.
+reason: (body) => {
+    error: Assertions.signals(Error, body)
+    Assertions.require(error.parent() === Error)
+    error.message
+}
+
 tests: [
+    Test("a rejected specification gives its reason", () => {
+        CommandLine: import("std:cli/command_line")
+        jobs: (long, short) => {
+            CommandLine.option(key: "jobs", long: long, short: short, minValues: 1, maxValues: 1,
+                minOccurrences: 0, maxOccurrences: 1, valueName: "N", help: null)
+        }
+        command: (name, options, subcommands) => {
+            {
+                name: name
+                help: null
+                options: options
+                positionals: []
+                subcommands: subcommands
+            }
+        }
+
+        Assertions.require(reason(() => { jobs("max_jobs", null) }) ==
+            "option jobs: long \"max_jobs\" must be an ASCII letter followed by ASCII letters, digits or -")
+        Assertions.require(reason(() => { jobs("jobs", "jj") }) ==
+            "option jobs: short \"jj\" must be one ASCII letter or digit")
+        Assertions.require(reason(() => { jobs(null, null) }) ==
+            "option jobs: long and short must not both be null")
+        Assertions.require(reason(() => { CommandLine.option(key: "jobs") }) == "option: long is missing")
+        Assertions.require(reason(() => {
+            CommandLine.positional(key: "file", minOccurrences: 2, maxOccurrences: 1, valueName: "FILE", help: null)
+        }) == "positional file: minOccurrences must be 0 or 1")
+        Assertions.require(reason(() => { CommandLine.command(command("1tool", [], [])) }) ==
+            "command: name \"1tool\" must be an ASCII letter followed by ASCII letters, digits or -")
+        Assertions.require(reason(() => {
+            CommandLine.command(command("tool", [jobs("jobs", null), jobs("other", null)], []))
+        }) == "command tool: two options have the key jobs")
+        Assertions.require(reason(() => {
+            CommandLine.command(command("tool", [], [command("run", [], []), command("run", [], [])]))
+        }) == "command tool: two subcommands have the name run")
+        Assertions.require(reason(() => { CommandLine.parse({}, []) }) ==
+            "specification: it must be the result of command")
+        Assertions.require(reason(() => { CommandLine.renderHelp({}, []) }) ==
+            "specification: it must be the result of command")
+
+        // The admitted limits of the two rules.
+        Assertions.require(jobs("Max-jobs-2-", "2").long == "Max-jobs-2-")
+    }),
     Test("source composition keeps initializer facilities private", () => {
         CommandLine: import("std:cli/command_line")
         for(name in Array("_commandLineNormalizers", "_commandLineArrayBuilderFactory",

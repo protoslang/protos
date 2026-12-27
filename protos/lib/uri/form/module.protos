@@ -1,0 +1,74 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! URL parameters as `application/x-www-form-urlencoded` text, by the WHATWG
+//! URL rules. It needs no authority and is independent of `std:uri`, whose
+//! `query` component admits the result.
+
+Characters: import("../internal/Characters.protos")
+
+hexDigits: Encoding.Latin1.encode("0123456789ABCDEF")
+
+appendEncoded: (output, text) => {
+    String.recognizes(text).ifFalse(() => {
+        Error().signal()
+    })
+    for(octet in Encoding.UTF8.encode(text)) {
+        // `*`, `-`, `.` and `_` stay besides letters and digits; `~` does not.
+        kept: Characters.isAlpha(octet) || Characters.isDigit(octet) ||
+            (octet == 42) || (octet == 45) || (octet == 46) || (octet == 95)
+        if(kept) {
+            output.add(octet)
+        } else {
+            if(octet == 32) {
+                output.add(43)
+            } else {
+                output.add(37)
+                output.add(hexDigits[octet >> 4])
+                output.add(hexDigits[octet & 15])
+            }
+        }
+    }
+}
+
+/// Answers `name=value` for each `[name, value]` Array of two Strings in the
+/// Array `parameters`, joined with `&`. Order and repeated names are kept, and
+/// an empty Array answers `""`. ASCII letters, digits and `*-._` stay, a space
+/// is `+`, and every other UTF-8 octet is `%` and two uppercase hexadecimal
+/// digits. The result has no `?`. Any other argument signals an Error; no value
+/// is converted to text.
+this.encode: (parameters) => {
+    Array.recognizes(parameters).ifFalse(() => {
+        Error().signal()
+    })
+    output: Encoding.UTF8.encode("")
+    first: true
+    for(parameter in parameters) {
+        Array.recognizes(parameter).ifFalse(() => {
+            Error().signal()
+        })
+        if(parameter.size() != 2) {
+            Error().signal()
+        }
+        if(!first) {
+            output.add(38)
+        }
+        first = false
+        appendEncoded(output, parameter[0])
+        output.add(61)
+        appendEncoded(output, parameter[1])
+    }
+    Encoding.Latin1.decode(output)
+}

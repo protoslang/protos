@@ -65,6 +65,30 @@ Uri.format(Uri.resolve(base, Uri.parse("?page=3")))     // .../catalog/pens/inde
 Uri.format(Uri.resolve(base, Uri.parse("#top")))        // ...index.html?page=2#top
 ```
 
+## URL parameters
+
+`std:uri` treats a query as text. The separate module `std:uri/form` writes that
+text from names and values:
+
+```protos
+Form: import("std:uri/form")
+
+query: Form.encode([["q", "blue pens"], ["lang", "es"], ["tag", "a&b"]])
+// "q=blue+pens&lang=es&tag=a%26b"
+Uri.parse("https://shop.example.com/search?" + query)
+```
+
+`Form.encode` takes an Array of `[name, value]` Arrays of two Strings. It keeps
+their order and repeated names, and an empty Array answers `""`. The result has no
+`?`. ASCII letters, digits and `*-._` stay as they are, a space becomes `+`, and
+every other UTF-8 byte becomes `%` and two hexadecimal digits: these are the
+WHATWG `application/x-www-form-urlencoded` rules. A value that is not a String
+signals an Error, so convert Integers first with
+[`Text.decimal`](text.md#text-operations).
+
+The `+` for a space is correct only in parameters. Do not use this module for a
+path segment. There is no operation to decode parameters.
+
 ## Boundaries and other policies
 
 Resolution answers a syntactically valid reference, nothing more. Other

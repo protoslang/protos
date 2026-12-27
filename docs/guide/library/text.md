@@ -186,6 +186,24 @@ separate protected-header/payload limits and authentication; see
 [the strict JWT guide](jwt.md) and
 [the normative codec contract](../../../spec/encoding/BASE64URL.md).
 
+## Standard Base64 codec
+
+`std:text/base64` has the same two operations with the standard alphabet, which
+uses `+` and `/`, and with `=` padding. Use it where a protocol asks for plain
+Base64, such as HTTP Basic credentials:
+
+```protos
+Base64: import("std:text/base64")
+Base64.encode(Encoding.UTF8.encode("user:secret")) // "dXNlcjpzZWNyZXQ="
+Encoding.UTF8.decode(Base64.decode("SGVsbG8="))    // "Hello"
+```
+
+`decode` accepts only what `encode` writes. Line breaks, spaces, `-`, `_`, missing
+or extra padding and nonzero unused final bits signal an `Error`; remove line
+breaks before decoding text that has them. Base64 does not protect its content:
+anyone can decode it. See
+[the normative codec contract](../../../spec/encoding/BASE64.md).
+
 ## JVM and Native
 
 All `std:text` modules behave identically on both distributions. Neither

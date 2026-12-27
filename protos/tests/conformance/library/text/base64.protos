@@ -1,0 +1,118 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! Public contract of std:text/base64 (D323-B).
+Assertions: import("std:test/assertions")
+Test: import("std:test/test")
+Base64: import("std:text/base64")
+
+octets: (values) => {
+    result: Encoding.UTF8.encode("")
+    for(value in values) { result.add(value) }
+    result
+}
+
+same: (left, right) => {
+    equal: left.size() == right.size()
+    index: 0
+    while(equal && (index < left.size())) {
+        if(left[index] != right[index]) { equal = false }
+        index = index + 1
+    }
+    equal
+}
+
+rejects: (body) => {
+    error: Assertions.signals(Error, body)
+    Assertions.require(error.parent() === Error)
+}
+
+// RFC 4648 section 10.
+vectors: [
+    ["", ""],
+    ["f", "Zg=="],
+    ["fo", "Zm8="],
+    ["foo", "Zm9v"],
+    ["foob", "Zm9vYg=="],
+    ["fooba", "Zm9vYmE="],
+    ["foobar", "Zm9vYmFy"]
+]
+
+tests: [
+    Test("the module has exactly two operations", () => {
+        Assertions.require(Base64.slotNames().size() == 2)
+        Assertions.require(Base64.hasSlot("encode") && Base64.hasSlot("decode"))
+    }),
+    Test("RFC 4648 vectors", () => {
+        for(vector in vectors) {
+            Assertions.require(Base64.encode(Encoding.UTF8.encode(vector[0])) == vector[1])
+            Assertions.require(same(Base64.decode(vector[1]), Encoding.UTF8.encode(vector[0])))
+        }
+        null
+    }),
+    Test("the standard alphabet", () => {
+        source: octets([251, 255, 254, 251, 255])
+        Assertions.require(Base64.encode(source) == "+//++/8=")
+        Assertions.require(same(Base64.decode("+//++/8="), source))
+    }),
+    Test("all octets return, without line breaks", () => {
+        source: octets([])
+        index: 0
+        while(index < 256) {
+            source.add(index)
+            index = index + 1
+        }
+        text: Base64.encode(source)
+        Assertions.require(text.size() == 344)
+        Assertions.require(same(Base64.decode(text), source))
+        Assertions.require(source.size() == 256)
+    }),
+    Test("decoded Bytes are fresh and open", () => {
+        first: Base64.decode("AA==")
+        second: Base64.decode("AA==")
+        first.add(1)
+        Assertions.require((first.size() == 2) && (second.size() == 1))
+    }),
+    Test("missing, extra and misplaced padding", () => {
+        for(text in ["Zg", "Zg=", "Zm8", "Zg===", "Zm9v=", "Zm9v====", "=", "==", "====", "Z===",
+                "Zg==Zg==", "Zm=v", "=Zm9", "Zg=A"]) {
+            rejects(() => { Base64.decode(text) })
+        }
+        null
+    }),
+    Test("nonzero final bits", () => {
+        for(text in ["Zh==", "Zm9=", "/x==", "//9="]) {
+            rejects(() => { Base64.decode(text) })
+        }
+        null
+    }),
+    Test("characters outside the alphabet", () => {
+        for(text in ["-_-_", "Zm9-", "Zm9_", "Zm 9", "Zg==\n", "Zm9v\r\n", "Zm9v\nZm9v", "\tZm9", " Zg=",
+                "Zm9.", "éé", "中Z", "\u{1F600}", "\u{0}Zg="]) {
+            rejects(() => { Base64.decode(text) })
+        }
+        null
+    }),
+    Test("arguments of another type", () => {
+        for(value in [null, true, 1, "Zg==", ["Zg=="], {}]) {
+            rejects(() => { Base64.encode(value) })
+        }
+        for(value in [null, true, 1, ["Zg=="], {}, Encoding.UTF8.encode("Zg==")]) {
+            rejects(() => { Base64.decode(value) })
+        }
+        null
+    })
+]
+tests.freeze()

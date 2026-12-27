@@ -21,6 +21,7 @@
 // does not make a URI safe to use in HTML, HTTP or a filesystem.
 
 Uri: import("std:uri")
+Form: import("std:uri/form")
 
 page: Uri.parse("https://docs.example.com/guide/start.html?lang=en#install")
 print(page.scheme)                  // https
@@ -57,6 +58,12 @@ print(Error.handle(
     () => { Uri.resolve(page, relative); "accepted" },
     (error) => { "fragment-bearing base rejected" }
 ))
+
+// A query is plain text for std:uri. std:uri/form writes it from an Array of
+// names and values, and escapes the characters that would divide it.
+query: Form.encode([["q", "blue pens"], ["tag", "a&b"], ["tag", "ñ"]])
+print(query)                            // q=blue+pens&tag=a%26b&tag=%C3%B1
+print(Uri.parse("https://docs.example.com/search?" + query).query == query)   // true
 
 // Invalid input is rejected.
 print(Error.handle(

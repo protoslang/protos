@@ -8,7 +8,7 @@ Normative I/O-domain semantics are defined in `io/IO_CORE.md`. The independently
 Normative semantic-domain ownership is modularized under `semantics/`: `OBJECT_MODEL.md`, `EXECUTION_AND_CONTROL.md`, `CALLABLES.md`, `MODULES.md`, `ERRORS.md`, `VALUES_AND_COLLECTIONS.md`, `MATCHING.md`, and `CRYPTO.md` (ordinary Standard Library HMAC-SHA256; not Core or I/O). Compatibility headings retained in this document are navigation only.
 
 
-The independently importable Standard Library `std:auth/jwt` is normatively owned by [`auth/JWT.md`](auth/JWT.md); reusable canonical `std:text/base64url` is owned by [`encoding/BASE64URL.md`](encoding/BASE64URL.md). Neither adds Core or Prelude bindings.
+The independently importable Standard Library `std:auth/jwt` is normatively owned by [`auth/JWT.md`](auth/JWT.md); reusable canonical `std:text/base64url` is owned by [`encoding/BASE64URL.md`](encoding/BASE64URL.md), and its padded standard form `std:text/base64` by [`encoding/BASE64.md`](encoding/BASE64.md). None of them adds Core or Prelude bindings.
 
 The ordinary Standard Library `std:sqlite` is normatively owned by
 [`semantics/SQLITE.md`](semantics/SQLITE.md); it introduces neither a new Core

@@ -15,135 +15,52 @@
 
 //! Private command-line normalizers implementation.
 
+Checks: import("./Checks.protos")
+
 create: () => {
     /// Canonicalizes one option descriptor into a fresh frozen OptionSpec record.
     normalizeOption: (descriptor) => {
-        required: (name) => {
-            descriptor.hasSlot(name).ifFalse(() => {
-                fail()
-            })
-            descriptor.slotValue(name)
-        }
+        subject: "option"
+        required: (field) => Checks.required(subject, descriptor, field)
 
-        validateString: (value) => {
-            String.recognizes(value).ifFalse(() => {
-                fail()
-            })
-            value
-        }
-
-        validateNonEmptyString: (value) => {
-            validateString(value)
-            if(value == "") {
-                fail()
-            }
-            value
-        }
-
-        validateOptionalString: (value) => {
-            (value === null).ifFalse(() => {
-                validateString(value)
-            })
-            value
-        }
-
-        isAlpha: (octet) => {
-            ((octet >= 65) && (octet <= 90)) ||
-                ((octet >= 97) && (octet <= 122))
-        }
-
-        isDigit: (octet) => {
-            (octet >= 48) && (octet <= 57)
-        }
-
-        validateLongName: (value) => {
-            validateString(value)
-            source: Encoding.UTF8.encode(value)
-            if(source.size() == 0) {
-                fail()
-            }
-            isAlpha(source[0]).ifFalse(() => {
-                fail()
-            })
-            index: 1
-            while(index < source.size()) {
-                octet: source[index]
-                allowed: isAlpha(octet) || isDigit(octet) || (octet == 45)
-                allowed.ifFalse(() => {
-                    fail()
-                })
-                index = index + 1
-            }
-            value
-        }
-
-        validateShortName: (value) => {
-            validateString(value)
-            source: Encoding.UTF8.encode(value)
-            (source.size() == 1).ifFalse(() => {
-                fail()
-            })
-            (isAlpha(source[0]) || isDigit(source[0])).ifFalse(() => {
-                fail()
-            })
-            value
-        }
-
-        validateInteger: (value) => {
-            Integer.recognizes(value).ifFalse(() => {
-                fail()
-            })
-            value
-        }
-
-        keyValue: validateNonEmptyString(required("key"))
+        keyValue: Checks.nonEmptyString(subject, "key", required("key"))
+        subject = "option " + keyValue
         longValue: required("long")
         shortValue: required("short")
-        minValuesValue: validateInteger(required("minValues"))
-        maxValuesValue: validateInteger(required("maxValues"))
-        minOccurrencesValue: validateInteger(required("minOccurrences"))
+        minValuesValue: Checks.integer(subject, "minValues", required("minValues"))
+        maxValuesValue: Checks.integer(subject, "maxValues", required("maxValues"))
+        minOccurrencesValue: Checks.integer(subject, "minOccurrences", required("minOccurrences"))
         maxOccurrencesValue: required("maxOccurrences")
-        valueNameValue: validateOptionalString(required("valueName"))
-        helpValue: validateOptionalString(required("help"))
+        valueNameValue: Checks.optionalString(subject, "valueName", required("valueName"))
+        helpValue: Checks.optionalString(subject, "help", required("help"))
 
         (longValue === null).ifFalse(() => {
-            validateLongName(longValue)
+            Checks.name(subject, "long", longValue)
         })
         (shortValue === null).ifFalse(() => {
-            validateShortName(shortValue)
+            Checks.shortName(subject, "short", shortValue)
         })
         if((longValue === null) && (shortValue === null)) {
-            fail()
+            Checks.reject(subject, "long and short must not both be null")
         }
 
         validValueCardinality: ((minValuesValue == 0) && (maxValuesValue == 0)) ||
             ((minValuesValue == 1) && (maxValuesValue == 1))
         validValueCardinality.ifFalse(() => {
-            fail()
+            Checks.reject(subject, "minValues and maxValues must both be 0 or both be 1")
         })
 
         if(maxValuesValue == 0) {
             (valueNameValue === null).ifFalse(() => {
-                fail()
+                Checks.reject(subject, "valueName must be null for an option without a value")
             })
         }
 
         if(maxValuesValue == 1) {
-            if(valueNameValue === null) {
-                fail()
-            }
-            validateNonEmptyString(valueNameValue)
+            Checks.nonEmptyString(subject, "valueName", valueNameValue)
         }
 
-        ((minOccurrencesValue == 0) || (minOccurrencesValue == 1)).ifFalse(() => {
-            fail()
-        })
-        (maxOccurrencesValue === null).ifFalse(() => {
-            validateInteger(maxOccurrencesValue)
-            (maxOccurrencesValue == 1).ifFalse(() => {
-                fail()
-            })
-        })
+        Checks.occurrences(subject, minOccurrencesValue, maxOccurrencesValue)
 
         canonical: {
             kind: "option"
@@ -163,57 +80,17 @@ create: () => {
 
     /// Canonicalizes one positional descriptor into a fresh frozen PositionalSpec record.
     normalizePositional: (descriptor) => {
-        required: (name) => {
-            descriptor.hasSlot(name).ifFalse(() => {
-                fail()
-            })
-            descriptor.slotValue(name)
-        }
+        subject: "positional"
+        required: (field) => Checks.required(subject, descriptor, field)
 
-        validateString: (value) => {
-            String.recognizes(value).ifFalse(() => {
-                fail()
-            })
-            value
-        }
-
-        validateNonEmptyString: (value) => {
-            validateString(value)
-            if(value == "") {
-                fail()
-            }
-            value
-        }
-
-        validateOptionalString: (value) => {
-            (value === null).ifFalse(() => {
-                validateString(value)
-            })
-            value
-        }
-
-        validateInteger: (value) => {
-            Integer.recognizes(value).ifFalse(() => {
-                fail()
-            })
-            value
-        }
-
-        keyValue: validateNonEmptyString(required("key"))
-        minOccurrencesValue: validateInteger(required("minOccurrences"))
+        keyValue: Checks.nonEmptyString(subject, "key", required("key"))
+        subject = "positional " + keyValue
+        minOccurrencesValue: Checks.integer(subject, "minOccurrences", required("minOccurrences"))
         maxOccurrencesValue: required("maxOccurrences")
-        valueNameValue: validateNonEmptyString(required("valueName"))
-        helpValue: validateOptionalString(required("help"))
+        valueNameValue: Checks.nonEmptyString(subject, "valueName", required("valueName"))
+        helpValue: Checks.optionalString(subject, "help", required("help"))
 
-        ((minOccurrencesValue == 0) || (minOccurrencesValue == 1)).ifFalse(() => {
-            fail()
-        })
-        (maxOccurrencesValue === null).ifFalse(() => {
-            validateInteger(maxOccurrencesValue)
-            (maxOccurrencesValue == 1).ifFalse(() => {
-                fail()
-            })
-        })
+        Checks.occurrences(subject, minOccurrencesValue, maxOccurrencesValue)
 
         canonical: {
             kind: "positional"
