@@ -8242,8 +8242,33 @@ final class CanonicalToBytecodeLowerer {
             emitLoopBody(builder, staging, control.bodyPosition,
                     valueUsed ? result : null, primitiveCarrierResult);
         }
+        if (isLargeLoopBody(staging, control.bodyPosition)) {
+            emitClearOperandSlots(builder);
+        }
         builder.endBlock();
         builder.endWhile();
+    }
+
+    /* Operand slots a loop clears before it branches back. */
+    private static final int LOOP_CLEARED_OPERAND_SLOTS = 4;
+
+    /* Canonical expressions from which a literal loop body is large. */
+    private static final int LARGE_LOOP_BODY_SIZE = 200;
+
+    /* Clearing costs a small loop more than a rejected compilation of it. */
+    private static boolean isLargeLoopBody(ControlOperands staging, int position) {
+        return staging.inline().get(position)
+                && staging.operands().get(position) instanceof CanonicalClosure body
+                && CanonicalExpressionSize.isAtLeast(body.body(), LARGE_LOOP_BODY_SIZE);
+    }
+
+    /* Leaves the operand slots above the loop clear at its backward branch. */
+    private static void emitClearOperandSlots(ProtosBytecodeRootNodeGen.Builder builder) {
+        builder.beginClearOperandSlots();
+        for (int slot = 0; slot < LOOP_CLEARED_OPERAND_SLOTS; slot++) {
+            builder.emitLoadNull();
+        }
+        builder.endClearOperandSlots();
     }
 
     /* a loop body stores its value only for a consumed loop. */

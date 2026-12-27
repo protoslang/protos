@@ -6575,6 +6575,20 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
     }
 
     /**
+     * Consumes its operands without effect. A loop ends its body with this
+     * operation over nulls, so the operand slots it covers are clear at every
+     * backward branch. The interpreter leaves consumed primitive operands in
+     * their slots, and on-stack replacement rejects compiled code when the tag
+     * of any slot differs from the one seen when compilation was requested.
+     */
+    @Operation(storeBytecodeIndex = false)
+    public static final class ClearOperandSlots {
+        @Specialization
+        public static void perform(@Variadic Object[] ignored) {
+        }
+    }
+
+    /**
      * Attribute read, with a signed-64 {@code long} specialization.
      *
      * The cached specializations read the receiver's own property through a
