@@ -17,6 +17,12 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.8
+
+- `I230`: updated the released Protos in the development image to 0.5.7, so
+  repository automation can use its libraries and its cache of prepared code, and
+  added `zip`, so that automation can write archives.
+
 ## 0.5.7
 
 - Assignments to module variables use a cached property write instead of a
