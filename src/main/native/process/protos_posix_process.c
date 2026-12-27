@@ -472,6 +472,22 @@ protos_process_poll(protos_process *process, int32_t *status)
     return result;
 }
 
+/*
+ * Blocks until the child `pid` can be observed as exited, without reaping it, and
+ * answers 0 or -errno. It uses no per-child state, because another thread may
+ * observe the exit and release that state meanwhile; no such child is then also 0.
+ */
+int32_t
+protos_process_await_exit(int32_t pid)
+{
+    siginfo_t info;
+    int answered;
+    do {
+        answered = waitid(P_PID, (id_t) pid, &info, WEXITED | WNOWAIT);
+    } while (answered < 0 && errno == EINTR);
+    return answered < 0 && errno != ECHILD ? -errno : 0;
+}
+
 int32_t
 protos_process_signal(protos_process *process, int32_t signal_number)
 {
