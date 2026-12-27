@@ -17,6 +17,13 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.26
+
+- `I230`: the directory file limit and the generators of the TOML and Markdown
+  data run on the published Protos, from `scripts/automation/`. Their Python
+  versions are removed, as are the ports of scripts that stay in Python. `make
+  check` needs the released `protos` of the development image.
+
 ## 0.5.25
 
 - `I230`: CI jobs that run in the shared image use the one that contains the
