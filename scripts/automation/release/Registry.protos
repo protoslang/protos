@@ -76,9 +76,34 @@ lowered: (text) => {
     result
 }
 
+// The certificates of the authorities that the system trusts, on Oracle Linux and
+// on Debian. A Native Protos has no Java certificates, and `Trust.system()` has no
+// adapter yet.
+certificateFiles: ["/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/certs/ca-certificates.crt"]
+
+/// Answers the trust in the certificate authorities of the system. `files` are
+/// those of `common/HostFiles`.
+systemTrust: (files) => {
+    path: null
+    for(candidate in certificateFiles) {
+        if((path === null) && files.exists(candidate)) {
+            path = candidate
+        }
+    }
+    if(path === null) {
+        Failures.fail("the system has no file of trusted certificates")
+    }
+    blocks: Text.split(files.read(files.resolve(path)), "-----BEGIN CERTIFICATE-----")
+    Trust.anchors(Arrays.map(Arrays.drop(blocks, 1), (block) => {
+        encoded: Text.splitFirst(block, "-----END CERTIFICATE-----")[0]
+        Base64.decode(Text.join(Text.lines(encoded), ""))
+    }))
+}
+
 /// Answers a client. The Object `authorities` has the grants `network` and
-/// `resolver`. `credentials` has `name` and `token`; it is null for a consumer
-/// without credentials, which only uses anonymous tokens that it asks for.
+/// `resolver`, and the `trust` in the servers. `credentials` has `name` and
+/// `token`; it is null for a consumer without credentials, which only uses
+/// anonymous tokens that it asks for.
 /// `prefix` starts the messages of the failures.
 ///
 /// - `resolve(tag)` answers the digest of the manifest of a tag, or null. The
@@ -114,7 +139,7 @@ open: (authorities, credentials, prefix) => {
                     { maxResponseBodyBytes: 2147483647 },
                     network: authorities.network,
                     resolver: authorities.resolver,
-                    trust: Trust.javaCacerts()
+                    trust: authorities.trust
                 ).value()
             },
             (error) => { null }

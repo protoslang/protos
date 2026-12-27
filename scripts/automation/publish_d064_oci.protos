@@ -229,7 +229,11 @@ run: (command, values) => {
     token: environmentValue("GHCR_TOKEN")
     require((name != "") && (token != ""), "GHCR_USERNAME/GHCR_TOKEN unset")
     directory: files.resolve(values["artifact-set"])
-    authorities: { network: network; resolver: resolver }
+    authorities: {
+        network: network
+        resolver: resolver
+        trust: Registry.systemTrust(files)
+    }
     admission: null
     result: null
     FileLock.withLock(
