@@ -320,6 +320,58 @@ final class ProtosI166ExternalExecutionLaunchTest {
         assertNoNewChild(before);
     }
 
+    /** A child sets up its own directory and signals before exec; the host's must not change. */
+    @Test
+    void launchesLeaveTheHostDirectoryAndSignalsUnchanged(@TempDir Path directory) throws Exception {
+        assumeProgram("/bin/true");
+        var provider = new ProtosPosixProcessHandler();
+        String before = hostDirectoryAndSignals();
+        for (int round = 0; round < 20; round++) {
+            assertEquals("", outputOf(provider.start(
+                    nativeCommand(List.of("/bin/true"), directory.toString(), java.util.Map.of()))));
+            org.junit.jupiter.api.Assertions.assertThrows(IOException.class, () -> provider.start(
+                    nativeCommand(List.of("/missing-program"), directory.toString(), java.util.Map.of())));
+        }
+        assertEquals(before, hostDirectoryAndSignals());
+    }
+
+    @Test
+    void concurrentLaunchesKeepTheirOwnArguments() throws Exception {
+        assumeProgram("/bin/echo");
+        var provider = new ProtosPosixProcessHandler();
+        var before = childIds();
+        try (var launchers = java.util.concurrent.Executors.newFixedThreadPool(4)) {
+            var outputs = new java.util.ArrayList<java.util.concurrent.Future<String>>();
+            for (int index = 0; index < 80; index++) {
+                String text = "launch " + index;
+                outputs.add(launchers.submit(() -> outputOf(provider.start(
+                        nativeCommand(List.of("/bin/echo", text), "/", java.util.Map.of())))));
+            }
+            for (int index = 0; index < outputs.size(); index++) {
+                assertEquals("launch " + index + "\n", outputs.get(index).get(10, TimeUnit.SECONDS));
+            }
+        }
+        assertNoNewChild(before);
+    }
+
+    private static String outputOf(Process child) throws Exception {
+        child.getOutputStream().close();
+        String output = new String(
+                child.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        child.getInputStream().close();
+        child.getErrorStream().close();
+        assertEquals(0, child.waitFor());
+        return output;
+    }
+
+    /** The working directory, and the blocked, ignored and caught signals of this thread. */
+    private static String hostDirectoryAndSignals() throws IOException {
+        return Path.of("/proc/self/cwd").toRealPath() + "\n" + String.join("\n",
+                Files.readAllLines(Path.of("/proc/thread-self/status")).stream()
+                        .filter(line -> line.matches("Sig(Blk|Ign|Cgt):.*"))
+                        .toList());
+    }
+
     /** A blocked wait holds no lock: the child can be polled and ended by another thread. */
     @Test
     void aBlockedWaitAllowsObservationAndTermination() throws Exception {
