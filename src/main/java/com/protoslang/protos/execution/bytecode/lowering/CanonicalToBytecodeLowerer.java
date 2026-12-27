@@ -3994,7 +3994,7 @@ final class CanonicalToBytecodeLowerer {
         builder.endCaseLongEquals();
         emitComposedDirectUnaryValue(builder,
                 () -> emitSelectedDirectMethodSend(builder, "match", false, loadMatcher, loadSubject),
-                childResult, resumeValue, primitiveCarrierResult);
+                primitiveCarrierResult);
         builder.endConditional();
     }
 
@@ -4010,7 +4010,7 @@ final class CanonicalToBytecodeLowerer {
         if (shape != InvocationShape.SEND || !"match".equals(selector)) {
             emitComposedDirectUnaryValue(builder,
                     () -> emitDirectUnaryOperation(builder, shape, receiver, selector, argument, true, false),
-                    childResult, resumeValue, primitiveCarrierResult);
+                    primitiveCarrierResult);
             return;
         }
         builder.beginTag(StandardTags.CallTag.class);
@@ -4058,7 +4058,7 @@ final class CanonicalToBytecodeLowerer {
                     () -> emitDirectUnaryOperation(builder, shape, receiver, selector,
                             () -> emitExpressionValue(builder, argument, scratch,
                                     childResult, resumeValue, true), true, false),
-                    childResult, resumeValue, primitiveCarrierResult);
+                    primitiveCarrierResult);
             builder.endSourceSection();
         } else if (expression instanceof CanonicalSend send) {
             emitComposedDirectUnaryOperands(builder, InvocationShape.SEND, send.receiver(),
@@ -4067,7 +4067,7 @@ final class CanonicalToBytecodeLowerer {
         } else {
             emitComposedDirectUnaryValue(builder,
                     () -> emitDirectUnaryValue(builder, expression, true),
-                    childResult, resumeValue, primitiveCarrierResult);
+                    primitiveCarrierResult);
         }
     }
 
@@ -4116,7 +4116,7 @@ final class CanonicalToBytecodeLowerer {
                 () -> emitSelectedDirectMethodSend(builder, "match", false,
                         () -> builder.emitLoadLocal(matcher),
                         () -> builder.emitLoadLocal(subject)),
-                childResult, resumeValue, false);
+                false);
         builder.endStoreLocal();
         builder.beginStructuredAcceptChildOutcome(ProtosStructuredPhase.CHILD);
         builder.emitLoadLocal(state);
@@ -4128,47 +4128,19 @@ final class CanonicalToBytecodeLowerer {
         builder.endTag(StandardTags.CallTag.class);
     }
 
-    /**
-     * A specialized Call1/Send1 is not proof of synchronous completion.
-     * Keep the specialized direct call operation and compose its
-     * transport through the existing Bytecode DSL Yield protocol before
-     * exposing the result to an enclosing expression.
-     *
-     * The Runnable emits Bytecode DSL at compilation time. It is not a
-     * guest callback or an alternative runtime invocation mechanism.
-     */
+    /** The value of a specialized direct invocation, left on the operand stack. */
     private void emitComposedDirectUnaryValue(
             ProtosBytecodeRootNodeGen.Builder builder,
             Runnable invocation,
-            BytecodeLocal childResult,
-            BytecodeLocal resumeValue,
             boolean primitiveCarrierResult) {
-        if (childResult == null || resumeValue == null) {
-            throw new AssertionError(
-                    "Direct unary invocation requires continuation locals");
-        }
-
-        builder.beginBlock();
-
-        builder.beginStoreLocal(childResult);
-        invocation.run();
-        builder.endStoreLocal();
-
-        emitDispatchedContinuationComposition(
-                builder, childResult, resumeValue);
-
-        // The completed result is read and cleared at its only use, the
-        // Block's value; the composition already cleared the resumption
-        // value at its last use.
-        if (primitiveCarrierResult) {
-            builder.emitLoadAndClearTempLocal(childResult);
-        } else {
+        if (!primitiveCarrierResult) {
             builder.beginMaterializePrimitiveNumericCarrier(true);
-            builder.emitLoadAndClearTempLocal(childResult);
+        }
+        invocation.run();
+        if (!primitiveCarrierResult) {
             builder.endMaterializePrimitiveNumericCarrier();
         }
-
-        builder.endBlock();
+        currentRootEmittedContinuationPath = true;
     }
 
     private void emitDirectUnaryValue(
@@ -5176,9 +5148,7 @@ final class CanonicalToBytecodeLowerer {
                 () -> emitRequestInvocation(
                         builder,
                         callbackResult,
-                        preparedCall,
-                        childResult,
-                        resumeValue));
+                        preparedCall));
 
         builder.beginStructuredAcceptChildOutcome(ProtosStructuredPhase.HASH);
         builder.emitLoadLocal(initialDefinition);
@@ -5207,9 +5177,7 @@ final class CanonicalToBytecodeLowerer {
                 () -> emitRequestInvocation(
                         builder,
                         callbackResult,
-                        preparedCall,
-                        childResult,
-                        resumeValue));
+                        preparedCall));
 
         builder.beginStructuredAcceptChildOutcome(ProtosStructuredPhase.EQUALITY);
         builder.emitLoadLocal(initialDefinition);
@@ -6880,7 +6848,7 @@ final class CanonicalToBytecodeLowerer {
         builder.beginBlock();
 
         emitDispatchedCall(builder, () -> {
-            // These handles expire before continuation composition of the callee.
+            // These handles expire before the result is stored.
             builder.beginBlock();
             Runnable callable;
             if (shape == InvocationShape.CALL) {
@@ -6932,7 +6900,7 @@ final class CanonicalToBytecodeLowerer {
                 emitCallOperation(builder, false, callable, argumentValues, suppliedVector);
             }
             builder.endBlock();
-        }, childResult, result, resumeValue, primitiveCarrierResult);
+        }, result, primitiveCarrierResult);
         if (namedInvocation) {
             builder.emitClearLocal(resumeValue);
         }
@@ -8109,7 +8077,7 @@ final class CanonicalToBytecodeLowerer {
                     () -> emitGetMethod(builder, selector, () -> builder.emitLoadLocal(receiver)),
                     argumentValues, null);
             builder.endBlock();
-        }, childResult, result, resumeValue, primitiveCarrierResult);
+        }, result, primitiveCarrierResult);
         builder.endBlock();
     }
 
@@ -8376,7 +8344,7 @@ final class CanonicalToBytecodeLowerer {
             boolean primitiveCarrierResult) {
         emitDispatchedCall(builder, staging.selectedLoopCallbacks(),
                 staging.staged().get(position), java.util.List.of(), null,
-                staging.childResult(), result, staging.resumeValue(), primitiveCarrierResult);
+                result, primitiveCarrierResult);
     }
 
     /**
@@ -8492,7 +8460,7 @@ final class CanonicalToBytecodeLowerer {
         // D237: selection after the argument packet.
         emitGetMethod(builder, selector, receiverValue, callable);
         emitDispatchedCall(builder, callable, argumentValues, null,
-                childResult, result, resumeValue, false);
+                result, false);
         builder.endBlock();
 
         builder.endIfThenElse();
@@ -8571,7 +8539,7 @@ final class CanonicalToBytecodeLowerer {
         // Selected: and on true, or on false.
         builder.beginBlock();
         emitDispatchedCall(builder, rhsValue, java.util.List.of(), null,
-                childResult, result, resumeValue, false);
+                result, false);
         builder.beginStoreLocal(result);
         builder.beginRequireCanonicalBooleanResult();
         builder.emitLoadLocal(result);
@@ -8773,8 +8741,8 @@ final class CanonicalToBytecodeLowerer {
     }
 
     /**
-     * The {@code Call*Method} of the staged callable and arguments, its
-     * continuation composition and the result store. Shared by every
+     * The {@code Call*Method} of the staged callable and arguments and the
+     * store of its result. Shared by every
      * invocation shape so all arities reach the same dispatcher.
      */
     private void emitDispatchedCall(
@@ -8782,12 +8750,10 @@ final class CanonicalToBytecodeLowerer {
             BytecodeLocal callable,
             java.util.List<BytecodeLocal> argumentValues,
             BytecodeLocal suppliedVector,
-            BytecodeLocal outcome,
             BytecodeLocal result,
-            BytecodeLocal resumeValue,
             boolean primitiveCarrierResult) {
         emitDispatchedCall(builder, false, callable, argumentValues, suppliedVector,
-                outcome, result, resumeValue, primitiveCarrierResult);
+                result, primitiveCarrierResult);
     }
 
     /*
@@ -8801,9 +8767,7 @@ final class CanonicalToBytecodeLowerer {
             BytecodeLocal callable,
             java.util.List<BytecodeLocal> argumentValues,
             BytecodeLocal suppliedVector,
-            BytecodeLocal outcome,
             BytecodeLocal result,
-            BytecodeLocal resumeValue,
             boolean primitiveCarrierResult) {
         emitDispatchedCall(builder, () -> {
             if (selectedClosureBody) {
@@ -8817,39 +8781,35 @@ final class CanonicalToBytecodeLowerer {
             } else {
                 emitCallOperation(builder, false, callable, argumentValues, suppliedVector);
             }
-        }, outcome, result, resumeValue, primitiveCarrierResult);
+        }, result, primitiveCarrierResult);
     }
 
-    /** Compose one selected invocation after its operand scope has ended. */
+    /**
+     * Stores the value of one selected invocation in {@code result}, or drops
+     * it when {@code result} is null.
+     */
     private void emitDispatchedCall(
             ProtosBytecodeRootNodeGen.Builder builder,
             Runnable invocation,
-            BytecodeLocal outcome,
             BytecodeLocal result,
-            BytecodeLocal resumeValue,
             boolean primitiveCarrierResult) {
-        builder.beginStoreLocal(outcome);
-        invocation.run();
-        builder.endStoreLocal();
-
-        emitDispatchedContinuationComposition(builder, outcome, resumeValue);
-
-        // The outcome is read and cleared at its only use; a discarded
-        // invocation result is not copied anywhere and is cleared here. The
-        // composition already cleared the resumption value at its last use.
         if (result != null) {
             builder.beginStoreLocal(result);
-            if (primitiveCarrierResult) {
-                builder.emitLoadAndClearTempLocal(outcome);
-            } else {
+            if (!primitiveCarrierResult) {
                 builder.beginMaterializePrimitiveNumericCarrier(true);
-                builder.emitLoadAndClearTempLocal(outcome);
+            }
+            invocation.run();
+            if (!primitiveCarrierResult) {
                 builder.endMaterializePrimitiveNumericCarrier();
             }
             builder.endStoreLocal();
         } else {
-            builder.emitClearLocal(outcome);
+            invocation.run();
+            // An empty last child: the enclosing block has no value and drops this one.
+            builder.beginBlock();
+            builder.endBlock();
         }
+        currentRootEmittedContinuationPath = true;
     }
 
     /*
@@ -9330,53 +9290,28 @@ final class CanonicalToBytecodeLowerer {
         BytecodeLocal callable = builder.createLocal("sendMethod", null);
         emitGetMethod(builder, selector, receiver, callable);
         emitDispatchedCall(
-                builder, callable, argumentValues, null, childResult, result, resumeValue, false);
+                builder, callable, argumentValues, null, result, false);
         builder.emitClearLocal(callable);
     }
 
     /**
      * a {@link ProtosCallRequest} produced by a protocol operation
      * (Map construction factory, Map hashing/equality), made through the
-     * shared dispatcher and composed like any call.
+     * shared dispatcher like any call.
      */
     private void emitRequestInvocation(
             ProtosBytecodeRootNodeGen.Builder builder,
             BytecodeLocal result,
-            BytecodeLocal request,
-            BytecodeLocal childResult,
-            BytecodeLocal resumeValue) {
+            BytecodeLocal request) {
         builder.beginTag(StandardTags.CallTag.class);
         builder.beginBlock();
-        builder.beginStoreLocal(childResult);
-        builder.beginCallRequest(false);
-        builder.emitLoadLocal(request);
-        builder.endCallRequest();
-        builder.endStoreLocal();
-        emitDispatchedContinuationComposition(builder, childResult, resumeValue);
-        builder.beginStoreLocal(result);
-        builder.beginMaterializePrimitiveNumericCarrier(true);
-        builder.emitLoadLocal(childResult);
-        builder.endMaterializePrimitiveNumericCarrier();
-        builder.endStoreLocal();
-        builder.emitClearLocal(childResult);
-        builder.emitClearLocal(resumeValue);
+        emitDispatchedCall(builder, () -> {
+            builder.beginCallRequest(false);
+            builder.emitLoadLocal(request);
+            builder.endCallRequest();
+        }, result, false);
         builder.endBlock();
         builder.endTag(StandardTags.CallTag.class);
-    }
-
-    /**
-     * Records that this root emitted a generic dispatched invocation. Its result is always
-     * complete: a wait inside the callee parks the callee's thread in place, so nothing is
-     * composed here.
-     */
-    private void emitDispatchedContinuationComposition(
-            ProtosBytecodeRootNodeGen.Builder builder,
-            BytecodeLocal childResult,
-            BytecodeLocal resumeValue) {
-        currentRootEmittedContinuationPath = true;
-        // An empty child: some callers emit the composition as a branch body.
-        builder.beginBlock();
-        builder.endBlock();
     }
 
     static void requireDefaultScratch(
@@ -11459,7 +11394,7 @@ final class CanonicalToBytecodeLowerer {
             }
             emitDispatchedCall(
                     builder, action, captures, null,
-                    childResult, result, resumeValue, false);
+                    result, false);
             for (BytecodeLocal capture : captures) {
                 builder.emitClearLocal(capture);
             }
@@ -11467,20 +11402,14 @@ final class CanonicalToBytecodeLowerer {
         }
 
         builder.beginBlock();
-        builder.beginStoreLocal(childResult);
-        builder.beginCallVarargsMethod(false);
-        builder.emitLoadLocal(action);
-        builder.beginCaseOfSelectedArguments();
-        builder.emitLoadLocal(state);
-        builder.endCaseOfSelectedArguments();
-        builder.endCallVarargsMethod();
-        builder.endStoreLocal();
-        emitDispatchedContinuationComposition(builder, childResult, resumeValue);
-        builder.beginStoreLocal(result);
-        builder.beginMaterializePrimitiveNumericCarrier(true);
-        builder.emitLoadAndClearTempLocal(childResult);
-        builder.endMaterializePrimitiveNumericCarrier();
-        builder.endStoreLocal();
+        emitDispatchedCall(builder, () -> {
+            builder.beginCallVarargsMethod(false);
+            builder.emitLoadLocal(action);
+            builder.beginCaseOfSelectedArguments();
+            builder.emitLoadLocal(state);
+            builder.endCaseOfSelectedArguments();
+            builder.endCallVarargsMethod();
+        }, result, false);
         builder.endBlock();
 
         for (int count = 0; count <= MAX_FIXED_CASE_ACTION_CAPTURES; count++) {
@@ -11669,7 +11598,7 @@ final class CanonicalToBytecodeLowerer {
             builder.beginBlock();
             emitDispatchedCall(
                     builder, callbackValue, java.util.List.of(element), null,
-                    childResult, null, resumeValue, false);
+                    null, false);
             builder.endBlock();
             builder.endWhile();
             return;
@@ -11731,7 +11660,7 @@ final class CanonicalToBytecodeLowerer {
         emitDispatchedCall(
                 builder, callable,
                 step == null ? java.util.List.of(argument) : java.util.List.of(step, argument),
-                null, childResult, result, resumeValue, false);
+                null, result, false);
     }
 
     /*
