@@ -117,16 +117,6 @@ parseArguments: (specification, arguments) => {
     )
 }
 
-/// Answers whether `values` has all the keys `required` and no others, except those
-/// of `optional`. It checks the options of a subcommand.
-hasOptions: (values, required, optional) => {
-    result: Arrays.all(required, (key) => { values.containsKey(key) })
-    values.each((key, value) => {
-        result = result && Arrays.contains([...required, ...optional], key)
-    })
-    result
-}
-
 /// Parses the arguments of `process` and calls `body(command, values)`. The Map
 /// `values` has one key for each argument that is present; the value of a flag
 /// has no meaning.

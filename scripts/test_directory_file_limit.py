@@ -17,23 +17,56 @@
 
 from __future__ import annotations
 
-from contextlib import redirect_stderr, redirect_stdout
-import io
+import json
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
-from unittest import mock
-
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import directory_file_limit as guard  # noqa: E402
 
 SCRIPTS = Path(__file__).resolve().parent
+GUARD = SCRIPTS / "automation/directory_file_limit.protos"
 MAKEFILE = SCRIPTS.parent / "Makefile"
+PROTOS = os.environ.get("RELEASED_PROTOS", "protos")
+ENTRY = re.compile(r'(VIOLATION|DIRECTORY) count=([0-9]+) directory=(".*")')
+
+
+class InventoryError(Exception):
+    pass
+
+
+def run_guard(*args, environment=None):
+    return subprocess.run(
+        [PROTOS, str(GUARD), *map(str, args)], env=environment,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        encoding="utf-8", check=False,
+    )
+
+
+class Counts(dict):
+    """The files of each directory, with the violations of the same report."""
+
+
+def inventory(repo, *, prospective=False, environment=None):
+    options = ["--prospective"] if prospective else []
+    result = run_guard("report", "--all", *options, "--repo", repo,
+                       environment=environment)
+    if result.returncode:
+        raise InventoryError(result.stderr)
+    counts = Counts()
+    counts.violations = []
+    for label, count, directory in ENTRY.findall(result.stdout):
+        if label == "VIOLATION":
+            counts.violations.append((json.loads(directory), int(count)))
+        else:
+            counts[json.loads(directory)] = int(count)
+    return counts
+
+
+def violations(counts):
+    return counts.violations
 
 
 class DirectoryFileLimitTest(unittest.TestCase):
@@ -65,7 +98,7 @@ class DirectoryFileLimitTest(unittest.TestCase):
         return paths
 
     def counts(self):
-        return guard.inventory(self.root)
+        return inventory(self.root)
 
     def commit_fixture(self):
         self.git(
@@ -76,7 +109,7 @@ class DirectoryFileLimitTest(unittest.TestCase):
         )
 
     def prospective(self):
-        return guard.inventory(self.root, prospective=True)
+        return inventory(self.root, prospective=True)
 
     def write(self, relative, text="new"):
         path = self.root / relative
@@ -94,23 +127,50 @@ class DirectoryFileLimitTest(unittest.TestCase):
         return set(self.git("ls-files", "--cached", "-z").split(b"\0"))
 
     def run_main(self, *args):
-        output = io.StringIO()
-        with redirect_stdout(output), redirect_stderr(io.StringIO()):
-            status = guard.main([*args, "--repo", str(self.root)])
-        return status, output.getvalue()
+        result = run_guard(*args, "--repo", self.root)
+        return result.returncode, result.stdout
+
+    def with_git(self, *, index=b"", diff=b"", untracked=b""):
+        """The prospective inventory with these outputs of a stand-in Git."""
+        with tempfile.TemporaryDirectory() as directory:
+            top = Path(directory)
+            answers = {
+                "rev-parse": os.fsencode(self.root) + b"\n",
+                "--cached": index, "diff": diff, "--others": untracked,
+            }
+            for name, data in answers.items():
+                (top / name).write_bytes(data)
+            program = top / "git"
+            program.write_text(
+                "#!/bin/sh\nfor word; do\n"
+                "    case $word in rev-parse|--cached|diff|--others)\n"
+                f"        exec cat '{top}'/\"$word\";;\n    esac\ndone\nexit 9\n",
+                encoding="utf-8",
+            )
+            program.chmod(0o755)
+            path = directory + os.pathsep + os.environ["PATH"]
+            return inventory(self.root, prospective=True,
+                             environment={**os.environ, "PATH": path})
+
+    @staticmethod
+    def index(modes):
+        return b"".join(
+            f"{mode} {'a' * 40} 0\t{name}\0".encode()
+            for name, mode in modes.items()
+        )
 
     def test_29_passes(self):
         self.create("domain", 29)
-        self.assertEqual([], guard.violations(self.counts()))
+        self.assertEqual([], violations(self.counts()))
 
     def test_30_passes(self):
         self.create("domain", 30)
-        self.assertEqual([], guard.violations(self.counts()))
+        self.assertEqual([], violations(self.counts()))
 
     def test_31_fails(self):
         self.create("domain", 31)
         self.assertEqual([("domain", 31)],
-                         guard.violations(self.counts()))
+                         violations(self.counts()))
 
     def test_parent_does_not_accumulate_descendants(self):
         self.create("parent", 30)
@@ -119,13 +179,13 @@ class DirectoryFileLimitTest(unittest.TestCase):
         self.assertEqual(30, counts["parent"])
         self.assertEqual(31, counts["parent/child"])
         self.assertEqual(
-            [("parent/child", 31)], guard.violations(counts)
+            [("parent/child", 31)], violations(counts)
         )
 
     def test_parent_and_child_each_30_pass(self):
         self.create("parent", 30)
         self.create("parent/child", 30)
-        self.assertEqual([], guard.violations(self.counts()))
+        self.assertEqual([], violations(self.counts()))
 
     def test_parent_31_and_child_30_only_parent_fails(self):
         self.create("parent", 31)
@@ -133,12 +193,12 @@ class DirectoryFileLimitTest(unittest.TestCase):
         counts = self.counts()
         self.assertEqual(31, counts["parent"])
         self.assertEqual(30, counts["parent/child"])
-        self.assertEqual([("parent", 31)], guard.violations(counts))
+        self.assertEqual([("parent", 31)], violations(counts))
 
     def test_parent_29_and_child_30_both_pass(self):
         self.create("parent", 29)
         self.create("parent/child", 30)
-        self.assertEqual([], guard.violations(self.counts()))
+        self.assertEqual([], violations(self.counts()))
 
     def test_multiple_offenders_sorted_and_reported(self):
         self.create("zeta", 31)
@@ -146,25 +206,19 @@ class DirectoryFileLimitTest(unittest.TestCase):
         counts = self.counts()
         self.assertEqual(
             [("alpha", 32), ("zeta", 31)],
-            guard.violations(counts),
+            violations(counts),
         )
-        output = io.StringIO()
-        with redirect_stdout(output):
-            self.assertEqual(
-                0, guard.main(["report", "--repo", str(self.root)])
-            )
+        status, output = self.run_main("report")
+        self.assertEqual(0, status)
         lines = [
-            line for line in output.getvalue().splitlines()
+            line for line in output.splitlines()
             if line.startswith("VIOLATION ")
         ]
         self.assertEqual(2, len(lines))
         self.assertIn("alpha", lines[0])
         self.assertIn("zeta", lines[1])
-        self.assertIn("STATUS=VIOLATIONS", output.getvalue())
-        with redirect_stdout(io.StringIO()):
-            self.assertEqual(
-                1, guard.main(["check", "--repo", str(self.root)])
-            )
+        self.assertIn("STATUS=VIOLATIONS", output)
+        self.assertEqual(1, self.run_main("check")[0])
 
     def test_executable_is_regular(self):
         relative = Path("bin/run")
@@ -203,7 +257,7 @@ class DirectoryFileLimitTest(unittest.TestCase):
         )
         self.assertEqual(
             [(parent + "/suite", 31)],
-            guard.violations(counts),
+            violations(counts),
         )
 
     def test_pending_changelog_fragment_exemption_is_exact(self):
@@ -216,7 +270,7 @@ class DirectoryFileLimitTest(unittest.TestCase):
         self.assertNotIn("spec/changelog/pending", counts)
         self.assertEqual(
             [("changelog", 31), ("changelog/pending/nested", 31)],
-            guard.violations(counts),
+            violations(counts),
         )
 
     def test_unusual_tracked_filename(self):
@@ -236,21 +290,29 @@ class DirectoryFileLimitTest(unittest.TestCase):
             f"100644 {sha} 2\tconflict.txt\n"
         ).encode("ascii")
         self.git("update-index", "--index-info", data=records)
-        with self.assertRaises(guard.InventoryError):
+        with self.assertRaises(InventoryError):
             self.counts()
 
     def test_git_failure_rejected(self):
-        with self.assertRaises(guard.InventoryError):
-            guard.inventory(self.root / "not-a-repository")
+        with self.assertRaises(InventoryError):
+            inventory(self.root / "not-a-repository")
 
     def test_malformed_metadata_rejected(self):
-        with self.assertRaises(guard.InventoryError):
-            guard.parse_index(b"100644 invalid 0\tbad.txt\0")
+        with self.assertRaises(InventoryError):
+            self.with_git(index=b"100644 invalid 0\tbad.txt\0")
 
     def test_unknown_mode_rejected(self):
         record = b"100600 " + b"a" * 40 + b" 0\tbad.txt\0"
-        with self.assertRaises(guard.InventoryError):
-            guard.parse_index(record)
+        with self.assertRaises(InventoryError):
+            self.with_git(index=record)
+
+    def test_invalid_index_paths_rejected(self):
+        for name in ("../a.txt", "/a.txt", "a//b", ""):
+            with self.subTest(name=name):
+                with self.assertRaises(InventoryError):
+                    self.with_git(index=self.index({name: "100644"}))
+        with self.assertRaises(InventoryError):
+            self.with_git(index=self.index({"a": "100644"}) * 2)
 
     # Prospective inventory: boundary and reproduction.
 
@@ -259,7 +321,7 @@ class DirectoryFileLimitTest(unittest.TestCase):
         self.write("domain/new.txt")
         self.assertEqual(29, self.counts()["domain"])
         self.assertEqual(30, self.prospective()["domain"])
-        self.assertEqual([], guard.violations(self.prospective()))
+        self.assertEqual([], violations(self.prospective()))
 
     def test_prospective_detects_unstaged_31st_file(self):
         self.create("domain", 30)
@@ -512,12 +574,12 @@ class DirectoryFileLimitTest(unittest.TestCase):
         self.assertEqual(30, counts["parent"])
         self.assertEqual(31, counts["parent/child"])
         self.assertEqual([("parent/child", 31)],
-                         guard.violations(counts))
+                         violations(counts))
 
     def test_prospective_from_subdirectory_uses_top_level(self):
         self.create("domain", 30)
         self.write("domain/new.txt")
-        counts = guard.inventory(self.root / "domain", prospective=True)
+        counts = inventory(self.root / "domain", prospective=True)
         self.assertEqual(31, counts["domain"])
 
     def test_skip_worktree_absence_is_not_deletion(self):
@@ -559,16 +621,16 @@ class DirectoryFileLimitTest(unittest.TestCase):
         self.assertNotIn(toml + "/upstream/v2.2.0/fixtures", counts)
         self.assertNotIn("changelog/pending", counts)
         self.assertNotIn("spec/changelog/pending", counts)
-        self.assertEqual(expected, guard.violations(counts))
-        self.assertEqual([], guard.violations(self.counts()))
+        self.assertEqual(expected, violations(counts))
+        self.assertEqual([], violations(self.counts()))
         self.git("add", "-A")
-        self.assertEqual(expected, guard.violations(self.counts()))
+        self.assertEqual(expected, violations(self.counts()))
 
     # Error handling.
 
     def test_prospective_git_failure_rejected(self):
-        with self.assertRaises(guard.InventoryError):
-            guard.inventory(self.root / "not-a-repository",
+        with self.assertRaises(InventoryError):
+            inventory(self.root / "not-a-repository",
                             prospective=True)
 
     def test_prospective_unmerged_index_rejected(self):
@@ -580,21 +642,13 @@ class DirectoryFileLimitTest(unittest.TestCase):
             f"100644 {sha} 2\tconflict.txt\n"
         ).encode("ascii")
         self.git("update-index", "--index-info", data=records)
-        with self.assertRaises(guard.InventoryError):
+        with self.assertRaises(InventoryError):
             self.prospective()
-
-    def test_prospective_invalid_index_rejected(self):
-        bad = b"100644 invalid 0\tbad.txt\0"
-        with mock.patch.object(guard, "_git", side_effect=[
-            str(self.root).encode() + b"\n", bad,
-        ]):
-            with self.assertRaises(guard.InventoryError):
-                self.prospective()
 
     def test_malformed_raw_diff_rejected(self):
         sha = "a" * 40
         zero = "0" * 40
-        modes = {b"a.txt": "100644"}
+        index = self.index({"a.txt": "100644"})
         malformed = [
             b"not-metadata\0a.txt\0",
             f":100644 000000 {sha} {zero} D\0".encode(),
@@ -608,61 +662,60 @@ class DirectoryFileLimitTest(unittest.TestCase):
             f":100755 000000 {sha} {zero} D\0a.txt\0".encode(),
             f":100644 000000 {sha} {zero} D\0missing.txt\0".encode(),
             f":100644 000000 {sha} {zero} D\0../a.txt\0".encode(),
-            "not bytes",
         ]
         for data in malformed:
             with self.subTest(data=data):
-                with self.assertRaises(guard.InventoryError):
-                    guard._apply_worktree_changes(dict(modes), data)
+                with self.assertRaises(InventoryError):
+                    self.with_git(index=index, diff=data)
 
     def test_well_formed_raw_diff_applied(self):
         sha = "a" * 40
         zero = "0" * 40
-        modes = {b"a.txt": "100644", b"b": "120000", b"c": "100644"}
-        guard._apply_worktree_changes(modes, (
-            f":100644 000000 {sha} {zero} D\0a.txt\0"
-            f":120000 100644 {sha} {zero} T\0b\0"
-            f":100644 120000 {sha} {zero} T\0c\0"
+        index = self.index({
+            "x/a.txt": "100644", "y/b": "120000", "z/c": "100644",
+        })
+        counts = self.with_git(index=index, diff=(
+            f":100644 000000 {sha} {zero} D\0x/a.txt\0"
+            f":120000 100644 {sha} {zero} T\0y/b\0"
+            f":100644 120000 {sha} {zero} T\0z/c\0"
         ).encode())
-        self.assertEqual({b"b": "100644", b"c": "120000"}, modes)
+        self.assertEqual({"y": 1}, counts)
 
     def test_malformed_untracked_records_rejected(self):
         for data in (b"unterminated", b"\0", b"a\0\0", b"/abs\0",
                      b"a/../b\0", b"a//b\0", b"./a\0", b"//\0"):
             with self.subTest(data=data):
-                with self.assertRaises(guard.InventoryError):
-                    guard._add_untracked({}, self.root, data)
+                with self.assertRaises(InventoryError):
+                    self.with_git(untracked=data)
 
     def test_untracked_path_already_indexed_rejected(self):
         self.write("a.txt")
-        with self.assertRaises(guard.InventoryError):
-            guard._add_untracked({b"a.txt": "100644"}, self.root,
-                                 b"a.txt\0")
+        with self.assertRaises(InventoryError):
+            self.with_git(index=self.index({"a.txt": "100644"}),
+                          untracked=b"a.txt\0")
 
     def test_untracked_inspection_failure_rejected(self):
         self.write("domain/new.txt")
-        with mock.patch.object(
-            guard.os, "lstat", side_effect=PermissionError("denied")
-        ):
-            with self.assertRaises(guard.InventoryError):
-                self.prospective()
+        directory = self.root / "domain"
+        directory.chmod(0)
+        self.addCleanup(directory.chmod, 0o755)
+        if os.access(directory / "new.txt", os.F_OK):
+            self.skipTest("this user ignores permissions")
+        with self.assertRaises(InventoryError):
+            self.with_git(untracked=b"domain/new.txt\0")
 
     def test_vanished_untracked_candidate_rejected(self):
-        with self.assertRaises(guard.InventoryError):
-            guard._add_untracked({}, self.root, b"vanished.txt\0")
+        with self.assertRaises(InventoryError):
+            self.with_git(untracked=b"vanished.txt\0")
 
     def test_cli_inventory_error_exit_status(self):
         missing = str(self.root / "not-a-repository")
         for args in (["check"], ["report"], ["check", "--prospective"],
                      ["report", "--prospective"]):
             with self.subTest(args=args):
-                error = io.StringIO()
-                with redirect_stdout(io.StringIO()), \
-                        redirect_stderr(error):
-                    status = guard.main([*args, "--repo", missing])
-                self.assertEqual(2, status)
-                self.assertIn("DIRECTORY_FILE_LIMIT_ERROR",
-                              error.getvalue())
+                result = run_guard(*args, "--repo", missing)
+                self.assertEqual(2, result.returncode)
+                self.assertIn("DIRECTORY_FILE_LIMIT_ERROR", result.stderr)
 
     # Output compatibility.
 
@@ -746,15 +799,14 @@ class DirectoryFileLimitTest(unittest.TestCase):
             self.skipTest("make unavailable")
         scripts = self.root / "scripts"
         if not scripts.exists():
-            scripts.mkdir()
-            shutil.copy2(SCRIPTS / "directory_file_limit.py", scripts)
+            shutil.copytree(SCRIPTS / "automation", scripts / "automation")
             exclude = self.root / ".git/info/exclude"
             exclude.parent.mkdir(parents=True, exist_ok=True)
             with exclude.open("a", encoding="utf-8") as stream:
                 stream.write("/scripts/\n")
         return subprocess.run(
             ["make", "--no-print-directory", "-f", str(MAKEFILE),
-             "-C", str(self.root), f"PYTHON={sys.executable}", *args],
+             "-C", str(self.root), f"RELEASED_PROTOS={PROTOS}", *args],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             check=False,
         )
