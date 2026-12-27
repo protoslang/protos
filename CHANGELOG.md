@@ -17,6 +17,10 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.18
+
+- **PERF097.** Check the names of the environment variables once instead of comparing every pair, both when a program starts and when it launches another one. The cost no longer grows sharply with the number of variables.
+
 ## 0.5.17
 
 - **BUG075.** An isolated parallel computation that starts another one and waits
