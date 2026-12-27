@@ -17,6 +17,14 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.11
+
+- `std:io/files` reads and changes file permissions. `Files.metadata` has the new slot `permissions`, and `Files.setPermissions(fs, path, 0o644)` sets the nine permission bits of a file or directory without following links.
+- `Files.moveNew(fs, source, target)` moves a file or directory to a name that must not exist. It never replaces an existing entry.
+- `Files.copy` and `Files.copyTree` accept `keepPermissions: true`.
+- **Behavior change:** on systems with POSIX permissions, temporary files and directories are now created accessible to their owner only. A temporary file keeps `0o600` when it is moved into place; call `Files.setPermissions` first if other users must read it.
+- `Files.metadata` records now have five slots instead of four, which matters only to code that enumerates them.
+
 ## 0.5.10
 
 - Source modules are entered with the same argument header as functions, so
