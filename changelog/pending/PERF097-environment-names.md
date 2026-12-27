@@ -1,1 +1,0 @@
-- **PERF097.** Check the names of the environment variables once instead of comparing every pair, both when a program starts and when it launches another one. The cost no longer grows sharply with the number of variables.
