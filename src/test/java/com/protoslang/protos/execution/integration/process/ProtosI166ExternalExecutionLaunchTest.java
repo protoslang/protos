@@ -320,6 +320,32 @@ final class ProtosI166ExternalExecutionLaunchTest {
         assertNoNewChild(before);
     }
 
+    /** A blocked wait holds no lock: the child can be polled and ended by another thread. */
+    @Test
+    void aBlockedWaitAllowsObservationAndTermination() throws Exception {
+        assumeProgram("/bin/sleep");
+        var provider = new ProtosPosixProcessHandler();
+        var before = childIds();
+        Process child = provider.start(nativeCommand(List.of("/bin/sleep", "30"), "/", java.util.Map.of()));
+        var status = new java.util.concurrent.FutureTask<>(child::waitFor);
+        Thread waiter = new Thread(status, "blocked-process-wait");
+        waiter.setDaemon(true);
+        try {
+            waiter.start();
+            org.junit.jupiter.api.Assertions.assertThrows(
+                    java.util.concurrent.TimeoutException.class,
+                    () -> status.get(100, TimeUnit.MILLISECONDS));
+            org.junit.jupiter.api.Assertions.assertTrue(child.isAlive());
+        } finally {
+            child.destroyForcibly();
+        }
+        assertEquals(-9, status.get(10, TimeUnit.SECONDS));
+        child.getOutputStream().close();
+        child.getInputStream().close();
+        child.getErrorStream().close();
+        assertNoNewChild(before);
+    }
+
     @Test
     void nonzeroExitIsSuccessfulCreationAndRetainsItsNumericHostStatus() throws Exception {
         assumeProgram("/bin/false");

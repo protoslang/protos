@@ -1,0 +1,1 @@
+- **PERF097.** Wait for the end of an external program in a blocking system call instead of checking every 20 ms, so a short program no longer costs up to 20 ms more than it takes.
