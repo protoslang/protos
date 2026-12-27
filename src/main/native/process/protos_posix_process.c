@@ -123,7 +123,12 @@ open_pair(pipe_pair *pair)
     return error;
 }
 
-/* ---- Child side: only async-signal-safe calls between fork and exec. ---- */
+/*
+ * ---- Child side: only async-signal-safe calls between creation and exec. ----
+ *
+ * After vfork the child also shares the host's memory, so nothing here may
+ * change anything but its own locals.
+ */
 
 static _Noreturn void
 report_and_exit(int status_fd, int error)
@@ -194,7 +199,7 @@ run_child(char *const argv[], char *const envp[], const char *cwd,
     /* The host waits for exec, so the group exists before the launch is reported. */
     if (group && setpgid(0, 0) < 0)
         report_and_exit(status_fd, errno);
-    /* The parent blocked every signal before fork; defaults first, then unblock. */
+    /* The parent blocked every signal before creation; defaults first, then unblock. */
     reset_signal_dispositions();
     sigset_t none;
     (void) sigemptyset(&none);
@@ -209,6 +214,23 @@ run_child(char *const argv[], char *const envp[], const char *cwd,
     mark_inherited_cloexec();
     execve(argv[0], argv, envp);
     report_and_exit(status_fd, errno);
+}
+
+/*
+ * vfork copies no page tables, so a launch does not cost more as the host uses
+ * more memory; only the calling thread stops until exec. A process group is set
+ * up on the ordinary fork path. This stays a separate function because the
+ * child of a vfork must not disturb the locals of the launch.
+ */
+static __attribute__((noinline)) pid_t
+create_child(char *const argv[], char *const envp[], const char *cwd,
+             const pipe_pair *in, const pipe_pair *out, const pipe_pair *err,
+             int status_fd, int group)
+{
+    pid_t pid = group ? fork() : vfork();
+    if (pid == 0)
+        run_child(argv, envp, cwd, in, out, err, status_fd, group);
+    return pid;
 }
 
 /* ---- Host side. ---- */
@@ -401,9 +423,7 @@ protos_process_start(char *const argv[], char *const envp[],
     error = pthread_sigmask(SIG_SETMASK, &all, &previous);
     if (error != 0)
         goto before_child;
-    pid_t pid = fork();
-    if (pid == 0)
-        run_child(argv, envp, cwd, &in, &out, &err, report.write_end, process->group);
+    pid_t pid = create_child(argv, envp, cwd, &in, &out, &err, report.write_end, process->group);
     int fork_error = pid < 0 ? errno : 0;
     (void) pthread_sigmask(SIG_SETMASK, &previous, NULL);
     if (pid < 0) {
@@ -411,7 +431,7 @@ protos_process_start(char *const argv[], char *const envp[],
         goto before_child;
     }
 
-    /* A child exists from here on; its identity is the fork result. */
+    /* A child exists from here on; its identity is the creation result. */
     process->pid = pid;
     *host_pid = pid;
     discard_fd(&in.read_end);
@@ -430,7 +450,7 @@ protos_process_start(char *const argv[], char *const envp[],
     }
 
     /*
-     * The launch failed after fork. The kill is only a request: the child is
+     * The launch failed after creation. The kill is only a request: the child is
      * gone only once it is reaped. If the reap cannot be confirmed the handle
      * is returned with the error so that the caller keeps custody of it.
      */
