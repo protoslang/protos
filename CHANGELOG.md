@@ -17,6 +17,10 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.15
+
+- **PERF097.** Split the regular expression matcher into smaller functions, so compiled code is used sooner. The first 1,000 matches of a path pattern take about 0.9 s instead of 1.35 s on Native; repeated matches take the same time.
+
 ## 0.5.14
 
 - **PERF097.** Compress each SHA-256 block in its own function, so compiled code is used within the first digest of a long message. The first digest of 424 KB takes about 175 ms instead of 800 ms on Native, and repeated ones about 12 ms instead of 33 ms.

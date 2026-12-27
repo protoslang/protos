@@ -1,1 +1,0 @@
-- **PERF097.** Split the regular expression matcher into smaller functions, so compiled code is used sooner. The first 1,000 matches of a path pattern take about 0.9 s instead of 1.35 s on Native; repeated matches take the same time.
