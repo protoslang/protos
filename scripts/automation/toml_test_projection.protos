@@ -1,0 +1,650 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+
+// Derives the TOML conformance suite from the retained official toml-test corpus,
+// like `tools/toml_test_projection.py`. Run it from the repository root, or name
+// another one with `--root`:
+//
+//     protos scripts/automation/toml_test_projection.protos check
+//     protos scripts/automation/toml_test_projection.protos generate
+//     protos scripts/automation/toml_test_projection.protos vendor --from DIR
+//
+// The Python script stays in use, and both must write the same bytes. Reports and
+// exit statuses must stay equal too, except for usage errors and the wording of
+// input errors.
+//
+// The selector is one of the pinned files. The checks of the Python script that
+// depend only on it cannot fail after its identity is confirmed, so they are not
+// repeated here.
+
+Arrays: import("std:collections/array")
+CommandLine: import("std:cli/command_line")
+SHA256: import("std:crypto/sha256")
+Text: import("std:text")
+
+Command: import("./common/Command.protos")
+Failures: import("./common/Failures.protos")
+HostFiles: import("./common/HostFiles.protos")
+Json: import("./common/Json.protos")
+Programs: import("./common/Programs.protos")
+Projection: import("./common/Projection.protos")
+Texts: import("./common/Texts.protos")
+
+officialPath: "protos/tests/conformance/library/toml/official"
+upstreamPath: officialPath + "/upstream/v2.2.0"
+suitePath: officialPath + "/suite"
+manifestPath: "protos/tests/conformance/manifest.tsv"
+manifestPrefix: "library/toml/official/suite/"
+harnessName: "Harness.protos"
+
+release: "v2.2.0"
+commit: "ce08da1ddb075d1c7596d663c7fcba9a2ae02c5c"
+pin: [
+    ["repository", "https://github.com/toml-lang/toml-test"],
+    ["release", release],
+    ["commit", commit],
+    ["tree", "05b36075fdf409db0448d3047b5dfdb7d8bd5f6a"],
+    ["toml-version", "1.1.0"],
+    ["license", "MIT"],
+    ["license-copyright", "Copyright (c) 2018 TOML authors"]
+]
+
+selectorName: "files-toml-1.1.0"
+pinnedFiles: [
+    {
+        name: "LICENSE"
+        key: "license"
+        path: "LICENSE"
+        blob: "93b22020a83d8a03c300bbaf965ceacc7c00f926"
+    },
+    {
+        name: ".gitattributes"
+        key: "gitattributes"
+        path: "tests/.gitattributes"
+        blob: "638165542dec9f82ef0769c871f5395c15b1ce6a"
+    },
+    {
+        name: selectorName
+        key: "selector"
+        path: "tests/" + selectorName
+        blob: "e2bdb2a669ede0dec8813f7c12db990c9a469f42"
+    }
+]
+
+// The selector fixes all counts except that of the bytes.
+expectedByteCount: 106344
+countsWith: (byteCount) => {
+    [
+        ["selected-file-count", 895],
+        ["selected-byte-count", byteCount],
+        ["valid-count", 214],
+        ["invalid-count", 467],
+        ["encoder-count", 214],
+        ["invalid-applicable-count", 456],
+        ["executable-count", 884],
+        ["not-applicable-count", 11],
+        ["logical-case-count", 895]
+    ]
+}
+
+notApplicable: "NOT_APPLICABLE_INPUT_DOMAIN"
+notApplicableRule:
+    "invalid fixture bytes are not strict UTF-8, so they cannot be the " +
+    "String argument of TOML.parse(String)"
+// The rule must select exactly these.
+notApplicableCases: [
+    "invalid/encoding/bad-codepoint",
+    "invalid/encoding/bad-utf8-at-end",
+    "invalid/encoding/bad-utf8-in-array",
+    "invalid/encoding/bad-utf8-in-comment",
+    "invalid/encoding/bad-utf8-in-multiline",
+    "invalid/encoding/bad-utf8-in-multiline-literal",
+    "invalid/encoding/bad-utf8-in-string",
+    "invalid/encoding/bad-utf8-in-string-literal",
+    "invalid/encoding/bom-not-at-start-01",
+    "invalid/encoding/bom-not-at-start-02",
+    "invalid/encoding/utf16-bom"
+]
+
+officialTags: Texts.setOf([
+    "string", "integer", "float", "bool",
+    "datetime", "datetime-local", "date-local", "time-local"
+])
+
+// The digest of the generated SHA256SUMS. Regenerating that file cannot hide a
+// change of a fixture.
+snapshotDigest: "2522b7760d06247ff61d44e6ca4ec4a793f9b6d12fbd667a9aaf7d76e9f6d749"
+
+literalPieceLimit: 64
+
+require: Failures.checker("")
+escaped: Projection.escaper("0123456789ABCDEF")
+
+lastComponent: (path) => {
+    parts: Text.split(path, "/")
+    parts[parts.size() - 1]
+}
+withoutLast: (text, count) => { Text.slice(text, 0, text.size() - count) }
+sha256: (text) => { Json.hexadecimal(SHA256.digest(Encoding.UTF8.encode(text))) }
+
+// Answers a Map from the path of each file and link below `directory` to its
+// kind, `f` or `l`.
+entryKinds: (programs, directory) => {
+    result: Map()
+    found: programs.run(
+        "find", [directory, "(", "-type", "f", "-o", "-type", "l", ")", "-printf", "%y %P\\0"], null
+    )
+    for(line in Text.split(found.output.text(), "\u{0}")) {
+        if(line != "") {
+            parts: Text.splitFirst(line, " ")
+            result[parts[1]] = parts[0]
+        }
+    }
+    result
+}
+
+// Reads the retained files and answers the sorted names of the fixtures, the Map
+// `texts`, where a text that is not valid UTF-8 is null, and `byteCount`.
+readSnapshot: (files, programs, root) => {
+    upstream: root + upstreamPath + "/"
+    paths: Arrays.map(pinnedFiles, (file) => { upstream + file.name })
+    for(path in paths) {
+        require(files.kind(path) == "regular", "cannot read " + path)
+    }
+    identities: Projection.blobs(programs, paths)
+    index: 0
+    for(file in pinnedFiles) {
+        require(
+            identities[index] == file.blob,
+            "retained " + file.name + " does not match pinned blob " + file.blob
+        )
+        index = index + 1
+    }
+
+    names: Command.sorted(Text.lines(files.read(upstream + selectorName)))
+    kinds: entryKinds(programs, upstream + "tests")
+    present: []
+    kinds.each((name, kind) => { present = [...present, name] })
+    selected: Texts.setOf(names)
+    missing: Arrays.filter(names, (name) => { !kinds.containsKey(name) })
+    extra: Command.sorted(Arrays.filter(present, (name) => { !selected.containsKey(name) }))
+    require(
+        (missing.size() == 0) && (extra.size() == 0),
+        "retained tests/ differs from selector: missing=" + Texts.listed(Arrays.take(missing, 5)) +
+            " extra=" + Texts.listed(Arrays.take(extra, 5))
+    )
+
+    texts: Map()
+    byteCount: 0
+    for(name in names) {
+        require(kinds[name] == "f", "retained fixture is a symlink: " + name)
+        bytes: files.readBytes(upstream + "tests/" + name)
+        byteCount = byteCount + bytes.size()
+        texts[name] = Projection.decoded(bytes)
+    }
+    { names: names; texts: texts; byteCount: byteCount }
+}
+
+validateTaggedJson: (name, text) => {
+    require(text !== null, "expected JSON is not UTF-8: " + name)
+    root: Json.parsed(text)
+    require(root !== null, "expected JSON is malformed: " + name)
+    require(root.kind == "object", "expected JSON root is not an object: " + name)
+    walk: (node) => {
+        require(
+            (node.kind == "array") || (node.kind == "object"),
+            "untagged JSON scalar in " + name
+        )
+        if(node.kind == "array") {
+            for(item in node.value) {
+                walk(item)
+            }
+        } else {
+            members: node.value
+            isTagged: (members.size() == 2) && members.containsKey("type") &&
+                members.containsKey("value")
+            if(isTagged) {
+                tag: Json.textOf(node, "type")
+                isKnown: false
+                if(tag !== null) {
+                    isKnown = officialTags.containsKey(tag)
+                }
+                require(
+                    isKnown,
+                    "unknown official tag " + Json.shown(members["type"]) + " in " + name
+                )
+                require(
+                    members["value"].kind == "string",
+                    "tagged value is not a string: " + name
+                )
+            } else {
+                members.each((key, value) => { walk(value) })
+            }
+        }
+    }
+    walk(root)
+}
+
+shardName: (fixture) => {
+    parts: Text.split(fixture, "/")
+    category: "root"
+    if(parts.size() > 2) {
+        category = parts[1]
+    }
+    parts[0] + "-" + category + ".protos"
+}
+
+// Answers the logical cases in their canonical order.
+buildCases: (snapshot) => {
+    sources: Arrays.filter(snapshot.names, (name) => { Text.endsWith(name, ".toml") })
+    stems: Command.sorted(Arrays.map(sources, (name) => { withoutLast(name, 5) }))
+    cases: Projection.collector()
+    addCase: (name, direction, isExecutable, fixtures) => {
+        cases.add({
+            name: name
+            direction: direction
+            isExecutable: isExecutable
+            fixtures: fixtures
+            shard: shardName(fixtures[0])
+        })
+    }
+
+    validStems: Arrays.filter(stems, (stem) => { Text.startsWith(stem, "valid/") })
+    for(stem in validStems) {
+        require(snapshot.texts[stem + ".toml"] !== null, "valid fixture is not UTF-8: " + stem)
+        validateTaggedJson(stem, snapshot.texts[stem + ".json"])
+    }
+    omitted: []
+    for(stem in stems) {
+        source: stem + ".toml"
+        if(Text.startsWith(stem, "valid/")) {
+            fixtures: [source, stem + ".json"]
+            addCase(stem, "decoder-valid", true, fixtures)
+            addCase("encoder/" + Text.slice(stem, 6, stem.size()), "encoder", true, fixtures)
+        } else {
+            isText: snapshot.texts[source] !== null
+            if(!isText) {
+                omitted = [...omitted, stem]
+            }
+            addCase(stem, "decoder-invalid", isText, [source])
+        }
+    }
+    require(
+        Text.join(omitted, "\n") == Text.join(notApplicableCases, "\n"),
+        "not-applicable set differs from the pinned list: " + Texts.listed(omitted)
+    )
+    cases.toArray()
+}
+
+requireCounts: (counts) => {
+    shown: Arrays.map(counts, (pair) => {
+        Texts.quoted(pair[0]) + ": " + Command.decimal(pair[1])
+    })
+    require(
+        counts[1][1] == expectedByteCount,
+        "inventory counts differ: {" + Text.join(shown, ", ") + "}"
+    )
+}
+
+// Answers the lines of an argument: literals whose concatenation is `text`.
+argumentLines: (text, isLast) => {
+    pieces: Projection.collector()
+    piece: ""
+    for(scalar in text) {
+        piece = piece + escaped(scalar)
+        if((scalar == "\n") || (piece.size() >= literalPieceLimit)) {
+            pieces.add("            \"" + piece + "\"")
+            piece = ""
+        }
+    }
+    if((piece != "") || (pieces.size() == 0)) {
+        pieces.add("            \"" + piece + "\"")
+    }
+    result: Text.join(pieces.toArray(), " +\n")
+    if(!isLast) {
+        result = result + ","
+    }
+    result
+}
+
+testText: (case, snapshot) => {
+    function: "rejects"
+    arguments: null
+    source: (index, isLast) => { argumentLines(snapshot.texts[case.fixtures[index]], isLast) }
+    if(case.direction == "decoder-valid") {
+        function = "decodes"
+        arguments = source(0, false) + "\n" + source(1, true)
+    }
+    if(case.direction == "encoder") {
+        function = "encodes"
+        arguments = source(1, true)
+    }
+    if(case.direction == "decoder-invalid") {
+        arguments = source(0, true)
+    }
+    "    Test(\"" + case.name + "\", () => {\n        Harness." + function + "(\n" + arguments +
+        "\n        )\n    })"
+}
+
+shardText: (cases, snapshot) => {
+    lines: [
+        "// GENERATED by tools/toml_test_projection.py; do not edit.",
+        "//",
+        "// Suite-native projection of the official toml-test " + release + " corpus",
+        "// (commit " + commit + ", selector tests/" + selectorName + ").",
+        "// Fixture data is derived from ../upstream/" + release + "/tests and remains under",
+        "// the upstream MIT license retained at ../upstream/" + release + "/LICENSE."
+    ]
+    omitted: Arrays.filter(cases, (case) => { !case.isExecutable })
+    if(omitted.size() > 0) {
+        lines = [
+            ...lines,
+            "//",
+            "// " + notApplicable + ", recorded in CASES.tsv and not executed:",
+            ...Arrays.map(omitted, (case) => { "//   " + case.name })
+        ]
+    }
+    executable: Arrays.filter(cases, (case) => { case.isExecutable })
+    tests: Arrays.map(executable, (case) => { testText(case, snapshot) })
+    lines = [
+        ...lines,
+        "",
+        "Harness: import(\"./" + harnessName + "\")",
+        "Test: import(\"std:test/test\")",
+        "",
+        "tests: [",
+        Text.join(tests, ",\n"),
+        "]",
+        "tests.freeze()",
+        ""
+    ]
+    Text.join(lines, "\n")
+}
+
+provenanceText: (counts, sumsDigest) => {
+    setting: (key, value) => { key + " = \"" + value + "\"" }
+    lines: [
+        "# GENERATED by tools/toml_test_projection.py; do not edit.",
+        "# Provenance of the retained official toml-test corpus (LIB010-E2-C,",
+        "# AUD005 F3). Normal test execution is offline and uses only these bytes.",
+        "",
+        "[upstream]",
+        ...Arrays.map(pin, (pair) => { setting(pair[0], pair[1]) }),
+        ...Arrays.flatMap(pinnedFiles, (file) => {
+            [setting(file.key + "-path", file.path), setting(file.key + "-blob", file.blob)]
+        }),
+        "",
+        "[inventory]",
+        ...Arrays.map(counts, (pair) => { pair[0] + " = " + Command.decimal(pair[1]) }),
+        setting("sha256sums-sha256", sumsDigest),
+        "",
+        "[not-applicable]",
+        setting("classification", notApplicable),
+        setting("rule", notApplicableRule),
+        "cases = [",
+        ...Arrays.map(notApplicableCases, (name) => { "    \"" + name + "\"," }),
+        "]",
+        ""
+    ]
+    Text.join(lines, "\n")
+}
+
+casesText: (cases) => {
+    rows: Arrays.map(cases, (case) => {
+        fixtures: Text.join(Arrays.map(case.fixtures, (name) => { "tests/" + name }), ",")
+        outcome: [notApplicable, "-", "-"]
+        if(case.isExecutable) {
+            outcome = ["EXECUTABLE", case.name, "suite/" + case.shard]
+        }
+        Text.join([case.name, case.direction, ...outcome, fixtures], "\t")
+    })
+    lines: [
+        "# GENERATED by tools/toml_test_projection.py; do not edit.",
+        "# upstream-case\tdirection\tclassification\ttest\tsuite-source\tfixtures",
+        ...rows,
+        ""
+    ]
+    Text.join(lines, "\n")
+}
+
+checksumsText: (programs, root, names) => {
+    paths: Command.sorted([
+        ...Arrays.map(pinnedFiles, (file) => { file.name }),
+        ...Arrays.map(names, (name) => { "tests/" + name })
+    ])
+    upstream: root + upstreamPath + "/"
+    digests: programs.digests(null, Arrays.map(paths, (path) => { upstream + path }))
+    index: 0
+    lines: Arrays.map(paths, (path) => {
+        index = index + 1
+        digests[index - 1] + "  " + path + "\n"
+    })
+    Text.join(lines, "")
+}
+
+// Answers the derived files, each with `path` and `text`, the names `shards` and
+// the digest of the checksums.
+derive: (files, programs, root) => {
+    snapshot: readSnapshot(files, programs, root)
+    cases: buildCases(snapshot)
+    counts: countsWith(snapshot.byteCount)
+    requireCounts(counts)
+
+    sums: checksumsText(programs, root, snapshot.names)
+    sumsDigest: sha256(sums)
+    byShard: Map()
+    names: []
+    for(case in cases) {
+        if(!byShard.containsKey(case.shard)) {
+            byShard[case.shard] = Projection.collector()
+            names = [...names, case.shard]
+        }
+        byShard[case.shard].add(case)
+    }
+    names = Command.sorted(names)
+    {
+        digest: sumsDigest
+        shards: names
+        outputs: [
+            { path: upstreamPath + "/SHA256SUMS"; text: sums },
+            {
+                path: upstreamPath + "/PROVENANCE.toml"
+                text: provenanceText(counts, sumsDigest)
+            },
+            { path: upstreamPath + "/CASES.tsv"; text: casesText(cases) },
+            ...Arrays.map(names, (name) => {
+                {
+                    path: suitePath + "/" + name
+                    text: shardText(byShard[name].toArray(), snapshot)
+                }
+            })
+        ]
+    }
+}
+
+entryNames: (files, directory) => {
+    Command.sorted(Arrays.map(files.entries(directory), (entry) => { entry.name }))
+}
+
+check: (files, programs, root) => {
+    derived: derive(files, programs, root)
+    require(
+        derived.digest == snapshotDigest,
+        "retained snapshot digest " + derived.digest + " differs from pinned " + snapshotDigest
+    )
+    for(output in derived.outputs) {
+        require(
+            files.kind(root + output.path) == "regular",
+            "derived file is missing: " + output.path
+        )
+        require(
+            Projection.isCurrent(files, root + output.path, output.text),
+            "derived file is stale: " + output.path
+        )
+    }
+
+    requireEntries: (directory, expected, label) => {
+        present: entryNames(files, root + directory)
+        require(
+            Text.join(present, "\n") == Text.join(Command.sorted(expected), "\n"),
+            label + " directory content differs: " + Texts.listed(present)
+        )
+    }
+    requireEntries(suitePath, [...derived.shards, harnessName], "suite")
+    retained: Arrays.map(pinnedFiles, (file) => { file.name })
+    requireEntries(
+        upstreamPath,
+        [...retained, "tests", "PROVENANCE.toml", "CASES.tsv", "SHA256SUMS"],
+        "upstream"
+    )
+
+    official: Arrays.filter(Text.lines(files.read(root + manifestPath)), (line) => {
+        Text.startsWith(line, manifestPrefix)
+    })
+    expected: Arrays.map(derived.shards, (name) => {
+        manifestPrefix + name + "\tsuite-native\t-"
+    })
+    require(
+        Text.join(official, "\n") == Text.join(expected, "\n"),
+        "manifest does not list exactly the generated shards"
+    )
+}
+
+// Writes the derived files, removes those of other shards and answers the digest
+// of the checksums.
+generate: (files, programs, root) => {
+    derived: derive(files, programs, root)
+    suite: root + suitePath
+    files.createDirectories(suite)
+    kept: Texts.setOf([...derived.shards, harnessName])
+    for(name in entryNames(files, suite)) {
+        // A name like `.protos` has no suffix.
+        if((name.size() > 7) && Text.endsWith(name, ".protos") && !kept.containsKey(name)) {
+            files.remove(suite + "/" + name)
+        }
+    }
+    for(output in derived.outputs) {
+        files.write(root + output.path, output.text)
+    }
+    derived.digest
+}
+
+// Copies the pinned files from a checkout of the pinned commit.
+vendor: (files, programs, root, source) => {
+    upstream: root + upstreamPath
+    require(!files.exists(upstream), "refusing to overwrite existing " + upstreamPath)
+    identities: Projection.blobs(
+        programs,
+        Arrays.map(pinnedFiles, (file) => { source + "/" + file.path })
+    )
+    index: 0
+    for(file in pinnedFiles) {
+        require(
+            identities[index] == file.blob,
+            "upstream " + file.path + " does not match pinned blob"
+        )
+        index = index + 1
+    }
+    names: Text.lines(files.read(source + "/tests/" + selectorName))
+    kinds: entryKinds(programs, source + "/tests")
+    for(name in names) {
+        require(
+            Texts.valueOf(kinds, name) == "f",
+            "upstream fixture is not a regular file: " + name
+        )
+    }
+
+    files.createDirectories(upstream + "/tests")
+    copy: (options, paths, target, directory) => {
+        result: programs.run(
+            "cp", ["--no-preserve=mode", ...options, "--", ...paths, target], directory
+        )
+        require(result.code == 0, "cannot copy the files: " + Text.trim(result.errors.text()))
+    }
+    for(file in pinnedFiles) {
+        copy([], [source + "/" + file.path], upstream + "/" + file.name, null)
+    }
+    copy(["--parents"], names, upstream + "/tests", source + "/tests")
+    generate(files, programs, root)
+}
+
+Command.run(
+    process,
+    name: "toml-test-projection",
+    help: "Derive the TOML conformance suite from the retained toml-test corpus",
+    options: [
+        Command.valueOption("root", false, "The repository, if not the launch directory"),
+        Command.flag("check", "The same as the command check"),
+        Command.valueOption("from", false, "For vendor: a checkout of the pinned commit")
+    ],
+    positionals: [
+        CommandLine.positional(
+            key: "command",
+            minOccurrences: 0, maxOccurrences: 1,
+            valueName: "COMMAND", help: "check, generate or vendor"
+        )
+    ],
+    body: (command, values) => {
+        name: Texts.valueOf(values, "command")
+        isValid: (name === null) || Arrays.contains(["check", "generate", "vendor"], name)
+        if((name == "vendor") != values.containsKey("from")) {
+            isValid = false
+        }
+        if(values.containsKey("check")) {
+            name = "check"
+        }
+        if(!isValid || (name === null)) {
+            command.usageError()
+        } else {
+            Failures.Failure.handle(
+                () => {
+                    files: HostFiles.open(hostPaths)
+                    programs: Programs.open(execution, process)
+                    // Paths with `..` are only accepted after this.
+                    root: ""
+                    if(values.containsKey("root")) {
+                        root = programs.resolve(values["root"]) + "/"
+                    }
+                    report: "toml-test projection: "
+                    if(name == "check") {
+                        check(files, programs, root)
+                        command.print(
+                            report + "OK (884 executable, 11 not applicable, " +
+                                "895 logical cases, 895 retained files)"
+                        )
+                    }
+                    if(name == "generate") {
+                        digest: generate(files, programs, root)
+                        command.print(report + "generated; sha256sums-sha256 " + digest)
+                    }
+                    if(name == "vendor") {
+                        // `cp` runs in another directory, so both paths are absolute.
+                        target: root
+                        if(root == "") {
+                            target = programs.resolve(".") + "/"
+                        }
+                        digest: vendor(files, programs, target, programs.resolve(values["from"]))
+                        command.print(report + "vendored; sha256sums-sha256 " + digest)
+                    }
+                },
+                (failure) => {
+                    command.error("toml-test projection: FAIL: " + failure.message)
+                    command.exit(1)
+                }
+            )
+        }
+    }
+)

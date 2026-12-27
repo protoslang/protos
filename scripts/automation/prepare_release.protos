@@ -1,0 +1,215 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// Prepares and validates a complete release candidate and never publishes it,
+// like dist/prepare_release.py. Run it from the repository root:
+//
+//     protos scripts/automation/prepare_release.protos --selection <file> \
+//         --capability <text> --limitation <text>
+//
+// The candidate worktree builds itself, so its own Python scripts create and
+// check the archives and their metadata.
+//
+// The Python script stays in use. Output, exit statuses and effects must stay
+// equal, except for the wording of usage, input and XML errors.
+
+Assets: import("./release/ReleaseAssets.protos")
+Candidate: import("./release/ReleaseCandidate.protos")
+Checks: import("./release/ReleaseChecks.protos")
+Command: import("./common/Command.protos")
+Failures: import("./common/Failures.protos")
+Git: import("./common/Git.protos")
+HostFiles: import("./common/HostFiles.protos")
+Programs: import("./common/Programs.protos")
+Texts: import("./common/Texts.protos")
+
+Text: import("std:text")
+
+require: Failures.checker("release preparation failed: ")
+programs: Programs.open(execution, process)
+files: HostFiles.open(hostPaths)
+
+environmentValue: (name) => {
+    value: process.environment().get(name)
+    if(value === null) {
+        value = ""
+    }
+    value
+}
+
+candidatePath: (version) => {
+    home: environmentValue("HOME")
+    cache: environmentValue("XDG_CACHE_HOME")
+    if(cache == "") {
+        cache = home + "/.cache"
+    }
+    if((cache == "~") || Text.startsWith(cache, "~/")) {
+        cache = home + Text.slice(cache, 1, cache.size())
+    }
+    programs.resolve(cache + "/protos/release-candidates/protos-" + version + "-candidate")
+}
+
+// Answers what a Git command writes, without surrounding white space.
+gitOutput: (git, arguments) => {
+    result: git.run(arguments)
+    detail: result.errors
+    if(detail == "") {
+        detail = Text.trim(result.output)
+    }
+    require(result.code == 0, "git " + Text.join(arguments, " ") + " failed: " + detail)
+    Text.trim(result.output)
+}
+
+// Removes the generated metadata of an earlier run, only inside `target`.
+removeEnvelope: (candidate, envelope) => {
+    target: programs.resolve(candidate + "/target")
+    path: programs.resolve(envelope)
+    prefix: target + "/"
+    require(
+        Text.startsWith(path, prefix) &&
+            (Text.indexOf(path, "/", from: prefix.size()) === null),
+        "release envelope is outside the owned candidate target directory: " + path
+    )
+    if(files.exists(path)) {
+        require(
+            files.kind(path) == "directory",
+            "release envelope path exists but is not a directory: " + path
+        )
+        files.removeTree(path)
+    }
+}
+
+// Answers the arguments that repeat the option `name` for each value.
+repeated: (name, values) => {
+    arguments: []
+    for(value in values) {
+        arguments = [...arguments, name, value]
+    }
+    arguments
+}
+
+prepare: (command, selectionPath, capabilities, limitations) => {
+    require(capabilities.size() > 0, "at least one explicit --capability is required")
+    require(limitations.size() > 0, "at least one explicit --limitation is required")
+
+    candidates: Candidate.open(process, execution, hostPaths, command)
+    git: Git.open(execution, process, ".")
+    selection: candidates.readSelection(selectionPath)
+    version: selection["release_version"]
+    baseline: selection["release_baseline_revision"]
+    tag: selection["release_tag"]
+    specification: Checks.specificationAt(git, baseline)
+    require(
+        selection["specification_revision"] == specification,
+        "selection specification revision does not match selected release baseline"
+    )
+    Checks.requireTagAvailable(git, tag)
+
+    candidate: candidatePath(version)
+    files.createDirectories(programs.resolve(candidate + "/.."))
+    revision: candidates.materialize(selectionPath, candidate, "main")
+
+    distributions: candidate + "/target/distributions/"
+    native: distributions + Assets.nativeName(version) + ".zip"
+    portable: distributions + "protos-" + version + "-posix-jvm.zip"
+    envelope: candidate + "/target/release-envelope-" + version
+    variables: Map()
+    variables["PYTHONDONTWRITEBYTECODE"] = "1"
+    release: ["--public-prerelease", "--release-baseline", baseline]
+    archives: ["--archive", native, "--archive", portable]
+
+    step: (label, program, arguments) => {
+        command.print("")
+        command.print("phase=" + label)
+        code: programs.attached(program, arguments, candidate, variables)
+        shown: "a signal"
+        if(code !== null) {
+            shown = Command.decimal(code)
+        }
+        require(code == 0, label + " failed with status " + shown)
+    }
+    step("native-image-build", "make", ["build-native"])
+    step("native-archive-build", "python3", ["dist/build_native.py", ...release])
+    step("portable-jvm-build", "python3", ["dist/build_portable.py", ...release])
+    step("portable-jvm-archive-verification", "sh", [
+        "dist/validate_portable.sh", "--archive", portable, ...release, "--require-clean-source"
+    ])
+    removeEnvelope(candidate, envelope)
+    step("multi-asset-envelope-prepare", "python3", [
+        "dist/prepare_release_metadata.py",
+        ...archives,
+        "--asset-role", Assets.nativeKey + "=" + Assets.recommendedRole,
+        "--asset-role", Assets.portableKey + "=" + Assets.fallbackRole,
+        "--spec-revision", specification,
+        "--output-dir", envelope,
+        ...repeated("--capability", capabilities),
+        ...repeated("--limitation", limitations)
+    ])
+    step("multi-asset-envelope-verify", "python3", [
+        "dist/verify_release_metadata.py", ...archives, "--envelope-dir", envelope
+    ])
+
+    built: Git.open(execution, process, candidate)
+    require(
+        gitOutput(built, ["rev-parse", "HEAD"]) == revision,
+        "candidate HEAD changed during preparation"
+    )
+    status: gitOutput(built, ["status", "--porcelain=v1", "--untracked-files=all"])
+    require(
+        status == "",
+        "candidate worktree is dirty after preparation: " + Texts.quoted(status)
+    )
+    Checks.requireTagAvailable(git, tag)
+
+    for(line in [
+        "",
+        "DIST005_RELEASE_PREPARATION: PASS",
+        "RELEASE_CANDIDATE_SOURCE_REVISION=" + revision,
+        "RELEASE_BASELINE_REVISION=" + baseline,
+        "RELEASE_BASELINE_VERSION=" + selection["release_baseline_version"],
+        "RELEASE_VERSION=" + version,
+        "RELEASE_TAG=" + tag,
+        "SPECIFICATION_REVISION=" + specification,
+        "NATIVE_ARCHIVE=" + native,
+        "PORTABLE_JVM_ARCHIVE=" + portable,
+        "RELEASE_ENVELOPE=" + envelope,
+        "COMMON_CANDIDATE_IDENTITY=PASS",
+        "CANDIDATE_FINAL_STATUS=CLEAN",
+        "RECOMMENDED_FIRST_RUN_ARTIFACT=NATIVE",
+        "PORTABLE_JVM_ROLE=COMPATIBILITY_FALLBACK",
+        "RELEASE_PUBLICATION_AUTHORIZED=NO",
+        "TAG_CREATED=NO",
+        "PUBLIC_RELEASE_CREATED=NO"
+    ]) {
+        command.print(line)
+    }
+}
+
+Command.run(
+    process,
+    name: "prepare-release",
+    help: "Prepare and validate a release candidate without publishing it",
+    options: [
+        Candidate.selectionOption,
+        Command.repeatedOption("capability", false, "Important capability"),
+        Command.repeatedOption("limitation", false, "Important limitation")
+    ],
+    positionals: [],
+    body: (command, values) => {
+        Candidate.guarded(command, () => {
+            prepare(command, values["selection"], values["capability"], values["limitation"])
+        })
+    }
+)

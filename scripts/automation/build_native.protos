@@ -1,0 +1,420 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// Builds the Native distribution from the executable in target/native, like
+// dist/build_native.py. Run it from the repository root. It needs `file`,
+// `readelf`, `ldd`, `getconf`, `gzip`, `unzip`, `sha256sum` and `realpath`:
+//
+//     protos scripts/automation/build_native.protos [--allow-dirty] \
+//         [--public-prerelease --release-baseline <commit>]
+//
+// The Python script stays in use. The archive has the same members, contents,
+// permissions and times, but the compressed data and so its digest are
+// different. Output and exit statuses must stay equal otherwise, except for the
+// wording of usage, input, archive and Git errors.
+
+Candidate: import("./release/ReleaseCandidate.protos")
+Command: import("./common/Command.protos")
+Distribution: import("./release/Distribution.protos")
+Failures: import("./common/Failures.protos")
+Git: import("./common/Git.protos")
+HostFiles: import("./common/HostFiles.protos")
+Identity: import("./release/ReleaseIdentity.protos")
+NativeElf: import("./release/NativeElf.protos")
+Programs: import("./common/Programs.protos")
+Texts: import("./common/Texts.protos")
+ZipWriter: import("./release/ZipWriter.protos")
+
+Arrays: import("std:collections/array")
+Regex: import("std:regex/regex")
+Text: import("std:text")
+XML: import("std:xml/xml")
+
+oldestGlibc: "2.39"
+instructionSet: "compatibility"
+buildSystem: "ol"
+buildSystemMajor: "10"
+glibcIdentity: Regex.compile("glibc ([0-9]+(?:\\.[0-9]+)+)")
+
+require: Failures.checker("native distribution build failed: ")
+programs: Programs.open(execution, process)
+files: HostFiles.open(hostPaths)
+git: Git.open(execution, process, ".")
+distribution: Distribution.open(programs, files, hostPaths, entropy, require, "required ")
+
+// Answers the Map of SOURCE.txt; development has its own kind and order.
+sourceMetadata: (values, version, head, dirty) => {
+    isPublic: values.containsKey("public-prerelease")
+    metadata: Identity.sourceMetadata(
+        git, version, head, dirty, isPublic, Texts.valueOf(values, "release-baseline"), require
+    )
+    if(!isPublic) {
+        common: metadata
+        metadata = Map()
+        metadata["artifact_kind"] = "development-native-distribution"
+        metadata["public_release"] = "false"
+        common.each((key, value) => {
+            if(!metadata.containsKey(key)) {
+                metadata[key] = value
+            }
+        })
+    }
+    metadata
+}
+
+// Answers the parts of toolchain.json that the distribution records.
+toolchain: () => {
+    text: files.read("toolchain.json")
+    valueAt: (path, kind) => {
+        value: Distribution.jsonValue(text, path, kind)
+        require(
+            value !== null,
+            "cannot read canonical toolchain.json: " + Text.join(path, ".")
+        )
+        value
+    }
+    release: valueAt(["graalvm", "release"], "string")
+    feature: valueAt(["graalvm", "jdk_feature"], "number")
+    bytecode: valueAt(["java", "bytecode_release"], "number")
+    jdk: valueAt(["graalvm", "jdk_version"], "string")
+    components: valueAt(["graal_components", "version"], "string")
+    require(release == components, "GraalVM and Graal component versions are not aligned")
+    require(
+        (bytecode >= 25) && (bytecode == feature),
+        "PLAT073 requires a Java 25+ bytecode baseline aligned " +
+            "with the selected Native Image JDK"
+    )
+    require(
+        Distribution.jsonValue(text, ["graalvm", "distribution"], "string") == "graalvm-community",
+        "unexpected canonical GraalVM distribution"
+    )
+    require(jdk != "", "canonical JDK version is empty")
+    {
+        release: release
+        bytecode: bytecode
+        jdk: jdk
+        container: valueAt(["graalvm", "container_image"], "string")
+    }
+}
+
+// Checks the -march argument of the Maven profile `native` and answers it.
+buildMarch: (pom) => {
+    profiles: []
+    for(group in Distribution.pomChildren(pom, "profiles")) {
+        profiles = [...profiles, ...Distribution.pomChildren(group, "profile")]
+    }
+    profiles = Arrays.filter(profiles, (profile) => {
+        Text.trim(Distribution.pomText(profile, "id")) == "native"
+    })
+    require(profiles.size() == 1, "expected exactly one Maven native profile")
+
+    found: []
+    visit: (element) => {
+        for(child in element.children) {
+            if(child.kind == "element") {
+                if(child.name.localName == "buildArg") {
+                    argument: Text.trim(XML.textContent(child))
+                    if(Text.startsWith(argument, "-march=")) {
+                        found = [...found, argument]
+                    }
+                }
+                visit(child)
+            }
+        }
+    }
+    visit(profiles[0])
+    require(
+        found.size() == 1,
+        "expected exactly one Native Image -march build argument; found " + Texts.listed(found)
+    )
+    expected: "-march=" + instructionSet
+    require(
+        found[0] == expected,
+        "Native Image CPU build policy does not match selected policy: " +
+            Texts.mismatch(found[0], expected)
+    )
+    found[0]
+}
+
+// Answers the Map of an os-release file.
+systemValues: (text) => {
+    values: Map()
+    for(raw in Text.lines(text)) {
+        line: Text.trim(raw)
+        if((line != "") && !Text.startsWith(line, "#")) {
+            parts: Text.splitFirst(line, "=")
+            require(
+                (parts !== null) && (parts[0] != ""),
+                "malformed /etc/os-release line: " + Texts.quoted(raw)
+            )
+            value: Text.trim(parts[1])
+            last: value.size() - 1
+            if((last > 0) && (value[0] == value[last]) &&
+                ((value[0] == "'") || (value[0] == "\""))) {
+                value = Text.slice(value, 1, last)
+            }
+            values[parts[0]] = value
+        }
+    }
+    values
+}
+
+// Answers the system and the glibc of this host after checking them.
+buildHost: () => {
+    values: systemValues(files.read(programs.resolve("/etc/os-release")))
+    valueOf: (key) => {
+        value: Texts.valueOf(values, key)
+        if(value === null) {
+            value = ""
+        }
+        value
+    }
+    system: valueOf("ID")
+    version: valueOf("VERSION_ID")
+    require(
+        system == buildSystem,
+        "Native build host is not Oracle Linux: " + Texts.quoted(system)
+    )
+    require(
+        (version == buildSystemMajor) || Text.startsWith(version, buildSystemMajor + "."),
+        "Native build host is not Oracle Linux 10: " + Texts.quoted(version)
+    )
+    result: programs.run("getconf", ["GNU_LIBC_VERSION"], null)
+    require(
+        result.code == 0,
+        "cannot inspect Native build host glibc: " + Text.trim(result.errors.text())
+    )
+    identity: Text.trim(result.output.text())
+    match: glibcIdentity.fullMatch(identity)
+    require(
+        match !== null,
+        "unexpected Native build host glibc identity: " + Texts.quoted(identity)
+    )
+    { system: system; version: version; glibc: match.group(1) }
+}
+
+// Answers the image that the Dockerfile starts from.
+buildContainer: () => {
+    result: null
+    for(line in Text.lines(files.read(".devcontainer/Dockerfile"))) {
+        parts: Arrays.filter(
+            Text.split(Text.join(Text.split(line, "\t"), " "), " "), (part) => { part != "" }
+        )
+        if((result === null) && Text.startsWith(line, "FROM") && (parts.size() > 1)) {
+            if(parts[0] == "FROM") {
+                result = parts[1]
+            }
+        }
+    }
+    require(result !== null, ".devcontainer/Dockerfile has no FROM authority")
+    result
+}
+
+requireExecutable: (path) => {
+    require(
+        files.exists(path) && !files.isDirectory(path),
+        "Native executable is missing: target/native/protos; " +
+            "build the canonical Native Image first"
+    )
+    mode: ZipWriter.permissions(Text.trim(programs.output("stat", ["-L", "-c", "%a", path])))
+    require((mode.div(64) % 2) == 1, "Native executable is not executable: " + path)
+}
+
+runtimeLines: (facts) => {
+    elf: facts.elf
+    shown: (key) => { key + "=" + elf[key] }
+    [
+        "distribution_format=protos-native-image-posix-v1",
+        "artifact_kind=" + facts.metadata["artifact_kind"],
+        "native_runtime_kind=graalvm-native-image-truffle",
+        "java_bytecode_release=" + Command.decimal(facts.contract.bytecode),
+        "external_java_required=false",
+        "graalvm_release=" + facts.contract.release,
+        "native_image_version=" + facts.contract.release,
+        "jdk_version=" + facts.contract.jdk,
+        "native_build_container=" + facts.contract.container,
+        "native_build_container_role=canonical-authority",
+        "native_build_authority=.devcontainer/Dockerfile",
+        "native_build_host_os_id=" + facts.host.system,
+        "native_build_host_os_version=" + facts.host.version,
+        "native_build_host_glibc=" + facts.host.glibc,
+        "toolchain_authority=toolchain.json",
+        shown("target_os"),
+        shown("target_arch"),
+        shown("linkage"),
+        shown("libc_family"),
+        "libc_abi_min=" + oldestGlibc,
+        shown("libc_abi_observed_max"),
+        shown("glibc_symbol_versions"),
+        shown("elf_interpreter"),
+        shown("dt_needed"),
+        shown("shared_library_closure"),
+        shown("binary_file_description"),
+        "cpu_isa_assumption=" + instructionSet,
+        "native_build_march=" + facts.march,
+        shown("post_link_cpu_isa_evidence")
+    ]
+}
+
+dependencyLines: (elf) => {
+    [
+        "This Native distribution contains no Protos JVM application JAR.",
+        "This Native distribution contains no external Graal/Truffle runtime JAR plane.",
+        "Java, GraalVM, and Maven are not runtime dependencies of bin/protos.",
+        "The external Protos source/resource tree remains under protos/.",
+        "Observed ELF DT_NEEDED libraries: " + elf["dt_needed"],
+        "Observed resolved dynamic-library closure: " + elf["shared_library_closure"],
+        "Observed GLIBC symbol versions: " + elf["glibc_symbol_versions"],
+        "Observed maximum GLIBC symbol requirement: " + elf["libc_abi_observed_max"],
+        "Third-party notices embedded into the Native Image remain subject " +
+            "to final public-release compliance review; this artifact does not " +
+            "itself authorize public release."
+    ]
+}
+
+requireMembers: (contents, name) => {
+    members: Arrays.map(contents, (file) => { name + "/" + file.path })
+    for(member in members) {
+        Distribution.requireMemberName(member, require)
+        if(Text.endsWith(member, ".jar")) {
+            require(false, "Native distribution must not contain JVM JARs: " + member)
+        }
+    }
+    trees: Arrays.map(["lib", "tools", "tests"], (tree) => { name + "/protos/" + tree + "/" })
+    Distribution.requireTrees(members, trees, require)
+}
+
+// Answers the last lines of the output.
+reportLines: (facts, archive, digest) => {
+    tag: []
+    if(facts.metadata.containsKey("release_tag")) {
+        tag = ["RELEASE_TAG: " + facts.metadata["release_tag"]]
+    }
+    Arrays.map(
+        [
+            "SOURCE_REVISION: " + facts.metadata["source_revision"],
+            "ARTIFACT_KIND: " + facts.metadata["artifact_kind"],
+            "PUBLIC_RELEASE: " + facts.metadata["public_release"],
+            ...tag,
+            "SOURCE_DIRTY: " + facts.metadata["source_dirty"],
+            "BUILD_HOST_OS: " + facts.host.system + "-" + facts.host.version,
+            "BUILD_HOST_GLIBC: " + facts.host.glibc,
+            "CANONICAL_BUILD_CONTAINER: " + facts.contract.container,
+            "TARGET_OS: " + facts.elf["target_os"],
+            "TARGET_ARCH: " + facts.elf["target_arch"],
+            "LINKAGE: " + facts.elf["linkage"],
+            "LIBC_FAMILY: " + facts.elf["libc_family"],
+            "LIBC_ABI_MIN: " + oldestGlibc,
+            "GLIBC_SYMBOL_VERSIONS: " + facts.elf["glibc_symbol_versions"],
+            "GLIBC_OBSERVED_MAX: " + facts.elf["libc_abi_observed_max"],
+            "ELF_INTERPRETER: " + facts.elf["elf_interpreter"],
+            "DT_NEEDED: " + facts.elf["dt_needed"],
+            "DYNAMIC_LIBRARY_CLOSURE: " + facts.elf["shared_library_closure"],
+            "CPU_ISA_ASSUMPTION: " + instructionSet,
+            "BUILD_MARCH: " + facts.march,
+            "POST_LINK_CPU_ISA_EVIDENCE: " + facts.elf["post_link_cpu_isa_evidence"],
+            "ARCHIVE: " + archive,
+            "OUTER_SHA256: " + digest,
+            "BUILD: PASS"
+        ],
+        (line) => { "NATIVE_DIST_" + line }
+    )
+}
+
+// Checks the checkout, the executable and this host before anything is written.
+collectFacts: (values, binary, version, pom) => {
+    head: Text.trim(git.output(["rev-parse", "HEAD"]))
+    dirty: git.output(["status", "--porcelain=v1", "--untracked-files=all"]) != ""
+    require(
+        !dirty || values.containsKey("allow-dirty"),
+        "worktree is dirty; pass --allow-dirty only for pre-commit " +
+            "development-proof validation"
+    )
+    metadata: sourceMetadata(values, version, head, dirty)
+    requireExecutable(binary)
+    contract: toolchain()
+    elf: NativeElf.inspect(programs, files, binary, oldestGlibc, require)
+    march: buildMarch(pom)
+    host: buildHost()
+    container: buildContainer()
+    require(
+        container == contract.container,
+        "Native builder does not match the selected public build base: " + container
+    )
+    { metadata: metadata; contract: contract; elf: elf; march: march; host: host }
+}
+
+build: (command, values) => {
+    root: programs.resolve(".")
+    require(files.exists(".git"), "dist/build_native.py must run from a Git checkout")
+    pom: Distribution.pomRoot(files.read("pom.xml"))
+    require(pom !== null, "pom.xml is not valid XML")
+    version: Distribution.pomText(pom, "version")
+    require(version != "", "pom.xml project version is missing")
+    binary: root + "/target/native/protos"
+    facts: collectFacts(values, binary, version, pom)
+
+    name: "protos-" + version + "-native-linux-x86_64"
+    bundle: root + "/target/distributions/" + name
+    archive: bundle + ".zip"
+    if(files.exists(bundle)) {
+        files.removeTree(bundle)
+    }
+    files.createDirectories(bundle)
+    distribution.copyFile(root + "/bin/protos", bundle + "/bin/protos")
+    distribution.makeExecutable(bundle + "/bin/protos")
+    distribution.copyFile(binary, bundle + "/libexec/protos-native")
+    distribution.makeExecutable(bundle + "/libexec/protos-native")
+    for(file in ["LICENSE.TXT", "README.md"]) {
+        distribution.copyFile(root + "/" + file, bundle + "/" + file)
+    }
+    for(tree in ["lib", "tools", "tests", "examples", "tutorials"]) {
+        source: root + "/protos/" + tree
+        isOptional: (tree == "examples") || (tree == "tutorials")
+        if(!isOptional || files.isDirectory(source)) {
+            distribution.copyTree(source, bundle + "/protos/" + tree)
+        }
+    }
+    distribution.writeLines(bundle + "/SOURCE.txt", Distribution.keyValueLines(facts.metadata))
+    distribution.writeLines(bundle + "/RUNTIME.txt", runtimeLines(facts))
+    distribution.writeLines(bundle + "/DEPENDENCIES.txt", dependencyLines(facts.elf))
+    contents: distribution.seal(bundle)
+
+    distribution.archive(git, bundle, name, archive, contents)
+    requireMembers(contents, name)
+    for(check in ["ARCHIVE_CRC", "LAYOUT", "NO_JVM_PLANE", "INTERNAL_CHECKSUM"]) {
+        command.print("NATIVE_DIST_" + check + "_CHECK: PASS")
+    }
+    digest: programs.digest(archive)
+    distribution.writeLines(archive + ".sha256", [digest + "  " + name + ".zip"])
+    for(line in reportLines(facts, archive, digest)) {
+        command.print(line)
+    }
+}
+
+Command.run(
+    process,
+    name: "build-native",
+    help: "Build the Native distribution",
+    options: [
+        Command.flag("allow-dirty", "Accept a changed checkout, only for validation"),
+        Command.flag("public-prerelease", "Build a release candidate"),
+        Command.valueOption("release-baseline", false, "Commit where the release starts")
+    ],
+    positionals: [],
+    body: (command, values) => {
+        Candidate.guarded(command, () => { build(command, values) })
+    }
+)

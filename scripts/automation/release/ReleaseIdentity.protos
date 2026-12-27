@@ -1,0 +1,126 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! The relation between a release version and its source, like the module
+//! dist/release_identity.py.
+
+Arrays: import("std:collections/array")
+Text: import("std:text")
+
+Candidate: import("./ReleaseCandidate.protos")
+Texts: import("../common/Texts.protos")
+Versions: import("../common/Versions.protos")
+
+/// Fails with `require` unless `version` can be a public one.
+requirePublic: (version, require) => {
+    require(
+        Versions.publicVersion.fullMatch(version) !== null,
+        "public prerelease project version must be canonical MAJOR.MINOR.PATCH"
+    )
+}
+
+/// Fails with `require` unless `version` can be one of development.
+requireSnapshot: (version, require) => {
+    require(
+        Versions.snapshotVersion.fullMatch(version) !== null,
+        "development distribution project version must be canonical MAJOR.MINOR.PATCH-SNAPSHOT"
+    )
+}
+
+// A baseline must already contain its changelog entries (GITHUB028).
+requireConsolidated: (git, baseline, require) => {
+    result: git.run([
+        "ls-tree", "-r", "--name-only", baseline, "--",
+        "changelog/pending", "spec/changelog/pending"
+    ])
+    require(
+        result.code == 0,
+        "cannot inspect release baseline changelog fragments: " + result.errors
+    )
+    pending: Arrays.filter(Text.lines(result.output), (path) => {
+        !Text.endsWith(path, "/README.md")
+    })
+    require(
+        pending.size() == 0,
+        "release baseline has unconsolidated changelog fragments: " + Text.join(pending, ", ")
+    )
+}
+
+/// Answers the project version of the commit `baseline`. It fails with `require`
+/// unless a release of `version` from the commit `source` can start there.
+baselineVersion: (git, version, baseline, source, require) => {
+    require(
+        Versions.commitName.fullMatch(baseline) !== null,
+        "release baseline revision must be an exact 40-hex commit SHA"
+    )
+    pom: git.run(["show", baseline + ":pom.xml"])
+    require(
+        pom.code == 0,
+        "release baseline revision does not expose pom.xml: " + baseline
+    )
+    found: Candidate.pomVersion(pom.output, require, "baseline pom.xml")
+    require(
+        found == (version + "-SNAPSHOT"),
+        "release baseline project version mismatch: " +
+            Texts.mismatch(found, version + "-SNAPSHOT")
+    )
+    ancestry: git.run(["merge-base", "--is-ancestor", baseline, source])
+    require(
+        ancestry.code != 1,
+        "release baseline is not an ancestor of candidate source revision"
+    )
+    require(
+        ancestry.code == 0,
+        "cannot verify release baseline ancestry: " + ancestry.errors
+    )
+    requireConsolidated(git, baseline, require)
+    found
+}
+
+/// Answers the Map of SOURCE.txt for a build of `version` from the commit
+/// `source`. The Boolean `dirty` tells whether the checkout has changes, and
+/// `baseline` is null without a release baseline.
+sourceMetadata: (git, version, source, dirty, isPublic, baseline, require) => {
+    values: Map()
+    values["implementation_version"] = version
+    values["source_revision"] = source
+    values["source_dirty"] = "false"
+    if(dirty) {
+        values["source_dirty"] = "true"
+    }
+    values["source_repository"] = "https://github.com/protoslang/protos"
+    values["source_path"] = "/tree/" + source
+    if(isPublic) {
+        requirePublic(version, require)
+        require(!dirty, "public prerelease distribution requires a clean candidate source tree")
+        require(baseline !== null, "--public-prerelease requires --release-baseline")
+        found: baselineVersion(git, version, baseline, source, require)
+        values["artifact_kind"] = "public-prerelease"
+        values["public_release"] = "true"
+        values["release_baseline_revision"] = baseline
+        values["release_baseline_version"] = found
+        values["release_version"] = version
+        values["release_tag"] = "v" + version
+    } else {
+        requireSnapshot(version, require)
+        require(
+            baseline === null,
+            "--release-baseline is valid only with --public-prerelease"
+        )
+        values["artifact_kind"] = "development-distribution"
+        values["public_release"] = "false"
+    }
+    values
+}

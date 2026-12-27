@@ -1,0 +1,158 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! Checks of a built release candidate against its checkout (DIST001-E3C3).
+
+Text: import("std:text")
+
+Archives: import("./ReleaseArchives.protos")
+Envelope: import("./ReleaseEnvelope.protos")
+Failures: import("../common/Failures.protos")
+Texts: import("../common/Texts.protos")
+Versions: import("../common/Versions.protos")
+
+require: Failures.checker("release candidate validation failed: ")
+specificationChangelog: "spec/PROTOS_SPEC_CHANGELOG.md"
+
+// Answers the revision of the first heading of the form `## [X.Y.Z]`.
+firstRevision: (changelog) => {
+    text: "\n" + changelog
+    marker: "\n## ["
+    result: null
+    position: Text.indexOf(text, marker)
+    while((result === null) && (position !== null)) {
+        start: position + marker.size()
+        end: Text.indexOf(text, "]", from: start)
+        position = Text.indexOf(text, marker, from: start)
+        if(end !== null) {
+            revision: Text.slice(text, start, end)
+            if(Versions.specificationRevision.fullMatch(revision) !== null) {
+                result = revision
+            }
+        }
+    }
+    require(result !== null, "current specification revision cannot be determined")
+    result
+}
+
+/// Answers the specification revision of the commit `revision`.
+specificationAt: (git, revision) => {
+    result: git.run(["show", revision + ":" + specificationChangelog])
+    require(
+        result.code == 0,
+        "cannot read specification changelog at revision " + revision
+    )
+    firstRevision(result.output)
+}
+
+/// Answers the specification revision of the checkout in the launch directory.
+currentSpecification: (files) => {
+    require(
+        files.kind(specificationChangelog) == "regular",
+        "specification changelog is missing"
+    )
+    firstRevision(files.read(specificationChangelog))
+}
+
+/// Fails when the tag exists in the local repository.
+requireTagAvailable: (git, tag) => {
+    code: git.run(["show-ref", "--verify", "--quiet", "refs/tags/" + tag]).code
+    require(code != 0, "release tag already exists locally: " + tag)
+    require(code == 1, "cannot determine local release-tag availability: " + tag)
+}
+
+/// Fails unless the checkout is clean and at the source revision.
+requireCheckout: (git, source) => {
+    head: Text.trim(git.output(["rev-parse", "HEAD"]))
+    require(
+        source["source_revision"] == head,
+        "candidate SOURCE revision does not match candidate checkout HEAD: " +
+            Texts.mismatch(source["source_revision"], head)
+    )
+    require(
+        git.output(["status", "--porcelain=v1", "--untracked-files=all"]) == "",
+        "candidate checkout must be clean"
+    )
+}
+
+/// Fails unless only the project version changed since the baseline. The Git
+/// object `git` is for the checkout in `directory`.
+requireOnlyVersionChange: (git, files, directory, source) => {
+    baseline: source["release_baseline_revision"]
+    version: source["release_version"]
+    changed: Text.lines(git.output(["diff", "--name-only", baseline + "..HEAD"]))
+    require(
+        (changed.size() == 1) && (changed[0] == "pom.xml"),
+        "candidate lineage contains non-release-preparation paths: " + Texts.listed(changed)
+    )
+    parts: Text.split(
+        git.output(["show", baseline + ":pom.xml"]),
+        "<version>" + version + "-SNAPSHOT</version>"
+    )
+    require(
+        parts.size() == 2,
+        "baseline pom.xml does not contain one unambiguous project release-version transition"
+    )
+    require(
+        files.read(directory + "/pom.xml") ==
+            Text.join(parts, "<version>" + version + "</version>"),
+        "candidate pom.xml differs from baseline by more than the exact V-SNAPSHOT -> V transition"
+    )
+}
+
+/// Fails unless the manifest in `directory` has the specification revision.
+requireSpecification: (files, directory, specification) => {
+    path: directory + "/" + Envelope.manifestName
+    require(files.kind(path) == "regular", "release envelope manifest is missing")
+    manifest: Archives.parseKeyValues(files.read(path), Envelope.manifestName)
+    actual: Texts.valueOf(manifest, "specification_revision")
+    require(
+        actual == specification,
+        "release envelope specification_revision mismatch: " +
+            Texts.mismatch(actual, specification)
+    )
+}
+
+/// Fails unless the audit record approves exactly this candidate.
+requireAudit: (files, path, source, specification) => {
+    require(files.kind(path) == "regular", "candidate audit file is missing: " + path)
+    names: Text.split(path, "/")
+    audit: Archives.parseKeyValues(files.read(path), names[names.size() - 1])
+    expected: [
+        ["release_candidate_audit_format", "protos-release-candidate-audit-v1"],
+        ["candidate_selection_authorized", "true"],
+        ["selection_authorization_basis", "explicit-user-decision"],
+        ["release_publication_authorized", "false"],
+        ["source_revision", source["source_revision"]],
+        ["release_baseline_revision", source["release_baseline_revision"]],
+        ["release_version", source["release_version"]],
+        ["release_tag", source["release_tag"]],
+        ["specification_revision", specification],
+        ["capabilities_review", "PASS"],
+        ["limitations_review", "PASS"],
+        ["known_blockers_review", "PASS"]
+    ]
+    keys: Map()
+    for(pair in expected) {
+        keys[pair[0]] = true
+    }
+    Texts.requireSameSet(audit, keys, require, "candidate audit key set mismatch")
+    for(pair in expected) {
+        require(
+            audit[pair[0]] == pair[1],
+            "candidate audit " + pair[0] + " mismatch: " + Texts.mismatch(audit[pair[0]], pair[1])
+        )
+    }
+}

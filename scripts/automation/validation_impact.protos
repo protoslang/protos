@@ -1,0 +1,265 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// Selects the validation that the changes between two commits require, like
+// validation_impact.py. Run it from the repository root:
+//
+//     protos scripts/automation/validation_impact.protos --base <commit> --head <commit>
+//
+// The Python script stays in use, also as the module that other scripts import.
+// Output and exit statuses must stay equal, except for usage errors and for the
+// message of Git that Python lets through when ProtosCli.java is new or deleted. A
+// change to its tables must also be made in checks/ValidationImpact.protos.
+
+Arrays: import("std:collections/array")
+JSON: import("std:json/json")
+Text: import("std:text")
+
+Command: import("./common/Command.protos")
+Evidence: import("./checks/ShardEvidence.protos")
+Failures: import("./common/Failures.protos")
+Git: import("./common/Git.protos")
+HostFiles: import("./common/HostFiles.protos")
+Impact: import("./checks/ValidationImpact.protos")
+Json: import("./common/Json.protos")
+
+unavailable: "unavailable or malformed revision range"
+noCommit: "0000000000000000000000000000000000000000"
+countNames: ["core-shard-count", "libraries-shard-count", "library-shard-count"]
+revisionScalars: Evidence.setOf("0123456789abcdef")
+
+// Answers both paths of each rename and copy, and the path of other changes.
+changedPaths: (command, git, base, head) => {
+    result: git.run([
+        "diff", "--name-status", "-z", "--find-renames", "--find-copies", base, head, "--"
+    ])
+    if(result.code != 0) {
+        command.error(result.errors)
+        Failures.fail("cannot compare the commits")
+    }
+    fields: Text.split(result.output, "\u{0}")
+    end: fields.size() - 1
+    paths: []
+    index: 0
+    while(index < end) {
+        status: fields[index]
+        count: 1
+        if(Text.startsWith(status, "R") || Text.startsWith(status, "C")) {
+            count = 2
+        }
+        if((status == "") || ((index + count) >= end)) {
+            Failures.fail("malformed Git record")
+        }
+        paths = [...paths, ...Arrays.slice(fields, index + 1, index + 1 + count)]
+        index = index + 1 + count
+    }
+    paths
+}
+
+select: (command, values) => {
+    result: null
+    if(values.containsKey("event") && (values["event"] == "pull_request")) {
+        result = Impact.full("pull request requires exhaustive validation")
+    } else {
+        if(values.containsKey("exhaustive")) {
+            result = Impact.full("explicit exhaustive validation")
+        }
+    }
+    if(result === null) {
+        repository: "."
+        if(values.containsKey("repo")) {
+            repository = values["repo"]
+        }
+        result = Failures.Failure.handle(
+            () => {
+                for(name in ["base", "head"]) {
+                    if(!values.containsKey(name) || (values[name] == "")) {
+                        Failures.fail(unavailable)
+                    }
+                }
+                if(values["base"] == noCommit) {
+                    Failures.fail(unavailable)
+                }
+                git: Git.open(execution, process, repository)
+                paths: changedPaths(command, git, values["base"], values["head"])
+                Impact.classifyPaths(paths, values.containsKey("top-level-closure"))
+            },
+            (failure) => { Impact.full(unavailable) }
+        )
+    }
+    result
+}
+
+librariesNode: (selection) => {
+    if(Array.recognizes(selection.libraries)) {
+        Json.texts(selection.libraries)
+    } else {
+        JSON.string(selection.libraries)
+    }
+}
+
+membersOf: (selection) => {
+    [
+        "validation_impact", JSON.string(selection.impact),
+        "affected_test_set", JSON.string(selection.testSet),
+        "full_test_suite", JSON.string(selection.fullSuite),
+        "library_validation", librariesNode(selection),
+        "reason", JSON.string(selection.reason)
+    ]
+}
+
+// Answers the validated revision, or null unless it is an exact commit.
+candidateRevision: (values) => {
+    revision: Evidence.environmentValue(process, "PROTOS_VALIDATED_REVISION")
+    if(revision == "") {
+        revision = Evidence.environmentValue(process, "GITHUB_SHA")
+    }
+    if((revision == "") && values.containsKey("head")) {
+        revision = values["head"]
+    }
+    if((revision.size() != 40) || !Evidence.consistsOf(revision, revisionScalars)) {
+        revision = null
+    }
+    revision
+}
+
+// Answers the matrix with one row for each scope, or for each of its shards.
+matrixText: (scopes, counts, eachShard) => {
+    rows: []
+    scopeIndex: 0
+    for(scope in scopes) {
+        members: [
+            "scope", JSON.string(scope),
+            "scopeIndex", Json.integer(scopeIndex),
+            "shardCount", Json.integer(counts[scope])
+        ]
+        if(eachShard) {
+            shard: 1
+            while(shard <= counts[scope]) {
+                rows = [...rows, JSON.object(...members, "shard", Json.integer(shard))]
+                shard = shard + 1
+            }
+        } else {
+            rows = [...rows, JSON.object(...members)]
+        }
+        scopeIndex = scopeIndex + 1
+    }
+    JSON.encode(JSON.array(...rows))
+}
+
+// `configured` has the shard counts in the order of `countNames`.
+writeRequirements: (command, path, selection, revision, configured) => {
+    scopes: Impact.requiredScopes(selection)
+    counts: Map()
+    countMembers: []
+    for(scope in scopes) {
+        count: configured[2]
+        if(scope == "core") {
+            count = configured[0]
+        }
+        if(scope == "libraries") {
+            count = configured[1]
+        }
+        counts[scope] = count
+        countMembers = [...countMembers, scope, Json.integer(count)]
+    }
+    document: JSON.object(
+        ...membersOf(selection),
+        "revision", JSON.string(revision),
+        "scopes", Json.texts(scopes),
+        "shardCounts", JSON.object(...countMembers)
+    )
+    HostFiles.open(hostPaths).write(path, Json.spaced(document))
+    command.print("scopes=" + Json.compact(Json.texts(scopes)))
+    command.print("planning_matrix=" + matrixText(scopes, counts, false))
+    command.print("matrix=" + matrixText(scopes, counts, true))
+}
+
+report: (command, selection, format) => {
+    if(format == "json") {
+        command.print(Json.spaced(JSON.object(...membersOf(selection))))
+    } else {
+        command.print("VALIDATION_IMPACT=" + selection.impact)
+        command.print("AFFECTED_TEST_SET=" + selection.testSet)
+        command.print("FULL_TEST_SUITE=" + selection.fullSuite)
+        command.print("VALIDATION_REASON=" + selection.reason)
+        command.print("LIBRARY_VALIDATION=" + Json.compact(librariesNode(selection)))
+    }
+}
+
+Command.run(
+    process,
+    name: "validation-impact",
+    help: "Select the validation that a change requires",
+    options: [
+        Command.valueOption("repo", false, "Repository directory; the current one by default"),
+        Command.valueOption("base", false, "Commit to compare with"),
+        Command.valueOption("head", false, "Commit to validate"),
+        Command.flag("exhaustive", "Select complete validation"),
+        Command.valueOption("event", false, "CI event; pull_request selects complete validation"),
+        Command.valueOption("ci-output", false, "File for the requirements of this revision"),
+        Command.valueOption("core-shard-count", false, "Shards of the core scope"),
+        Command.valueOption("libraries-shard-count", false, "Shards of all libraries"),
+        Command.valueOption("library-shard-count", false, "Shards of one library"),
+        Command.flag("top-level-closure", "Exclude the bounded Package Tool selection"),
+        Command.valueOption("format", false, "env, the default, or json")
+    ],
+    positionals: [],
+    body: (command, values) => {
+        format: "env"
+        if(values.containsKey("format")) {
+            format = values["format"]
+        }
+        valid: (format == "env") || (format == "json")
+        // An absent count is null, and an invalid one is an error in any mode.
+        configured: Arrays.map(countNames, (name) => {
+            count: null
+            if(values.containsKey(name)) {
+                count = Command.integer(values[name])
+                valid = valid && (count !== null)
+            }
+            count
+        })
+        path: ""
+        if(values.containsKey("ci-output")) {
+            path = values["ci-output"]
+        }
+        revision: null
+        if(path != "") {
+            revision = candidateRevision(values)
+            valid = valid && (revision !== null) && Arrays.all(configured, (count) => {
+                (count !== null) && (count > 0)
+            })
+        }
+        if(!valid) {
+            command.usageError()
+        } else {
+            Failures.Failure.handle(
+                () => {
+                    selection: select(command, values)
+                    if(path != "") {
+                        writeRequirements(command, path, selection, revision, configured)
+                    } else {
+                        report(command, selection, format)
+                    }
+                },
+                (failure) => {
+                    command.error("validation impact failed: " + failure.message)
+                    command.exit(1)
+                }
+            )
+        }
+    }
+)

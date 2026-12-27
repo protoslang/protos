@@ -1,0 +1,355 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! The set of artifacts of one revision (DIST010-A): both distributions and the
+//! documentation of the Standard Library, with a manifest and checksums.
+
+Arrays: import("std:collections/array")
+JSON: import("std:json/json")
+Text: import("std:text")
+
+Command: import("../common/Command.protos")
+Json: import("../common/Json.protos")
+Texts: import("../common/Texts.protos")
+Versions: import("../common/Versions.protos")
+
+/// The name of the project on GitHub.
+repository: "protoslang/protos"
+manifestName: "ARTIFACT-SET.json"
+checksumsName: "SHA256SUMS"
+
+// The keys of RUNTIME.txt that distinguish one platform from another.
+portableKeys: [
+    "distribution_format", "graalvm_release", "java_version", "truffle_runtime_version"
+]
+nativeKeys: [
+    "distribution_format", "graalvm_release", "native_build_container", "target_os",
+    "target_arch", "linkage", "libc_family", "libc_abi_min", "cpu_isa_assumption"
+]
+
+/// Answers the names of the members for a version, except the Native one.
+memberNames: (version) => {
+    {
+        portable: "protos-" + version + "-posix-jvm.zip"
+        documentation: "protos-" + version + "-stdlib-documentation.json"
+        coverage: "protos-" + version + "-stdlib-documentation-coverage.txt"
+    }
+}
+
+/// Answers whether the JSON node of a documentation has the provenance of
+/// `revision`.
+isDocumentationOf: (document, revision) => {
+    provenance: Json.memberOf(document, "provenance")
+    (Json.textOf(provenance, "kind") == "repositoryRevision") &&
+        (Json.textOf(provenance, "repository") == repository) &&
+        (Json.textOf(provenance, "revision") == revision)
+}
+
+// Answers the Map of the `key=value` lines; other lines have no meaning.
+properties: (text) => {
+    values: Map()
+    for(line in Text.lines(text)) {
+        parts: Text.splitFirst(line, "=")
+        if(parts !== null) {
+            values[parts[0]] = parts[1]
+        }
+    }
+    values
+}
+
+// Answers an object node with String members. A pair is a name and a text.
+textsNode: (pairs) => {
+    members: []
+    for(pair in pairs) {
+        members = [...members, pair[0], JSON.string(pair[1])]
+    }
+    JSON.object(...members)
+}
+
+formatNode: JSON.object("name", JSON.string("protos-artifact-set"), "version", Json.integer(1))
+
+// An artifact has `kind`, `path`, `digest` and the node `identity`.
+artifactNode: (artifact) => {
+    JSON.object(
+        "kind", JSON.string(artifact.kind), "path", JSON.string(artifact.path),
+        "sha256", JSON.string(artifact.digest), "identity", artifact.identity
+    )
+}
+
+// The text has no time, so equal artifacts always have the same manifest.
+manifestText: (revision, version, artifacts) => {
+    document: JSON.object(
+        "format", formatNode,
+        "set_kind", JSON.string("development-artifact-set"),
+        "public_release", JSON.boolean(false),
+        "repository", JSON.string(repository),
+        "revision", JSON.string(revision),
+        "version", JSON.string(version),
+        "artifacts", JSON.array(...Arrays.map(artifacts, artifactNode))
+    )
+    Json.indentedUnicode(document) + "\n"
+}
+
+checksumsText: (artifacts) => {
+    lines: Arrays.map(artifacts, (artifact) => { artifact.digest + "  " + artifact.path })
+    Text.join(Command.sorted(lines), "\n") + "\n"
+}
+
+/// Answers the operations. All failures go through `require`; the paths of the
+/// directories are absolute.
+///
+/// - `nativeArchive(directory, version)` answers the name of the only Native
+///   archive.
+/// - `write(directory, revision, version)` writes the checksums and then the
+///   manifest, whose presence marks a complete set.
+/// - `verify(directory, expected)` derives everything again from the files and
+///   requires equal texts. It answers `revision`, `version` and the artifact
+///   `documentation`. The revision `expected` can be null.
+open: (programs, files, archives, require) => {
+    nativeArchive: (directory, version) => {
+        found: []
+        if(files.isDirectory(directory)) {
+            names: Arrays.map(files.entries(directory), (entry) => { entry.name })
+            found = Command.sorted(Arrays.filter(names, (name) => {
+                Text.startsWith(name, "protos-" + version + "-native-") &&
+                    Text.endsWith(name, ".zip")
+            }))
+        }
+        require(
+            found.size() == 1,
+            "expected exactly one Native distribution archive; found " + Texts.listed(found)
+        )
+        found[0]
+    }
+
+    isFile: (path) => { files.exists(path) && !files.isDirectory(path) }
+    requireFile: (directory, name) => {
+        require(isFile(directory + "/" + name), "required artifact is missing: " + name)
+        directory + "/" + name
+    }
+
+    // Checks the source of an archive and answers the node of its platform.
+    archiveIdentity: (directory, name, root, revision, version, keys) => {
+        path: requireFile(directory, name)
+        unreadable: name + " has no readable SOURCE.txt/RUNTIME.txt: "
+        require(archives.isArchive(path), unreadable + "File is not a zip file")
+        valuesOf: (file) => {
+            member: root + "/" + file
+            absent: "There is no item named " + Texts.quoted(member) + " in the archive"
+            require(archives.hasMember(path, member), unreadable + Texts.quoted(absent))
+            properties(archives.readMember(path, member, require).text())
+        }
+        source: valuesOf("SOURCE.txt")
+        runtime: valuesOf("RUNTIME.txt")
+        for(pair in [
+            ["source_revision", revision],
+            ["source_dirty", "false"],
+            ["implementation_version", version],
+            ["public_release", "false"]
+        ]) {
+            actual: Texts.valueOf(source, pair[0])
+            require(
+                actual == pair[1],
+                name + " SOURCE.txt " + pair[0] + "=" + Texts.quoted(actual) +
+                    " does not match artifact set " + Texts.quoted(pair[1])
+            )
+        }
+        missing: Arrays.filter(keys, (key) => {
+            value: Texts.valueOf(runtime, key)
+            (value === null) || (value == "")
+        })
+        require(
+            missing.size() == 0,
+            name + " RUNTIME.txt is missing identity keys: " + Text.join(missing, ", ")
+        )
+        textsNode(Arrays.map(keys, (key) => { [key, runtime[key]] }))
+    }
+
+    documentationIdentity: (directory, name, revision) => {
+        path: requireFile(directory, name)
+        notDocument: name + " is not a D064 document"
+        text: Error.handle(() => { files.read(path) }, (error) => { null })
+        require(text !== null, notDocument)
+        require(
+            Text.endsWith(text, "\n") && (Text.indexOf(text, "\r") === null),
+            name + " is not LF-terminated D064 output"
+        )
+        document: Json.parsed(text)
+        form: Json.memberOf(document, "format")
+        provenance: Json.memberOf(document, "provenance")
+        require(
+            (Json.textOf(form, "name") == "protos-documentation") && (provenance !== null),
+            notDocument
+        )
+        require(
+            isDocumentationOf(document, revision),
+            name + " provenance " + Json.shown(provenance) + " does not match " + repository +
+                "@" + revision
+        )
+        numberOf: (part) => {
+            number: Json.memberOf(form, part)
+            require(number !== null, notDocument)
+            Json.shown(number)
+        }
+        textsNode([
+            ["format", "protos-documentation/" + numberOf("major") + "." + numberOf("minor")],
+            ["provenance_repository", repository],
+            ["provenance_revision", revision]
+        ])
+    }
+
+    coverageIdentity: (directory, name) => {
+        require(
+            Text.startsWith(files.read(requireFile(directory, name)), "modules.total="),
+            name + " is not a D067 coverage report"
+        )
+        JSON.object()
+    }
+
+    // Answers the artifacts in the order of their names.
+    describe: (directory, revision, version) => {
+        names: memberNames(version)
+        native: nativeArchive(directory, version)
+        found: Map()
+        found[names.portable] = {
+            kind: "jvm-distribution"
+            identity: archiveIdentity(
+                directory, names.portable, "protos-" + version, revision, version, portableKeys
+            )
+        }
+        found[native] = {
+            kind: "native-distribution"
+            identity: archiveIdentity(
+                directory, native, Text.slice(native, 0, native.size() - 4), revision, version,
+                nativeKeys
+            )
+        }
+        found[names.documentation] = {
+            kind: "stdlib-documentation"
+            identity: documentationIdentity(directory, names.documentation, revision)
+        }
+        found[names.coverage] = {
+            kind: "stdlib-documentation-coverage"
+            identity: coverageIdentity(directory, names.coverage)
+        }
+        ordered: Command.sorted([names.portable, native, names.documentation, names.coverage])
+        digests: programs.digests(directory, ordered)
+        index: 0
+        Arrays.map(ordered, (name) => {
+            index = index + 1
+            {
+                path: name
+                digest: digests[index - 1]
+                kind: found[name].kind
+                identity: found[name].identity
+            }
+        })
+    }
+
+    write: (directory, revision, version) => {
+        artifacts: describe(directory, revision, version)
+        files.write(directory + "/" + checksumsName, checksumsText(artifacts))
+        files.write(directory + "/" + manifestName, manifestText(revision, version, artifacts))
+    }
+
+    requireRecords: (manifest, artifacts) => {
+        recorded: Map()
+        entries: Json.memberOf(manifest, "artifacts")
+        if(entries !== null) {
+            require(entries.kind == "array", manifestName + " is malformed")
+            for(entry in entries.value) {
+                name: Json.textOf(entry, "path")
+                if(name !== null) {
+                    recorded[name] = entry
+                }
+            }
+        }
+        for(artifact in artifacts) {
+            isSame: recorded.containsKey(artifact.path)
+            if(isSame) {
+                isSame = Json.same(recorded[artifact.path], artifactNode(artifact))
+            }
+            require(isSame, artifact.path + " does not match its manifest record")
+        }
+    }
+
+    // Answers the checked revision and version of a manifest.
+    readManifest: (manifest, expected) => {
+        revision: Json.textOf(manifest, "revision")
+        version: Json.textOf(manifest, "version")
+        require(
+            (Json.memberOf(manifest, "revision") !== null) && (version !== null),
+            manifestName + " is malformed"
+        )
+        form: Json.memberOf(manifest, "format")
+        isExact: (form !== null) && (revision !== null)
+        if(isExact) {
+            isExact = Json.same(form, formatNode) &&
+                (Json.textOf(manifest, "repository") == repository) &&
+                (Versions.commitName.fullMatch(revision) !== null)
+        }
+        require(isExact, manifestName + " has no exact Protos revision")
+        if(expected !== null) {
+            require(
+                revision == expected,
+                "artifact set revision " + revision + " is not expected " + expected
+            )
+        }
+        { revision: revision; version: version }
+    }
+
+    verify: (directory, expected) => {
+        manifestPath: directory + "/" + manifestName
+        require(isFile(manifestPath), "artifact set has no " + manifestName)
+        text: Error.handle(() => { files.read(manifestPath) }, (error) => { "" })
+        manifest: Json.parsed(text)
+        identity: readManifest(manifest, expected)
+        artifacts: describe(directory, identity.revision, identity.version)
+        requireRecords(manifest, artifacts)
+        require(
+            text == manifestText(identity.revision, identity.version, artifacts),
+            manifestName + " is not the canonical envelope for these bytes"
+        )
+        checksums: Error.handle(
+            () => { files.read(directory + "/" + checksumsName) },
+            (error) => { null }
+        )
+        require(
+            checksums == checksumsText(artifacts),
+            checksumsName + " does not match the manifest"
+        )
+        allowed: Texts.setOf([
+            manifestName, checksumsName, ...Arrays.map(artifacts, (artifact) => { artifact.path })
+        ])
+        unexpected: Arrays.filter(
+            Arrays.map(files.entries(directory), (entry) => { entry.name }),
+            (name) => { !allowed.containsKey(name) }
+        )
+        require(
+            unexpected.size() == 0,
+            "artifact set contains unrecorded entries: " +
+                Text.join(Command.sorted(unexpected), ", ")
+        )
+        {
+            revision: identity.revision
+            version: identity.version
+            documentation: Arrays.find(artifacts, (artifact) => {
+                artifact.kind == "stdlib-documentation"
+            })
+        }
+    }
+
+    { nativeArchive: nativeArchive; write: write; verify: verify }
+}

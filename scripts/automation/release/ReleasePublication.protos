@@ -1,0 +1,425 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! What an authorized publication of a release consists of (DIST005). Nothing
+//! here changes a file, a tag or a release.
+
+Arrays: import("std:collections/array")
+Text: import("std:text")
+
+Archives: import("./ReleaseArchives.protos")
+Checks: import("./ReleaseChecks.protos")
+Command: import("../common/Command.protos")
+Envelope: import("./ReleaseEnvelope.protos")
+Failures: import("../common/Failures.protos")
+Texts: import("../common/Texts.protos")
+Versions: import("../common/Versions.protos")
+
+/// The name of the project on GitHub.
+repository: "protoslang/protos"
+sourceRepository: "https://github.com/" + repository
+
+require: Failures.checker("release publication failed: ")
+hexadecimalScalars: Texts.setOf("0123456789abcdef")
+
+isDigest: (text) => {
+    result: (text !== null) && (text.size() == 64)
+    if(result) {
+        for(scalar in text) {
+            result = result && hexadecimalScalars.containsKey(scalar)
+        }
+    }
+    result
+}
+
+/// Answers an object that runs programs in the directory `candidate`.
+///
+/// - `run(arguments)` answers what `Programs.run` does. The first argument is the
+///   program.
+/// - `output(arguments)` answers the output, or fails when the code is not 0.
+runner: (programs, candidate) => {
+    run: (arguments) => { programs.run(arguments[0], Arrays.drop(arguments, 1), candidate) }
+    outputOf: (arguments) => {
+        result: run(arguments)
+        if(result.code != 0) {
+            detail: Text.trim(result.errors.text())
+            if(detail == "") {
+                detail = Text.trim(result.output.text())
+            }
+            if(detail != "") {
+                detail = ": " + detail
+            }
+            require(false, "command failed: " + Texts.listed(arguments) + detail)
+        }
+        result.output.text()
+    }
+    { run: run; output: outputOf }
+}
+
+readKeyValues: (files, path, label) => {
+    require(files.kind(path) == "regular", label + " is missing: " + path)
+    values: Map()
+    for(line in Text.lines(files.read(path))) {
+        if((line != "") && !Text.startsWith(line, "#")) {
+            parts: Text.splitFirst(line, "=")
+            require(parts !== null, label + " contains malformed line: " + Texts.quoted(line))
+            require(
+                (parts[0] != "") && (Text.trim(parts[0]) == parts[0]),
+                label + " contains invalid key: " + Texts.quoted(parts[0])
+            )
+            require(
+                !values.containsKey(parts[0]),
+                label + " contains duplicate key: " + parts[0]
+            )
+            values[parts[0]] = parts[1]
+        }
+    }
+    values
+}
+
+// Fails unless the Map has the value of each pair.
+requireValues: (values, pairs, label) => {
+    for(pair in pairs) {
+        actual: Texts.valueOf(values, pair[0])
+        require(
+            actual == pair[1],
+            label + " " + pair[0] + " mismatch: " + Texts.mismatch(actual, pair[1])
+        )
+    }
+}
+
+// Answers the Map of a complete and valid authorization.
+readAuthorization: (files, path) => {
+    values: readKeyValues(files, path, "publication authorization")
+    literals: [
+        ["publication_authorization_format", "protos-dist005-publication-authorization-v1"],
+        ["release_publication_authorized", "true"],
+        ["authorization_basis", "explicit-user-decision"],
+        ["github_release_prerelease", "true"],
+        ["github_release_draft", "false"]
+    ]
+    keys: Texts.setOf([
+        "candidate_source_revision", "release_version", "release_tag", "release_manifest_sha256",
+        ...Arrays.map(literals, (pair) => { pair[0] })
+    ])
+    Texts.requireSameSet(
+        values, keys, require, "publication authorization key set mismatch"
+    )
+    requireValues(values, literals, "publication authorization")
+    require(
+        Versions.commitName.fullMatch(values["candidate_source_revision"]) !== null,
+        "authorized candidate_source_revision must be exact lowercase 40-hex"
+    )
+    require(
+        Versions.publicVersion.fullMatch(values["release_version"]) !== null,
+        "authorized release_version must be canonical MAJOR.MINOR.PATCH"
+    )
+    require(
+        values["release_tag"] == ("v" + values["release_version"]),
+        "authorized release_tag does not derive exactly from release_version"
+    )
+    require(
+        isDigest(values["release_manifest_sha256"]),
+        "authorized release_manifest_sha256 must be exact lowercase SHA-256"
+    )
+    values
+}
+
+requireManifest: (manifest, authorization) => {
+    requireValues(
+        manifest,
+        [
+            ["release_envelope_format", "protos-public-prerelease-envelope-v2"],
+            ["distribution_model", "JVM_PLUS_NATIVE"],
+            ["release_version", authorization["release_version"]],
+            ["release_tag", authorization["release_tag"]],
+            ["prerelease", "true"],
+            ["source_repository", sourceRepository],
+            ["source_revision", authorization["candidate_source_revision"]],
+            ["release_notes", Envelope.notesName]
+        ],
+        "release manifest"
+    )
+    baseline: Texts.valueOf(manifest, "release_baseline_revision")
+    if(baseline === null) {
+        baseline = ""
+    }
+    require(
+        Versions.commitName.fullMatch(baseline) !== null,
+        "release manifest release_baseline_revision is not exact lowercase 40-hex"
+    )
+}
+
+requireCanonicalRemote: (commands) => {
+    remote: Text.trim(commands.output(["git", "remote", "get-url", "origin"]))
+    normalized: remote
+    while(Text.endsWith(normalized, "/")) {
+        normalized = Text.slice(normalized, 0, normalized.size() - 1)
+    }
+    if(Text.endsWith(normalized, ".git")) {
+        normalized = Text.slice(normalized, 0, normalized.size() - 4)
+    }
+    require(
+        Arrays.contains(
+            [
+                sourceRepository,
+                "git@github.com:" + repository,
+                "ssh://git@github.com/" + repository,
+                "git://github.com/" + repository
+            ],
+            normalized
+        ),
+        "origin is not canonical " + repository + ": " + Texts.quoted(remote)
+    )
+}
+
+/// Answers `open(programs, files, git, candidate, directory)`: the operations for
+/// the absolute paths of the candidate checkout and of the release metadata. The
+/// Git object `git` is for the candidate.
+///
+/// - `prepare(authorization)` checks everything on this host. It answers the plan:
+///   the Map `authorization`, the paths `manifest` and `notes`, `title`, `assets`
+///   with `path`, `name` and `digest` in the order of publication, and `commands`.
+/// - `requireUnchanged(plan)` checks the files and the candidate again.
+/// - `requireManifestUnchanged(plan, message)` checks only the manifest.
+open: (programs, files, git, candidate, directory) => {
+    commands: runner(programs, candidate)
+    manifestPath: directory + "/" + Envelope.manifestName
+    notesPath: directory + "/" + Envelope.notesName
+
+    requireCandidate: (authorization, manifest) => {
+        require(files.isDirectory(candidate), "candidate worktree is missing: " + candidate)
+        top: Text.trim(commands.output(["git", "rev-parse", "--show-toplevel"]))
+        require(
+            programs.resolve(top) == candidate,
+            "candidate path is not the exact Git worktree root"
+        )
+        head: Text.trim(commands.output(["git", "rev-parse", "HEAD"]))
+        revision: authorization["candidate_source_revision"]
+        require(
+            head == revision,
+            "candidate HEAD mismatch: " + Texts.mismatch(head, revision)
+        )
+        branch: commands.run(["git", "symbolic-ref", "--quiet", "--short", "HEAD"])
+        require(
+            branch.code != 0,
+            "candidate worktree is attached to branch: " + Text.trim(branch.output.text())
+        )
+        require(branch.code == 1, "cannot determine candidate detached state")
+        status: commands.output(["git", "status", "--porcelain=v1", "--untracked-files=all"])
+        require(status == "", "candidate worktree must be clean")
+
+        source: Map()
+        source["release_baseline_revision"] = manifest["release_baseline_revision"]
+        source["release_version"] = authorization["release_version"]
+        Checks.requireOnlyVersionChange(git, files, candidate, source)
+    }
+
+    // Answers an archive of the manifest and its checksum file after checking both.
+    readArtifact: (manifest, index, kinds) => {
+        key: "asset." + Command.decimal(index) + "."
+        valueOf: (name) => {
+            value: Texts.valueOf(manifest, key + name)
+            if(value === null) {
+                value = ""
+            }
+            value
+        }
+        baseName: (name) => {
+            value: valueOf(name)
+            isPortable: (value != "") && (value != ".") && (value != "..") &&
+                (Text.indexOf(value, "/") === null)
+            require(
+                isPortable,
+                key + name + " is not a portable basename: " + Texts.quoted(value)
+            )
+            value
+        }
+        kind: valueOf("kind")
+        archive: baseName("archive")
+        checksum: baseName("checksum")
+        roles: Map()
+        roles["native"] = "recommended-first-run"
+        roles["portable-jvm"] = "compatibility-fallback"
+        require(
+            roles.containsKey(kind),
+            "release manifest contains unsupported artifact kind: " + Texts.quoted(kind)
+        )
+        require(
+            !kinds.containsKey(kind),
+            "release manifest contains duplicate artifact kind: " + kind
+        )
+        require(
+            valueOf("role") == roles[kind],
+            "release manifest role mismatch for " + kind + ": " +
+                Texts.mismatch(valueOf("role"), roles[kind])
+        )
+        require(
+            checksum == (archive + ".sha256"),
+            "release manifest checksum basename does not derive from archive"
+        )
+        digest: valueOf("archive_sha256")
+        checksumDigest: valueOf("checksum_sha256")
+        require(
+            isDigest(digest),
+            "release manifest archive SHA-256 is malformed: " + archive
+        )
+        require(
+            isDigest(checksumDigest),
+            "release manifest checksum SHA-256 is malformed: " + checksum
+        )
+        kinds.each((other, artifact) => {
+            for(asset in artifact) {
+                require(
+                    (asset.name != archive) && (asset.name != checksum),
+                    "release manifest contains duplicate public asset name"
+                )
+            }
+        })
+
+        archivePath: candidate + "/target/distributions/" + archive
+        checksumPath: directory + "/" + checksum
+        require(
+            files.kind(archivePath) == "regular",
+            "prepared release archive is missing: " + archivePath
+        )
+        require(
+            files.kind(checksumPath) == "regular",
+            "prepared external checksum is missing: " + checksumPath
+        )
+        actual: programs.digest(archivePath)
+        require(
+            actual == digest,
+            "prepared archive digest mismatch: " + archive + " " + actual + " != " + digest
+        )
+        bytes: files.readBytes(checksumPath)
+        text: Error.handle(() => { Encoding.UTF8.decode(bytes) }, (error) => { "" })
+        require(
+            text == (digest + "  " + archive + "\n"),
+            "prepared external checksum content mismatch: " + checksum
+        )
+        require(
+            Archives.digest(bytes) == checksumDigest,
+            "prepared external checksum digest mismatch: " + checksum
+        )
+        kinds[kind] = [
+            { path: archivePath; name: archive; digest: digest },
+            { path: checksumPath; name: checksum; digest: checksumDigest }
+        ]
+    }
+
+    // Answers a Map from both kinds of archive to their files.
+    readArtifacts: (manifest) => {
+        text: Texts.valueOf(manifest, "asset_count")
+        count: null
+        if(text !== null) {
+            count = Command.integer(text)
+        }
+        require(count !== null, "release manifest asset_count is not an integer")
+        require(count == 2, "JVM_PLUS_NATIVE publication requires exactly two release artifacts")
+        kinds: Map()
+        readArtifact(manifest, 0, kinds)
+        readArtifact(manifest, 1, kinds)
+        kinds
+    }
+
+    requireManifestUnchanged: (plan, message) => {
+        require(
+            programs.digest(manifestPath) == plan.authorization["release_manifest_sha256"],
+            message
+        )
+    }
+    requireUnchanged: (plan) => {
+        requireManifestUnchanged(plan, "release manifest changed after publication preflight")
+        require(
+            programs.digest(notesPath) == plan.values["release_notes_sha256"],
+            "release notes changed after publication preflight"
+        )
+        for(asset in plan.assets) {
+            kind: "archive"
+            if(Text.endsWith(asset.name, ".sha256")) {
+                kind = "checksum"
+            }
+            require(
+                programs.digest(asset.path) == asset.digest,
+                "release " + kind + " changed after publication preflight: " + asset.name
+            )
+        }
+        requireCandidate(plan.authorization, plan.values)
+    }
+
+    // The candidate checks its own metadata, with its own script.
+    verifyMetadata: (kinds) => {
+        verifier: candidate + "/dist/verify_release_metadata.py"
+        require(
+            files.kind(verifier) == "regular",
+            "candidate release metadata verifier is missing"
+        )
+        archives: []
+        kinds.each((kind, artifact) => {
+            archives = [...archives, "--archive", artifact[0].path]
+        })
+        commands.output(["python3", verifier, ...archives, "--envelope-dir", directory])
+    }
+
+    prepare: (authorizationPath) => {
+        authorization: readAuthorization(files, authorizationPath)
+        require(
+            files.kind(manifestPath) == "regular",
+            "release manifest is missing: " + manifestPath
+        )
+        manifestDigest: programs.digest(manifestPath)
+        expected: authorization["release_manifest_sha256"]
+        require(
+            manifestDigest == expected,
+            "authorized release manifest digest mismatch: " + manifestDigest + " != " + expected
+        )
+        manifest: readKeyValues(files, manifestPath, Envelope.manifestName)
+        requireManifest(manifest, authorization)
+        requireCandidate(authorization, manifest)
+        requireCanonicalRemote(commands)
+
+        require(files.kind(notesPath) == "regular", "prepared release notes are missing")
+        notesDigest: Texts.valueOf(manifest, "release_notes_sha256")
+        require(
+            isDigest(notesDigest),
+            "release manifest release_notes_sha256 is malformed"
+        )
+        require(
+            programs.digest(notesPath) == notesDigest,
+            "prepared release notes digest mismatch"
+        )
+        kinds: readArtifacts(manifest)
+        verifyMetadata(kinds)
+
+        plan: {
+            authorization: authorization
+            values: manifest
+            manifest: manifestPath
+            notes: notesPath
+            title: "Protos " + authorization["release_version"]
+            assets: [...kinds["native"], ...kinds["portable-jvm"]]
+            commands: commands
+        }
+        requireUnchanged(plan)
+        plan
+    }
+
+    {
+        prepare: prepare
+        requireUnchanged: requireUnchanged
+        requireManifestUnchanged: requireManifestUnchanged
+    }
+}

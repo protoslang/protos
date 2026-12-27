@@ -1,0 +1,281 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! Which tests a change requires. An unknown path requires all of them.
+
+Arrays: import("std:collections/array")
+Text: import("std:text")
+
+Command: import("../common/Command.protos")
+Wildcards: import("../common/Wildcards.protos")
+
+packageTestSet: "ProtosPackage*Test,ProtosExternalPackage*Test,ProtosWorkspace*Test," +
+    "ProtosTestToolPackage*Test,ProtosCliTest"
+
+// Pending changelog fragments and their finalization (GITHUB034) are neutral.
+neutralPrefixes: ["docs/", "changelog/pending/"]
+neutralPath: "CHANGELOG.md"
+
+packagePrefixes: ["protos/tools/package/", "protos/tests/package-tool/"]
+testRoot: "src/test/java/com/protoslang/protos/"
+packageTests: Arrays.map(
+    [
+        "execution/tools/package/ProtosPackage*Test.java",
+        "execution/integration/packages/ProtosPackage*Test.java",
+        "execution/integration/modules/ProtosPackage*Test.java",
+        "execution/tools/test/execution/ProtosTestToolPackage*Test.java",
+        "execution/packages/ProtosPackage*Test.java",
+        "execution/packages/ProtosExternalPackage*Test.java",
+        "execution/workspace/ProtosWorkspace*Test.java",
+        "execution/ProtosPackage*Test.java",
+        "execution/ProtosExternalPackage*Test.java",
+        "execution/ProtosWorkspace*Test.java",
+        "cli/ProtosWorkspace*Test.java"
+    ],
+    (pattern) => { Wildcards.compile(testRoot + pattern) }
+)
+
+corePrefixes: [
+    ...Arrays.map(
+        [
+            "analysis", "lexer", "parser", "runtime", "semantic", "source",
+            "execution/bytecode", "execution/runtime"
+        ],
+        (part) => { "src/main/java/com/protoslang/protos/" + part + "/" }
+    ),
+    "protos/lib/core/",
+    "protos/tests/conformance/"
+]
+
+/// The libraries with their own tests. The Test Tool alone owns which tests.
+libraryOwners: [
+    "auth/jwt", "cli", "collections", "crypto/hmac_sha256", "crypto/password", "crypto/sha256",
+    "csv", "datetime", "ffi", "html", "http", "i18n", "inspect", "io/commands", "io/files",
+    "io/paths", "json", "logging", "markdown", "math/integer", "math/linear-algebra",
+    "network/ip-addresses", "network/ip-endpoints", "network/resolvers", "observable", "regex",
+    "runtime", "semver", "source", "terminal", "test", "text", "text/base64url", "tls", "toml",
+    "uri"
+]
+
+// Conservative reverse dependencies. Those of the shared libraries are unknown,
+// so they require all libraries.
+dependents: Map()
+dependents["crypto/sha256"] = ["crypto/hmac_sha256", "crypto/password", "auth/jwt"]
+dependents["crypto/hmac_sha256"] = ["auth/jwt"]
+dependents["text/base64url"] = ["auth/jwt", "source"]
+dependents["collections"] = ["source"]
+dependents["network/ip-addresses"] = [
+    "network/ip-endpoints", "network/resolvers", "http", "tls"
+]
+dependents["network/ip-endpoints"] = ["network/resolvers", "http", "tls"]
+dependents["network/resolvers"] = ["http", "tls"]
+dependents["tls"] = ["http"]
+dependents["uri"] = ["http", "html"]
+dependents["json"] = ["toml", "logging", "auth/jwt"]
+dependents["datetime"] = ["toml", "logging", "auth/jwt", "http"]
+dependents["io/paths"] = ["io/files"]
+dependents["ffi"] = ["terminal"]
+sharedLibraries: ["collections", "text", "test", "runtime", "inspect"]
+
+libraryRoot: "protos/lib/"
+libraryPrefixes: [libraryRoot, "protos/tests/library/", "protos/tests/conformance/library/"]
+libraryAliases: [
+    ["math/linear_algebra/", "math/linear-algebra/"],
+    ["network/ip_addresses/", "network/ip-addresses/"],
+    ["network/ip_endpoints/", "network/ip-endpoints/"]
+]
+
+hasPrefix: (path, prefixes) => {
+    Arrays.any(prefixes, (prefix) => { Text.startsWith(path, prefix) })
+}
+
+withoutPrefix: (path, prefix) => { Text.slice(path, prefix.size(), path.size()) }
+
+// Answers the most specific library that owns `path`, or null.
+libraryOwner: (path) => {
+    result: null
+    prefix: Arrays.find(libraryPrefixes, (candidate) => { Text.startsWith(path, candidate) })
+    if(prefix !== null) {
+        relative: withoutPrefix(path, prefix)
+        if(prefix == libraryRoot) {
+            for(alias in libraryAliases) {
+                if(Text.startsWith(relative, alias[0])) {
+                    relative = alias[1] + withoutPrefix(relative, alias[0])
+                }
+            }
+        }
+        for(owner in libraryOwners) {
+            owns: (relative == owner) || Text.startsWith(relative, owner + "/")
+            if(owns && ((result === null) || (owner.size() > result.size()))) {
+                result = owner
+            }
+        }
+    }
+    result
+}
+
+// Answers `{ kind; owner }`. The Test Tool needs no kind of its own: it requires
+// complete validation, as an unknown path does.
+classify: (path) => {
+    kind: "FULL"
+    owner: null
+    if((path == neutralPath) || hasPrefix(path, neutralPrefixes)) {
+        kind = "NEUTRAL"
+    } else {
+        inPackage: hasPrefix(path, packagePrefixes) || Arrays.any(packageTests, (literals) => {
+            Wildcards.matches(path, literals)
+        })
+        owner = libraryOwner(path)
+        if(inPackage) {
+            kind = "PACKAGE"
+        } else {
+            if(owner !== null) {
+                kind = "LIBRARY"
+            } else {
+                unknownLibrary: Text.startsWith(path, "protos/tests/conformance/library/")
+                if(!unknownLibrary && hasPrefix(path, corePrefixes)) {
+                    kind = "CORE"
+                }
+            }
+        }
+    }
+    { kind: kind; owner: owner }
+}
+
+// Only a literal `./` is removed, so `.mvn/` cannot become another directory.
+normalize: (raw) => {
+    path: Text.join(Text.split(raw, "\\"), "/")
+    while(Text.startsWith(path, "./")) {
+        path = withoutPrefix(path, "./")
+    }
+    while(Text.startsWith(path, "/")) {
+        path = withoutPrefix(path, "/")
+    }
+    path
+}
+
+/// Answers a selection that requires complete validation.
+full: (reason) => {
+    {
+        impact: "FULL"
+        testSet: "ALL"
+        fullSuite: "REQUIRED"
+        libraries: "all"
+        reason: reason
+    }
+}
+
+partial: (impact, testSet, libraries, reason) => {
+    {
+        impact: impact
+        testSet: testSet
+        fullSuite: "SKIP_ALLOWED"
+        libraries: libraries
+        reason: reason
+    }
+}
+
+// Answers the sorted names of the libraries in the Map `owners` and of those
+// that depend on them.
+closure: (owners) => {
+    pending: []
+    owners.each((owner, value) => { pending = [...pending, owner] })
+    found: Map()
+    while(pending.size() > 0) {
+        next: []
+        for(owner in pending) {
+            if(!found.containsKey(owner)) {
+                found[owner] = true
+                if(dependents.containsKey(owner)) {
+                    next = [...next, ...dependents[owner]]
+                }
+            }
+        }
+        pending = next
+    }
+    names: []
+    found.each((owner, value) => { names = [...names, owner] })
+    Command.sorted(names)
+}
+
+/// Answers the selection for the changed `paths`: `impact`, `testSet`,
+/// `fullSuite`, `reason` and `libraries`, which is `"all"`, `"none"` or an Array
+/// of owners. `topLevelClosure` excludes the bounded Package Tool selection.
+classifyPaths: (paths, topLevelClosure) => {
+    seen: Map()
+    kinds: Map()
+    owners: Map()
+    for(raw in paths) {
+        path: normalize(raw)
+        if((path != "") && !seen.containsKey(path)) {
+            seen[path] = true
+            found: classify(path)
+            if(found.kind != "NEUTRAL") {
+                kinds[found.kind] = true
+            }
+            if(found.kind == "LIBRARY") {
+                owners[found.owner] = true
+            }
+        }
+    }
+
+    result: partial("CORE", "ALL", "none", "complete ordinary affected coverage")
+    if(kinds.containsKey("PACKAGE") && !topLevelClosure) {
+        result = partial(
+            "TOOL_LOCAL:PACKAGE",
+            packageTestSet,
+            "none",
+            "bounded Package Tool intermediate validation"
+        )
+    }
+    if(owners.size() > 0) {
+        result = partial(
+            "SELECTIVE",
+            "ALL",
+            closure(owners),
+            "ordinary validation plus conservative library dependency closure"
+        )
+    }
+    // The last matching reason has priority.
+    if(kinds.containsKey("PACKAGE") && (kinds.size() > 1)) {
+        result = full("cross-boundary Tool impact requires exhaustive validation")
+    }
+    if(Arrays.any(sharedLibraries, (owner) => { owners.containsKey(owner) })) {
+        result = full("shared library dependency closure requires all libraries")
+    }
+    if(kinds.containsKey("FULL")) {
+        result = full("unknown, shared or test-selection impact requires exhaustive validation")
+    }
+    if(seen.size() == 0) {
+        result = full("empty definitive delta requires complete validation")
+    }
+    result
+}
+
+/// Answers the test scopes that a selection requires.
+requiredScopes: (selection) => {
+    scopes: ["core"]
+    if(Array.recognizes(selection.libraries)) {
+        scopes = [
+            ...scopes,
+            ...Arrays.map(selection.libraries, (owner) => { "library:" + owner })
+        ]
+    } else {
+        if(selection.libraries == "all") {
+            scopes = [...scopes, "libraries"]
+        }
+    }
+    scopes
+}

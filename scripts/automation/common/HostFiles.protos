@@ -1,0 +1,166 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! Files named by host path text, relative to the launch directory or absolute.
+
+Arrays: import("std:collections/array")
+Files: import("std:io/files")
+Paths: import("std:io/paths")
+Text: import("std:text")
+
+Failures: import("./Failures.protos")
+
+/// Answers an object with file operations on path texts. A path with `..` and
+/// every input or output error signal a Failure that names the path.
+///
+/// - `metadata(name)` answers the record of `Files.metadata`, or null.
+/// - `kind(name)` answers its kind, or null when there is no such entry.
+/// - `exists(name)` answers whether there is an entry of any kind, and
+///   `isDirectory(name)` whether there is a directory. Both follow links in the
+///   parent, and `isDirectory` also a final one. An error means no.
+/// - `entries(name)` answers the entries of a directory.
+/// - `find(name, pattern)` answers the component Arrays, relative to the
+///   directory, that `Files.glob` finds.
+/// - `read(name)`, `readBytes(name)` and `remove(name)` use one file.
+/// - `write(name, text)` replaces the contents of one file in place and creates
+///   its missing parent directories.
+/// - `create(name)` answers an open, empty File, which the caller closes.
+/// - `removeTree(name)` removes a directory with its contents.
+/// - `createTemporaryDirectory(parent, entropy)` creates an empty directory in the
+///   directory `parent` and answers its name. The caller removes it.
+/// - `createDirectories(name)` creates the missing directories.
+open: (hostPaths) => {
+    bases: Map()
+    baseOf: (name) => {
+        base: "."
+        if(Text.startsWith(name, "/")) {
+            base = "/"
+        }
+        if(!bases.containsKey(base)) {
+            bases[base] = hostPaths.locate(base).value()
+        }
+        bases[base]
+    }
+    pathOf: (name) => {
+        path: baseOf(name).path
+        for(component in Text.split(name, "/")) {
+            if((component != "") && (component != ".")) {
+                path = path.child(component)
+            }
+        }
+        path
+    }
+    // Calls `operation(filesystem, path)`.
+    attempt: (action, name, operation) => {
+        Error.handle(
+            () => { operation(baseOf(name).filesystem, pathOf(name)) },
+            (error) => { Failures.fail("cannot " + action + " " + name) }
+        )
+    }
+
+    metadata: (name) => {
+        attempt("inspect", name, (fs, path) => { Files.metadata(fs, path).value() })
+    }
+    kind: (name) => {
+        found: metadata(name)
+        result: null
+        if(found !== null) {
+            result = found.kind
+        }
+        result
+    }
+    exists: (name) => {
+        Error.handle(
+            () => {
+                located: hostPaths.locate(name).value()
+                Files.exists(located.filesystem, located.path).value()
+            },
+            (error) => { false }
+        )
+    }
+    isDirectory: (name) => {
+        Error.handle(
+            () => {
+                hostPaths.locate(name + "/").value()
+                true
+            },
+            (error) => { false }
+        )
+    }
+    entries: (name) => {
+        attempt("list", name, (fs, path) => { fs.entries(path).value() })
+    }
+    find: (name, pattern) => {
+        attempt("search", name, (fs, path) => {
+            depth: Paths.components(path).size()
+            Arrays.map(Files.glob(fs, path, pattern).value(), (found) => {
+                Arrays.drop(Paths.components(found), depth)
+            })
+        })
+    }
+    read: (name) => {
+        attempt("read", name, (fs, path) => {
+            Files.readAllText(fs, path, Encoding.UTF8).value()
+        })
+    }
+    readBytes: (name) => {
+        attempt("read", name, (fs, path) => { Files.readAllBytes(fs, path).value() })
+    }
+    // A replacement file would lose the permissions of the existing one.
+    write: (name, text) => {
+        attempt("write", name, (fs, path) => {
+            Files.createDirectories(fs, Paths.parent(path)).value()
+            Files.writeAllText(fs, path, text, Encoding.UTF8).value()
+        })
+    }
+    create: (name) => {
+        attempt("create", name, (fs, path) => {
+            fs.open(path, write: true, create: true, truncate: true).value()
+        })
+    }
+    remove: (name) => {
+        attempt("remove", name, (fs, path) => { fs.remove(path).value() })
+    }
+    removeTree: (name) => {
+        attempt("remove", name, (fs, path) => { Files.removeTree(fs, path).value() })
+    }
+    createTemporaryDirectory: (parent, entropy) => {
+        attempt("create a directory in", parent, (fs, path) => {
+            created: Files.createTemporaryDirectory(fs, path, entropy).value()
+            components: Paths.components(created)
+            parent + "/" + components[components.size() - 1]
+        })
+    }
+    createDirectories: (name) => {
+        attempt("create", name, (fs, path) => { Files.createDirectories(fs, path).value() })
+    }
+
+    {
+        metadata: metadata
+        kind: kind
+        exists: exists
+        isDirectory: isDirectory
+        entries: entries
+        find: find
+        read: read
+        readBytes: readBytes
+        write: write
+        create: create
+        remove: remove
+        removeTree: removeTree
+        createTemporaryDirectory: createTemporaryDirectory
+        createDirectories: createDirectories
+    }
+}

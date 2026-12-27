@@ -1,0 +1,177 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! Runs other programs. The caller supplies the execution grant.
+
+Arrays: import("std:collections/array")
+Commands: import("std:io/commands")
+Text: import("std:text")
+
+Failures: import("./Failures.protos")
+
+/// Answers a ByteWritable that keeps what the program `name` writes, with
+/// `bytes()` and `text()`. Text that is not valid UTF-8 signals a Failure.
+sink: (name) => {
+    collected: Encoding.UTF8.encode("")
+    {
+        write: (bytes) => {
+            (() => {
+                for(octet in bytes) {
+                    collected.add(octet)
+                }
+            }).future()
+        }
+        bytes: () => { collected }
+        text: () => {
+            Error.handle(
+                () => { Encoding.UTF8.decode(collected) },
+                (error) => { Failures.fail(name + " output is not valid UTF-8") }
+            )
+        }
+    }
+}
+
+// Answers a ByteReadable of an ASCII text, in parts of a size that a program accepts.
+source: (text) => {
+    position: 0
+    {
+        read: (count) => {
+            size: count
+            if(size > 32768) {
+                size = 32768
+            }
+            end: position + size
+            if(end > text.size()) {
+                end = text.size()
+            }
+            part: null
+            if(end > position) {
+                part = Encoding.UTF8.encode(Text.slice(text, position, end))
+            }
+            position = end
+            (() => { part }).future()
+        }
+    }
+}
+
+/// Answers an object that runs programs with the environment of `process`. The
+/// `directory` of a program is an absolute path, or null for the launch
+/// directory. An exit code is null when a signal ended the program.
+///
+/// - `run(program, arguments, directory)` answers `code` and the sinks `output`
+///   and `errors`. `runWith` does the same after changing the environment with the
+///   Map `variables`. The program reads the ASCII text `input`, if any.
+/// - `into(program, arguments, directory, output, errors)` writes to the two
+///   ByteWritables, for example open files, and answers the exit code.
+/// - `output(program, arguments)` answers the text of the output, or signals a
+///   Failure when the code is not 0.
+/// - `attached(program, arguments, directory, variables)` leaves the output to
+///   the streams of `process` and answers the exit code. The Map `variables`
+///   changes the environment.
+/// - `resolve(path)` answers the absolute path without links, which may name
+///   something that does not exist.
+/// - `digest(path)` answers the hexadecimal SHA-256 digest of a file of any size.
+/// - `digests(directory, paths)` answers those of several files, in order. The
+///   paths are relative to the absolute path `directory`.
+/// - `temporaryParent()` answers the directory for temporary files.
+open: (execution, process) => {
+    start: (program, arguments, directory, variables, input, output, errors) => {
+        // Programs need the caller's environment, for example PATH and HOME.
+        environment: Map()
+        process.environment().each((name, value) => { environment[name] = value })
+        variables.each((name, value) => { environment[name] = value })
+        result: Commands.run(
+            execution,
+            [Commands.command(program, arguments, environment, directory)],
+            input,
+            output,
+            [errors]
+        ).wait().value()
+        if(result.error !== null) {
+            result.error.signal()
+        }
+        result.statuses[0].exitCode()
+    }
+    runWith: (program, arguments, directory, variables, input: null) => {
+        output: sink(program)
+        errors: sink(program)
+        reader: null
+        if(input !== null) {
+            reader = source(input)
+        }
+        code: start(program, arguments, directory, variables, reader, output, errors)
+        { code: code; output: output; errors: errors }
+    }
+    run: (program, arguments, directory) => { runWith(program, arguments, directory, Map()) }
+    attached: (program, arguments, directory, variables) => {
+        start(
+            program, arguments, directory, variables, null, process.stdout(), process.stderr()
+        )
+    }
+    into: (program, arguments, directory, output, errors) => {
+        start(program, arguments, directory, Map(), null, output, errors)
+    }
+    outputOf: (program, arguments) => {
+        result: run(program, arguments, null)
+        if(result.code != 0) {
+            Failures.fail(program + " failed: " + Text.trim(result.errors.text()))
+        }
+        result.output.text()
+    }
+
+    resolve: (path) => {
+        resolved: outputOf("realpath", ["-m", "--", path])
+        Text.slice(resolved, 0, resolved.size() - 1)
+    }
+    digest: (path) => {
+        // The line starts with a backslash when the name in it is escaped.
+        line: outputOf("sha256sum", ["--", path])
+        first: 0
+        if(Text.startsWith(line, "\\")) {
+            first = 1
+        }
+        Text.slice(line, first, first + 64)
+    }
+
+    digests: (directory, paths) => {
+        // With -z each line ends with a NUL and no name is escaped.
+        result: run("sha256sum", ["-z", "--", ...paths], directory)
+        if(result.code != 0) {
+            Failures.fail("sha256sum failed: " + Text.trim(result.errors.text()))
+        }
+        lines: Arrays.take(Text.split(result.output.text(), "\u{0}"), paths.size())
+        Arrays.map(lines, (line) => { Text.slice(line, 0, 64) })
+    }
+
+    temporaryParent: () => {
+        parent: process.environment().get("TMPDIR")
+        if((parent === null) || (parent == "")) {
+            parent = "/tmp"
+        }
+        resolve(parent)
+    }
+
+    {
+        run: run
+        runWith: runWith
+        into: into
+        output: outputOf
+        attached: attached
+        resolve: resolve
+        digest: digest
+        digests: digests
+        temporaryParent: temporaryParent
+    }
+}

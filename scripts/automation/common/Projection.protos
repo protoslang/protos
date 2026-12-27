@@ -1,0 +1,144 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! Work shared by the scripts that write generated Protos source from retained
+//! upstream files.
+
+Arrays: import("std:collections/array")
+Base64Url: import("std:text/base64url")
+Text: import("std:text")
+
+/// Answers an object with `add(item)`, `size()` and `toArray()`. Its buffer
+/// doubles, because appending to an Array one item at a time copies it each time.
+collector: () => {
+    buffer: [null]
+    count: 0
+    {
+        add: (item) => {
+            if(count == buffer.size()) {
+                buffer = Array(...buffer, ...buffer)
+            }
+            buffer[count] = item
+            count = count + 1
+        }
+        size: () => { count }
+        toArray: () => { Arrays.take(buffer, count) }
+    }
+}
+
+/// Answers the hexadecimal text of a nonnegative Integer with the given sixteen
+/// `digits`.
+hexadecimal: (value, digits) => {
+    result: ""
+    rest: value
+    while((rest > 0) || (result == "")) {
+        result = digits[rest % 16] + result
+        rest = rest.div(16)
+    }
+    result
+}
+
+/// Answers the Unicode scalar values of `text` as Integers.
+codes: (text) => {
+    octets: Encoding.UTF8.encode(text)
+    result: collector()
+    index: 0
+    // The size and the first bits that remain follow from the lead byte.
+    while(index < octets.size()) {
+        value: octets[index]
+        following: 0
+        if(value >= 240) {
+            value = value - 240
+            following = 3
+        } else {
+            if(value >= 224) {
+                value = value - 224
+                following = 2
+            } else {
+                if(value >= 192) {
+                    value = value - 192
+                    following = 1
+                }
+            }
+        }
+        index = index + 1
+        while(following > 0) {
+            value = (value * 64) + octets[index] - 128
+            index = index + 1
+            following = following - 1
+        }
+        result.add(value)
+    }
+    result.toArray()
+}
+
+/// Answers the text of UTF-8 Bytes, or null when they are not valid. A byte order
+/// mark at the start stays in the text.
+decoded: (bytes) => {
+    mark: ""
+    if(bytes.size() >= 3) {
+        if((bytes[0] == 239) && (bytes[1] == 187) && (bytes[2] == 191)) {
+            mark = "\u{feff}"
+        }
+    }
+    Error.handle(() => { mark + Encoding.UTF8.decode(bytes) }, (error) => { null })
+}
+
+/// Answers standard Base64, with padding.
+base64: (bytes) => {
+    text: Base64Url.encode(bytes)
+    text = Text.join(Text.split(Text.join(Text.split(text, "-"), "+"), "_"), "/")
+    while((text.size() % 4) != 0) {
+        text = text + "="
+    }
+    text
+}
+
+/// Answers `(scalar)`, which answers the text of a scalar inside a Protos String
+/// literal, in ASCII. `digits` are those of the hexadecimal escapes.
+escaper: (digits) => {
+    known: Map()
+    known["\\"] = "\\\\"
+    known["\""] = "\\\""
+    known["\n"] = "\\n"
+    known["\r"] = "\\r"
+    known["\t"] = "\\t"
+    (scalar) => {
+        if(!known.containsKey(scalar)) {
+            code: codes(scalar)[0]
+            text: scalar
+            if((code < 32) || (code >= 127)) {
+                text = "\\u{" + hexadecimal(code, digits) + "}"
+            }
+            known[scalar] = text
+        }
+        known[scalar]
+    }
+}
+
+/// Answers the Git blob identities of the files `paths`, in order. It needs `git`,
+/// but no repository.
+blobs: (programs, paths) => {
+    Text.lines(programs.output("git", ["hash-object", "--no-filters", "--", ...paths]))
+}
+
+/// Answers whether the file `path` has exactly the contents `text`.
+isCurrent: (files, path, text) => {
+    result: false
+    if(files.kind(path) == "regular") {
+        result = decoded(files.readBytes(path)) == text
+    }
+    result
+}

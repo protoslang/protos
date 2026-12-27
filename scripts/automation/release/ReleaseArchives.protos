@@ -1,0 +1,273 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! The archives of a public release and the metadata inside them.
+
+Arrays: import("std:collections/array")
+SHA256: import("std:crypto/sha256")
+Text: import("std:text")
+
+Failures: import("../common/Failures.protos")
+Json: import("../common/Json.protos")
+Texts: import("../common/Texts.protos")
+Versions: import("../common/Versions.protos")
+
+requireMetadata: Failures.checker("release metadata preparation failed: ")
+
+/// Answers the hexadecimal SHA-256 digest of a few Bytes.
+digest: (bytes) => { Json.hexadecimal(SHA256.digest(bytes)) }
+
+/// Answers the Map of the `key=value` lines of `text`. The failures start with
+/// `malformed` or `duplicate`.
+readKeyValues: (text, require, malformed, duplicate) => {
+    values: Map()
+    for(line in Text.lines(text)) {
+        if((line != "") && !Text.startsWith(line, "#")) {
+            parts: Text.splitFirst(line, "=")
+            require(parts !== null, malformed + Texts.quoted(line))
+            require(
+                (parts[0] != "") && !values.containsKey(parts[0]),
+                duplicate + Texts.quoted(parts[0])
+            )
+            values[parts[0]] = parts[1]
+        }
+    }
+    values
+}
+
+/// Does the same for the release metadata; the failures name `label`.
+parseKeyValues: (text, label) => {
+    readKeyValues(
+        text,
+        requireMetadata,
+        label + ": malformed key/value line: ",
+        label + ": duplicate/empty metadata key: "
+    )
+}
+
+/// Answers those of `keys` that are missing or empty in the Map `values`.
+absent: (values, keys) => {
+    Arrays.filter(keys, (key) => {
+        value: Texts.valueOf(values, key)
+        (value === null) || (value == "")
+    })
+}
+
+requireSource: (source) => {
+    requireValue: (key, expected) => {
+        actual: Texts.valueOf(source, key)
+        requireMetadata(
+            actual == expected,
+            "SOURCE.txt " + key + " mismatch: " + Texts.mismatch(actual, expected)
+        )
+    }
+    requireValue("artifact_kind", "public-prerelease")
+    requireValue("public_release", "true")
+    requireValue("source_dirty", "false")
+
+    version: Texts.valueOf(source, "release_version")
+    requireMetadata(
+        (absent(source, ["implementation_version", "release_version"]).size() == 0) &&
+            (source["implementation_version"] == version),
+        "SOURCE.txt implementation_version/release_version mismatch"
+    )
+    requireMetadata(
+        Texts.valueOf(source, "release_tag") == ("v" + version),
+        "SOURCE.txt release_tag mismatch"
+    )
+    for(key in ["source_revision", "release_baseline_revision"]) {
+        requireMetadata(
+            source.containsKey(key) && (Versions.commitName.fullMatch(source[key]) !== null),
+            "SOURCE.txt " + key + " must be exact 40-hex SHA"
+        )
+    }
+    requireMetadata(
+        Texts.valueOf(source, "source_path") == ("/tree/" + source["source_revision"]),
+        "SOURCE.txt source_path mismatch"
+    )
+    requireMetadata(
+        Texts.valueOf(source, "source_repository") == "https://github.com/protoslang/protos",
+        "SOURCE.txt source_repository mismatch"
+    )
+}
+
+/// Checks what only the portable archive has; `asset` is an answer of `read`.
+requirePortable: (asset) => {
+    root: "protos-" + asset.source["release_version"]
+    requireMetadata(
+        asset.root == root,
+        "candidate archive root mismatch: " + Texts.mismatch(asset.root, root)
+    )
+    name: root + "-posix-jvm.zip"
+    requireMetadata(
+        asset.name == name,
+        "candidate archive filename mismatch: " + Texts.mismatch(asset.name, name)
+    )
+    missing: absent(asset.runtime, [
+        "distribution_format", "java_feature", "java_distribution", "truffle_runtime_version",
+        "optimizing_runtime"
+    ])
+    requireMetadata(
+        missing.size() == 0,
+        "RUNTIME.txt missing release-note fields: " + Text.join(missing, ", ")
+    )
+}
+
+// Answers the first component of a member name, or null.
+firstComponent: (name) => {
+    result: null
+    if(Text.startsWith(name, "/")) {
+        result = "/"
+    } else {
+        parts: Arrays.filter(Text.split(name, "/"), (part) => { (part != "") && (part != ".") })
+        if(parts.size() > 0) {
+            result = parts[0]
+        }
+    }
+    result
+}
+
+// Answers the member name as a pattern of `unzip` that finds only that member.
+memberPattern: (name) => {
+    result: ""
+    for(scalar in name) {
+        if(Text.indexOf("\\*?[", scalar) !== null) {
+            result = result + "\\"
+        }
+        result = result + scalar
+    }
+    result
+}
+
+/// Answers the reading operations; they need `unzip`. `path` is an absolute path
+/// without links, and `require` reports the failures of the archive itself.
+///
+/// - `inspect(path, require)` tests the archive and answers its `name`, its
+///   `members`, the only top-level `root` and `read(member)`, which answers a sink.
+/// - `read(archive)` answers the archive with `path`, `name`, `root`, `source`
+///   and `runtime`, and checks the source.
+///
+/// Other archives use the parts of these:
+///
+/// - `damageOf(path)` tests every member. It answers null, the name of a damaged
+///   member, or an empty String when the archive cannot be read.
+/// - `membersOf(path)` answers the names of all members.
+/// - `readMember(path, member, require)` answers a sink with the contents.
+/// - `extract(path, directory)` writes all members. Check their names before.
+/// - `extractMembers(path, members, directory, require)` writes some of them.
+/// - `isArchive(path)` answers whether the file is a ZIP archive.
+/// - `hasMember(path, member)` answers whether it has a member. It is much faster
+///   than `membersOf` for a large archive.
+open: (programs, files) => {
+    damageOf: (path) => {
+        test: programs.run("unzip", ["-tqq", path], null)
+        result: null
+        // An empty archive gives a warning, with status 1.
+        if((test.code != 0) && (test.code != 1)) {
+            result = ""
+            for(line in Text.lines(test.output.text() + "\n" + test.errors.text())) {
+                parts: Text.splitFirst(line, " bad CRC ")
+                if((parts !== null) && (result == "")) {
+                    result = Text.trim(parts[0])
+                }
+            }
+        }
+        result
+    }
+    membersOf: (path) => {
+        members: []
+        listing: programs.run("unzip", ["-Z1", path], null)
+        // It has status 1 for an empty archive.
+        if(listing.code == 0) {
+            members = Arrays.filter(Text.lines(listing.output.text()), (name) => { name != "" })
+        }
+        members
+    }
+    readMember: (path, member, require) => {
+        result: programs.run("unzip", ["-p", path, memberPattern(member)], null)
+        require(result.code == 0, "candidate archive cannot be read: " + path)
+        result.output
+    }
+    extract: (path, directory) => {
+        result: programs.run("unzip", ["-qq", "-o", path, "-d", directory], null)
+        requireMetadata(result.code == 0, "candidate archive cannot be extracted: " + path)
+    }
+    extractMembers: (path, members, directory, require) => {
+        patterns: Arrays.map(members, memberPattern)
+        result: programs.run("unzip", ["-qq", "-o", path, ...patterns, "-d", directory], null)
+        require(result.code == 0, "archive cannot be extracted: " + path)
+    }
+    isArchive: (path) => {
+        // It has status 1 for an empty archive.
+        code: programs.run("unzip", ["-Z", "-h", path], null).code
+        (code == 0) || (code == 1)
+    }
+    hasMember: (path, member) => {
+        programs.run("unzip", ["-Z1", path, memberPattern(member)], null).code == 0
+    }
+
+    inspect: (path, require) => {
+        require(files.kind(path) == "regular", "candidate archive is missing: " + path)
+        damage: damageOf(path)
+        if(damage !== null) {
+            require(damage == "", "candidate archive CRC failure: " + damage)
+            require(false, "candidate archive cannot be read: " + path)
+        }
+        members: membersOf(path)
+        roots: Map()
+        for(member in members) {
+            root: firstComponent(member)
+            if(root !== null) {
+                roots[root] = true
+            }
+        }
+        root: null
+        roots.each((name, value) => { root = name })
+        parts: Text.split(path, "/")
+        {
+            path: path
+            name: parts[parts.size() - 1]
+            members: members
+            rootCount: roots.size()
+            root: root
+            read: (member) => { readMember(path, member, require) }
+        }
+    }
+
+    read: (archive) => {
+        source: parseKeyValues(archive.read(archive.root + "/SOURCE.txt").text(), "SOURCE.txt")
+        runtime: parseKeyValues(archive.read(archive.root + "/RUNTIME.txt").text(), "RUNTIME.txt")
+        requireSource(source)
+        {
+            path: archive.path
+            name: archive.name
+            root: archive.root
+            source: source
+            runtime: runtime
+        }
+    }
+
+    {
+        damageOf: damageOf
+        membersOf: membersOf
+        readMember: readMember
+        extract: extract
+        extractMembers: extractMembers
+        isArchive: isArchive
+        hasMember: hasMember
+        inspect: inspect
+        read: read
+    }
+}

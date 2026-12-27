@@ -1,0 +1,144 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! The two live changelogs and the consolidation of their pending fragments.
+
+Arrays: import("std:collections/array")
+Regex: import("std:regex/regex")
+Text: import("std:text")
+
+Candidate: import("./ReleaseCandidate.protos")
+Command: import("../common/Command.protos")
+Failures: import("../common/Failures.protos")
+ReleaseIdentity: import("./ReleaseIdentity.protos")
+
+snapshotSuffix: "-SNAPSHOT"
+
+/// The changelog and the directory of pending fragments of each kind.
+layouts: Map()
+layouts["implementation"] = { changelog: "CHANGELOG.md"; pending: "changelog/pending" }
+layouts["specification"] = {
+    changelog: "spec/PROTOS_SPEC_CHANGELOG.md"
+    pending: "spec/changelog/pending"
+}
+
+/// The explanatory file kept in each pending directory.
+readme: "README.md"
+
+/// The headings of the sections, and those that no fragment can have, because they
+/// would split the consolidated section or look like another revision.
+implementationHeading: Regex.compileWithFlags(
+    "^## ([0-9]+\\.[0-9]+\\.[0-9]+(?:-SNAPSHOT)?)[ \\t]*$",
+    "m"
+)
+specificationHeading: Regex.compileWithFlags("^## \\[([0-9]+)\\.([0-9]+)\\.([0-9]+)\\]", "m")
+forbiddenHeading: Regex.compileWithFlags("^#{1,2}[ \\t]", "m")
+datePattern: Regex.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+/// Answers `text` without the newlines at its end.
+withoutTrailingNewlines: (text) => {
+    end: text.size()
+    while((end > 0) && (text[end - 1] == "\n")) {
+        end = end - 1
+    }
+    Text.slice(text, 0, end)
+}
+
+withoutOuterNewlines: (text) => {
+    start: 0
+    while((start < text.size()) && (text[start] == "\n")) {
+        start = start + 1
+    }
+    withoutTrailingNewlines(Text.slice(text, start, text.size()))
+}
+
+/// Answers the entries of the Array `texts` of fragments, without a final newline.
+renderBody: (texts) => { Text.join(Arrays.map(texts, withoutOuterNewlines), "\n\n") }
+
+/// Answers the public version of a `pom.xml` with a snapshot version.
+publicVersion: (pomText) => {
+    version: Candidate.pomVersion(pomText, Failures.checker(""), "baseline pom.xml")
+    ReleaseIdentity.requireSnapshot(version, Failures.checker(""))
+    Text.slice(version, 0, version.size() - snapshotSuffix.size())
+}
+
+/// Both consolidations answer `{ text; label }`: the new changelog and the name
+/// of its section. `body` ends without a newline.
+consolidateImplementation: (changelog, body, version) => {
+    headings: implementationHeading.findAll(changelog)
+    if(headings.size() == 0) {
+        Failures.fail("no existing implementation version section found")
+    }
+    same: Arrays.filter(headings, (heading) => { heading.group(1) == version })
+    newest: headings[0].group(1) == version
+    if((same.size() > 0) && !newest) {
+        Failures.fail(
+            "section " + version + " exists but is not the newest section; " +
+                "open the next development cycle before consolidating"
+        )
+    }
+    if(same.size() > 1) {
+        Failures.fail("section " + version + " occurs more than once")
+    }
+
+    position: headings[0].start(0)
+    before: Text.slice(changelog, 0, position) + "## " + version
+    if(newest) {
+        // Extend the newest section after its existing entries.
+        position = changelog.size()
+        if(headings.size() > 1) {
+            position = headings[1].start(0)
+        }
+        before = withoutTrailingNewlines(Text.slice(changelog, 0, position))
+    }
+    {
+        text: before + "\n\n" + body + "\n\n" + Text.slice(changelog, position, changelog.size())
+        label: version
+    }
+}
+
+// Answers the successor of a nonempty decimal text, with at least as many digits.
+successor: (digits) => {
+    value: 0
+    for(digit in digits) {
+        value = (value * 10) + Text.indexOf("0123456789", digit)
+    }
+    result: Command.decimal(value + 1)
+    while(result.size() < digits.size()) {
+        result = "0" + result
+    }
+    result
+}
+
+/// `date` is that of the new section.
+consolidateSpecification: (changelog, body, date) => {
+    if(datePattern.fullMatch(date) === null) {
+        Failures.fail("date must be YYYY-MM-DD")
+    }
+    heading: specificationHeading.search(changelog)
+    if(heading === null) {
+        Failures.fail("no existing specification revision section found")
+    }
+    revision: heading.group(1) + "." + heading.group(2) + "." + successor(heading.group(3))
+    if(Text.indexOf("\n" + changelog, "\n## [" + revision + "]") !== null) {
+        Failures.fail("specification revision " + revision + " already exists")
+    }
+    position: heading.start(0)
+    {
+        text: Text.slice(changelog, 0, position) + "## [" + revision + "] - " + date + "\n\n" +
+            body + "\n\n" + Text.slice(changelog, position, changelog.size())
+        label: revision
+    }
+}

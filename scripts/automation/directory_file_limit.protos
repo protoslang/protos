@@ -1,0 +1,273 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// Counts the regular files directly in each directory and reports those above
+// the limit, like directory_file_limit.py. Run it from the repository root:
+//
+//     protos scripts/automation/directory_file_limit.protos check
+//     protos scripts/automation/directory_file_limit.protos check --prospective
+//
+// The inventory is the Git index. The prospective one also applies working-tree
+// deletions, type changes and non-ignored untracked regular files. Neither one
+// writes the index.
+//
+// The Python script stays in use. Reports and exit statuses must stay equal,
+// except for usage errors, file names that are not valid UTF-8, which are
+// rejected here, and the wording for Git output that Git never writes.
+
+Arrays: import("std:collections/array")
+Files: import("std:io/files")
+Regex: import("std:regex/regex")
+Text: import("std:text")
+
+Command: import("./common/Command.protos")
+Failures: import("./common/Failures.protos")
+Git: import("./common/Git.protos")
+Json: import("./common/Json.protos")
+
+limit: 30
+upstreamPrefix: "protos/tests/conformance/library/toml/official/upstream/v2.2.0/"
+
+// Each Pull Request may add several pending fragments, so their number must not
+// make it fail. Only these exact directories are exempt, not their descendants.
+pendingFragmentDirectories: ["changelog/pending", "spec/changelog/pending"]
+
+regularModes: ["100644", "100755"]
+otherModes: ["120000", "160000"]
+knownModes: [...regularModes, ...otherModes]
+
+objectName: "(?:[0-9a-f]{40}|[0-9a-f]{64})"
+changeMetadata: Regex.compile(
+    ":([0-9]{6}) ([0-9]{6}) " + objectName + " " + objectName + " ([A-Z])"
+)
+
+gitOutput: (git, arguments) => {
+    result: git.run(["--no-optional-locks", ...arguments])
+    if(result.code != 0) {
+        Failures.fail("Git " + arguments[0] + " inventory failed: " + result.errors)
+    }
+    result.output
+}
+
+// Splits the output of a Git command with the `-z` option.
+records: (output, kind) => {
+    result: []
+    if(output != "") {
+        if(!Text.endsWith(output, "\u{0}")) {
+            Failures.fail("unterminated " + kind + " record")
+        }
+        fields: Text.split(output, "\u{0}")
+        result = Arrays.take(fields, fields.size() - 1)
+    }
+    result
+}
+
+// Answers a Map from each path in the index to its mode.
+indexModes: (git) => {
+    modes: Map()
+    for(record in records(gitOutput(git, ["ls-files", "--cached", "--stage", "-z"]), "Git index")) {
+        parts: Text.splitFirst(record, "\t")
+        if(parts === null) {
+            Failures.fail("malformed Git index record")
+        }
+        // Mode, object name and stage. A pattern for each entry would be slow.
+        metadata: Text.split(parts[0], " ")
+        if(metadata.size() != 3) {
+            Failures.fail("malformed Git index metadata")
+        }
+        mode: metadata[0]
+        if(!Arrays.contains(knownModes, mode)) {
+            Failures.fail("unsupported index mode: " + mode)
+        }
+        if(metadata[2] != "0") {
+            Failures.fail("unmerged Git index entry")
+        }
+        modes[parts[1]] = mode
+    }
+    modes
+}
+
+applyWorktreeChanges: (git, modes) => {
+    fields: records(
+        gitOutput(git, [
+            "diff", "--raw", "--no-renames", "--no-abbrev", "--no-ext-diff", "--no-textconv",
+            "--diff-filter=DT", "-z", "--"
+        ]),
+        "Git raw diff"
+    )
+    if((fields.size() % 2) != 0) {
+        Failures.fail("malformed Git raw diff record")
+    }
+    index: 0
+    while(index < fields.size()) {
+        change: changeMetadata.fullMatch(fields[index])
+        name: fields[index + 1]
+        if(change === null) {
+            Failures.fail("malformed Git raw diff metadata")
+        }
+        if(!modes.containsKey(name) || (modes[name] != change.group(1))) {
+            Failures.fail("Git raw diff does not match the index")
+        }
+        if(change.group(3) == "D") {
+            modes.remove(name)
+        } else {
+            target: change.group(2)
+            if(!Arrays.contains(knownModes, target)) {
+                Failures.fail("inconsistent Git raw diff type change")
+            }
+            modes[name] = target
+        }
+        index = index + 2
+    }
+}
+
+// Adds each untracked regular file. Git reports an embedded repository as a
+// directory, which is not traversed. Links are never followed.
+addUntracked: (git, modes, root) => {
+    arguments: ["ls-files", "--others", "--exclude-standard", "-z"]
+    for(name in records(gitOutput(git, arguments), "Git untracked")) {
+        if(!Text.endsWith(name, "/")) {
+            path: root.path
+            for(component in Text.split(name, "/")) {
+                path = path.child(component)
+            }
+            metadata: Error.handle(
+                () => { Files.metadata(root.filesystem, path).value() },
+                (error) => { null }
+            )
+            if(metadata === null) {
+                Failures.fail("cannot inspect untracked path: " + name)
+            }
+            if(metadata.kind == "regular") {
+                modes[name] = "100644"
+            }
+        }
+    }
+}
+
+directoryOf: (name) => {
+    end: name.size() - 1
+    while((end >= 0) && (name[end] != "/")) {
+        end = end - 1
+    }
+    result: "."
+    if(end >= 0) {
+        result = Text.slice(name, 0, end)
+    }
+    result
+}
+
+// Answers a Map from each directory to the number of regular files in it.
+countFiles: (modes) => {
+    counts: Map()
+    modes.each((name, mode) => {
+        if(Arrays.contains(regularModes, mode) && !Text.startsWith(name, upstreamPrefix)) {
+            directory: directoryOf(name)
+            if(!Arrays.contains(pendingFragmentDirectories, directory)) {
+                count: 1
+                if(counts.containsKey(directory)) {
+                    count = counts[directory] + 1
+                }
+                counts[directory] = count
+            }
+        }
+    })
+    counts
+}
+
+inventory: (repository, prospective) => {
+    git: Git.open(execution, process, repository)
+    modes: null
+    if(prospective) {
+        // Git answers paths relative to the current directory outside the index.
+        output: gitOutput(git, ["rev-parse", "--show-toplevel"])
+        top: Text.slice(output, 0, output.size() - 1)
+        git = Git.open(execution, process, top)
+        modes = indexModes(git)
+        applyWorktreeChanges(git, modes)
+        addUntracked(git, modes, hostPaths.locate(top).value())
+    } else {
+        modes = indexModes(git)
+    }
+    countFiles(modes)
+}
+
+report: (command, counts, prospective) => {
+    total: 0
+    offenders: []
+    counts.each((directory, count) => {
+        total = total + count
+        if(count > limit) {
+            offenders = [...offenders, directory]
+        }
+    })
+
+    label: "TRACKED"
+    if(prospective) {
+        label = "PROSPECTIVE"
+        command.print("INVENTORY=PROSPECTIVE")
+    }
+    command.print("DIRECT_FILE_LIMIT=" + Command.decimal(limit))
+    command.print("APPLICABLE_DIRECTORIES=" + Command.decimal(counts.size()))
+    command.print(label + "_REGULAR_FILES=" + Command.decimal(total))
+    command.print("VIOLATING_DIRECTORIES=" + Command.decimal(offenders.size()))
+    for(directory in Command.sorted(offenders)) {
+        command.print(
+            "VIOLATION count=" + Command.decimal(counts[directory]) + " directory=" +
+                Json.stringText(directory)
+        )
+    }
+    status: "PASS"
+    if(offenders.size() > 0) {
+        status = "VIOLATIONS"
+    }
+    command.print("STATUS=" + status)
+    offenders.size() == 0
+}
+
+Command.run(
+    process,
+    name: "directory-file-limit",
+    help: "Check direct tracked regular files per directory",
+    options: [
+        Command.valueOption("repo", false, "Repository directory; the current one by default"),
+        Command.flag("prospective", "Also apply working-tree changes and untracked regular files")
+    ],
+    positionals: [Command.positional("mode", "report or check")],
+    body: (command, values) => {
+        mode: values["mode"]
+        prospective: values.containsKey("prospective")
+        repository: "."
+        if(values.containsKey("repo")) {
+            repository = values["repo"]
+        }
+        if((mode != "report") && (mode != "check")) {
+            command.usageError()
+        } else {
+            Failures.Failure.handle(
+                () => {
+                    passed: report(command, inventory(repository, prospective), prospective)
+                    if(!passed && (mode == "check")) {
+                        command.exit(1)
+                    }
+                },
+                (failure) => {
+                    command.error("DIRECTORY_FILE_LIMIT_ERROR: " + failure.message)
+                    command.exit(2)
+                }
+            )
+        }
+    }
+)

@@ -1,0 +1,304 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// Checks the identity and the internal checksums of a portable archive without
+// running it, like dist/verify_portable.py. Run it from the repository root. It
+// needs `unzip`, `sha256sum` and `realpath`:
+//
+//     protos scripts/automation/verify_portable.protos [--archive <zip>] \
+//         [--public-prerelease --release-baseline <commit>] \
+//         [--allow-dirty-source | --require-clean-source]
+//
+// The Python script stays in use. Output and exit statuses must stay equal,
+// except for the wording of usage, input, XML and unexpected Git errors.
+
+Archives: import("./release/ReleaseArchives.protos")
+Candidate: import("./release/ReleaseCandidate.protos")
+Command: import("./common/Command.protos")
+Evidence: import("./checks/ShardEvidence.protos")
+Failures: import("./common/Failures.protos")
+Git: import("./common/Git.protos")
+HostFiles: import("./common/HostFiles.protos")
+Identity: import("./release/ReleaseIdentity.protos")
+Programs: import("./common/Programs.protos")
+Texts: import("./common/Texts.protos")
+
+Arrays: import("std:collections/array")
+Text: import("std:text")
+
+require: Failures.checker("distribution identity verification failed: ")
+programs: Programs.open(execution, process)
+files: HostFiles.open(hostPaths)
+archives: Archives.open(programs, files)
+git: Git.open(execution, process, ".")
+
+lowerDigits: Evidence.setOf("0123456789abcdef")
+upperDigits: Evidence.setOf("ABCDEF")
+
+// Answers the version of the checkout, and that of the baseline or null.
+versionsOf: (values, head) => {
+    version: Candidate.pomVersion(files.read("pom.xml"), require, "pom.xml")
+    baseline: Texts.valueOf(values, "release-baseline")
+    hasBaseline: (baseline !== null) && (baseline != "")
+    baselineVersion: null
+    if(values.containsKey("public-prerelease")) {
+        Identity.requirePublic(version, require)
+        require(hasBaseline, "--public-prerelease requires --release-baseline")
+        require(
+            !values.containsKey("allow-dirty-source"),
+            "--public-prerelease cannot be combined with --allow-dirty-source"
+        )
+        baselineVersion = Identity.baselineVersion(git, version, baseline, head, require)
+    } else {
+        Identity.requireSnapshot(version, require)
+        require(
+            !hasBaseline,
+            "--release-baseline is valid only with --public-prerelease"
+        )
+    }
+    { project: version; baseline: baselineVersion }
+}
+
+isSafe: (path) => {
+    (path != "") && !Text.startsWith(path, "/") &&
+        ((Text.indexOf(path, "..") === null) || !Arrays.contains(Text.split(path, "/"), ".."))
+}
+
+// Answers the member names after checking them.
+checkedMembers: (path, prefix) => {
+    damage: archives.damageOf(path)
+    if(damage !== null) {
+        require(damage == "", "ZIP CRC failure: " + damage)
+        require(false, "archive cannot be read: " + path)
+    }
+    members: archives.membersOf(path)
+    names: Texts.setOf(members)
+    require(names.size() == members.size(), "ZIP contains duplicate entry names")
+    require(members.size() > 0, "ZIP is empty")
+    for(name in members) {
+        if(!Text.startsWith(name, prefix)) {
+            require(false, "entry escapes the single distribution root: " + name)
+        }
+        if(!isSafe(name)) {
+            require(false, "unsafe ZIP entry path: " + name)
+        }
+        if(Text.endsWith(name, "/")) {
+            require(false, "DIST001 archive is expected to contain file entries only: " + name)
+        }
+    }
+    require(names.containsKey(prefix + "SOURCE.txt"), "SOURCE.txt is missing")
+    require(names.containsKey(prefix + "SHA256SUMS"), "SHA256SUMS is missing")
+    members
+}
+
+// Checks SOURCE.txt and answers its value of `source_dirty`.
+checkedSource: (text, values, versions, head) => {
+    source: Archives.readKeyValues(
+        text, require, "malformed key/value metadata line: ", "duplicate/empty metadata key: "
+    )
+    revision: Texts.valueOf(source, "source_revision")
+    path: "/tree/"
+    if(revision !== null) {
+        path = path + revision
+    }
+    expected: [
+        ["implementation_version", versions.project],
+        ["source_repository", "https://github.com/protoslang/protos"],
+        ["source_path", path]
+    ]
+    isPublic: values.containsKey("public-prerelease")
+    if(isPublic) {
+        expected = [
+            ...expected,
+            ["artifact_kind", "public-prerelease"],
+            ["public_release", "true"],
+            ["release_baseline_revision", values["release-baseline"]],
+            ["release_baseline_version", versions.baseline],
+            ["release_version", versions.project],
+            ["release_tag", "v" + versions.project]
+        ]
+    } else {
+        expected = [
+            ...expected,
+            ["artifact_kind", "development-distribution"],
+            ["public_release", "false"]
+        ]
+    }
+    for(pair in expected) {
+        actual: Texts.valueOf(source, pair[0])
+        require(
+            actual == pair[1],
+            "SOURCE.txt mismatch for " + pair[0] + ": " + Texts.mismatch(actual, pair[1])
+        )
+    }
+    require(
+        revision == head,
+        "SOURCE.txt revision does not match repository HEAD: " + Texts.mismatch(revision, head)
+    )
+
+    dirty: Texts.valueOf(source, "source_dirty")
+    isClean: dirty == "false"
+    require(isClean || (dirty == "true"), "SOURCE.txt source_dirty is not true/false")
+    require(isClean || !isPublic, "public prerelease archive must identify clean source")
+    require(
+        isClean || !values.containsKey("require-clean-source"),
+        "definitive archive was not built from a clean source tree"
+    )
+    require(
+        isClean || values.containsKey("allow-dirty-source"),
+        "dirty source archive requires --allow-dirty-source"
+    )
+    isClean
+}
+
+// Answers a digest in lowercase, or null for any other text.
+normalizedDigest: (text) => {
+    result: null
+    if(text.size() == 64) {
+        if(Evidence.consistsOf(text, lowerDigits)) {
+            result = text
+        } else {
+            lower: ""
+            for(scalar in text) {
+                if(upperDigits.containsKey(scalar)) {
+                    lower = lower + "abcdef"[Text.indexOf("ABCDEF", scalar)]
+                } else {
+                    lower = lower + scalar
+                }
+            }
+            if(Evidence.consistsOf(lower, lowerDigits)) {
+                result = lower
+            }
+        }
+    }
+    result
+}
+
+// Answers a Map from each path of SHA256SUMS to its digest.
+recordedDigests: (text) => {
+    recorded: Map()
+    for(line in Text.lines(text)) {
+        if(line != "") {
+            parts: Text.splitFirst(line, "  ")
+            if(parts === null) {
+                require(false, "malformed SHA256SUMS line: " + Texts.quoted(line))
+            }
+            digest: normalizedDigest(parts[0])
+            path: parts[1]
+            if(digest === null) {
+                require(false, "invalid SHA-256 digest in SHA256SUMS: " + Texts.quoted(parts[0]))
+            }
+            if(!isSafe(path)) {
+                require(false, "unsafe checksum path: " + Texts.quoted(path))
+            }
+            require(path != "SHA256SUMS", "SHA256SUMS must not checksum itself")
+            if(recorded.containsKey(path)) {
+                require(false, "duplicate checksum path: " + path)
+            }
+            recorded[path] = digest
+        }
+    }
+    recorded
+}
+
+// Compares the contents with SHA256SUMS. One extraction is much faster than one
+// child process for each member.
+requireContents: (archive, prefix, members, recorded) => {
+    paths: Arrays.filter(
+        Arrays.map(members, (name) => { Text.slice(name, prefix.size(), name.size()) }),
+        (path) => { path != "SHA256SUMS" }
+    )
+    Texts.requireSameSet(recorded, Texts.setOf(paths), require, "checksum coverage mismatch")
+
+    directory: files.createTemporaryDirectory(programs.temporaryParent(), entropy)
+    (() => {
+        archives.extract(archive, directory)
+        ordered: Command.sorted(paths)
+        digests: programs.digests(directory + "/" + prefix, ordered)
+        index: 0
+        for(path in ordered) {
+            if(digests[index] != recorded[path]) {
+                require(
+                    false,
+                    "checksum mismatch for " + path + ": " + digests[index] + " != " +
+                        recorded[path]
+                )
+            }
+            index = index + 1
+        }
+    }).ensure(() => { files.removeTree(directory) })
+}
+
+verify: (command, values) => {
+    head: Text.trim(git.output(["rev-parse", "HEAD"]))
+    versions: versionsOf(values, head)
+    root: "protos-" + versions.project
+    archive: Texts.valueOf(values, "archive")
+    if((archive === null) || (archive == "")) {
+        archive = "target/distributions/" + root + "-posix-jvm.zip"
+    }
+    archive = programs.resolve(archive)
+    require(files.kind(archive) == "regular", "archive is missing: " + archive)
+
+    prefix: root + "/"
+    members: checkedMembers(archive, prefix)
+    textOf: (name) => { archives.readMember(archive, prefix + name, require).text() }
+    isClean: checkedSource(textOf("SOURCE.txt"), values, versions, head)
+    recorded: recordedDigests(textOf("SHA256SUMS"))
+    requireContents(archive, prefix, members, recorded)
+
+    mode: "development-distribution"
+    if(values.containsKey("public-prerelease")) {
+        mode = "public-prerelease"
+    }
+    cleanliness: "DIRTY_ALLOWED"
+    if(isClean) {
+        cleanliness = "PASS"
+    }
+    for(line in [
+        "DIST_ARCHIVE_CRC_CHECK: PASS",
+        "DIST_SINGLE_ROOT_CHECK: PASS",
+        "DIST_SOURCE_REVISION_CHECK: PASS revision=" + head,
+        "DIST_ARTIFACT_MODE_CHECK: PASS mode=" + mode,
+        "DIST_SOURCE_CLEAN_CHECK: " + cleanliness,
+        "DIST_INTERNAL_CHECKSUM_COVERAGE_CHECK: PASS files=" + Command.decimal(recorded.size()),
+        "DIST_INTERNAL_CHECKSUM_VALUE_CHECK: PASS",
+        "DIST001_B2_VERIFY: PASS"
+    ]) {
+        command.print(line)
+    }
+}
+
+Command.run(
+    process,
+    name: "verify-portable",
+    help: "Check the identity and the checksums of a portable archive",
+    options: [
+        Command.valueOption("archive", false, "Portable archive; by default the one in target"),
+        Command.flag("public-prerelease", "Check a release candidate"),
+        Command.valueOption("release-baseline", false, "Commit where the release starts"),
+        Command.flag("allow-dirty-source", "Accept an archive from a changed checkout"),
+        Command.flag("require-clean-source", "Reject an archive from a changed checkout")
+    ],
+    positionals: [],
+    body: (command, values) => {
+        if(values.containsKey("allow-dirty-source") &&
+            values.containsKey("require-clean-source")) {
+            command.usageError()
+        } else {
+            Candidate.guarded(command, () => { verify(command, values) })
+        }
+    }
+)

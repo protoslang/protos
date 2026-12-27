@@ -1,0 +1,56 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// Checks the release notes, manifest and checksums of built archives, like
+// dist/verify_release_metadata.py. It needs `unzip`, `sha256sum` and `realpath`:
+//
+//     protos scripts/automation/verify_release_metadata.protos \
+//         --archive <zip> --envelope-dir <directory>
+//
+// The Python script stays in use. Output and exit statuses must stay equal,
+// except for the wording of usage and input errors.
+
+Assets: import("./release/ReleaseAssets.protos")
+Candidate: import("./release/ReleaseCandidate.protos")
+Command: import("./common/Command.protos")
+Envelope: import("./release/ReleaseEnvelope.protos")
+HostFiles: import("./common/HostFiles.protos")
+Programs: import("./common/Programs.protos")
+
+verify: (command, archives, directory) => {
+    programs: Programs.open(execution, process)
+    files: HostFiles.open(hostPaths)
+    if(archives.size() == 1) {
+        Envelope.open(programs, files, command.print).verify(archives[0], directory)
+    } else {
+        Assets.open(programs, files, command.print).verify(archives, directory)
+    }
+}
+
+Command.run(
+    process,
+    name: "verify-release-metadata",
+    help: "Check the notes, the manifest and the checksums of a release",
+    options: [
+        Command.repeatedOption("archive", true, "Built archive"),
+        Command.valueOption("envelope-dir", true, "Directory of the files")
+    ],
+    positionals: [],
+    body: (command, values) => {
+        Candidate.guarded(command, () => {
+            verify(command, values["archive"], values["envelope-dir"])
+        })
+    }
+)

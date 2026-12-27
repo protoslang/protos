@@ -1,0 +1,283 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// Builds the portable JVM distribution, like dist/build_portable.py. Run it from
+// the repository root. It needs `gzip`, `unzip`, `sha256sum` and `realpath`, and
+// Maven unless the project is already built:
+//
+//     protos scripts/automation/build_portable.protos [--allow-dirty] \
+//         [--skip-project-build] [--public-prerelease --release-baseline <commit>]
+//
+// The Python script stays in use. The archive has the same members, contents,
+// permissions and times, but the compressed data is different. Output and exit
+// statuses must stay equal, except for the wording of usage, input, archive,
+// Maven and Git errors.
+
+Archives: import("./release/ReleaseArchives.protos")
+Candidate: import("./release/ReleaseCandidate.protos")
+Command: import("./common/Command.protos")
+Distribution: import("./release/Distribution.protos")
+Failures: import("./common/Failures.protos")
+Git: import("./common/Git.protos")
+HostFiles: import("./common/HostFiles.protos")
+Identity: import("./release/ReleaseIdentity.protos")
+Programs: import("./common/Programs.protos")
+Texts: import("./common/Texts.protos")
+
+Arrays: import("std:collections/array")
+Regex: import("std:regex/regex")
+Text: import("std:text")
+
+javaVersion: "25.0.5.1"
+graalVersion: "25.6.5.1"
+optimizingRuntime: "HotSpotTruffleRuntime"
+mainClass: "com/protoslang/protos/cli/ProtosCli.class"
+debugAdapter: Regex.compile("[dD][aA][pP]")
+
+require: Failures.checker("distribution build failed: ")
+programs: Programs.open(execution, process)
+files: HostFiles.open(hostPaths)
+archives: Archives.open(programs, files)
+git: Git.open(execution, process, ".")
+distribution: Distribution.open(
+    programs, files, hostPaths, entropy, require, "required distribution "
+)
+
+// Answers the project version after checking the Truffle version.
+projectVersion: () => {
+    pom: Distribution.pomRoot(files.read("pom.xml"))
+    require(pom !== null, "pom.xml is not valid XML")
+    version: Distribution.pomText(pom, "version")
+    require(version != "", "pom.xml project version is missing")
+    truffle: ""
+    for(properties in Distribution.pomChildren(pom, "properties")) {
+        if(truffle == "") {
+            truffle = Distribution.pomText(properties, "graalvm.version")
+        }
+    }
+    require(truffle != "", "pom.xml graalvm.version is missing")
+    require(
+        truffle == graalVersion,
+        "project graalvm.version changed from the DIST002 canonical runtime contract " +
+            "(" + graalVersion + " -> " + truffle + "); revalidate the " +
+            "distribution runtime before changing the bundle"
+    )
+    version
+}
+
+bytecodeRelease: () => {
+    release: Distribution.jsonValue(
+        files.read("toolchain.json"), ["java", "bytecode_release"], "number"
+    )
+    require(release !== null, "invalid Java bytecode contract")
+    require(release >= 25, "PLAT073 requires Java 25 bytecode or newer")
+    release
+}
+
+requireClassfile: (jar, release) => {
+    require(
+        archives.isArchive(jar) && archives.hasMember(jar, mainClass),
+        "cannot inspect packaged Protos class: " + mainClass
+    )
+    bytes: archives.readMember(jar, mainClass, require).bytes()
+    require(
+        (bytes.size() >= 8) && (bytes[0] == 202) && (bytes[1] == 254) && (bytes[2] == 186) &&
+            (bytes[3] == 190),
+        "invalid Java classfile: " + mainClass
+    )
+    major: (bytes[6] * 256) + bytes[7]
+    require(
+        major == (release + 44),
+        "Protos classfile major " + Command.decimal(major) + " does not match " +
+            "Java " + Command.decimal(release) + " (expected " + Command.decimal(release + 44) +
+            ")"
+    )
+}
+
+// Copies the runtime and answers the names of its files.
+copyRuntime: (source, target) => {
+    require(
+        files.isDirectory(source),
+        "canonical target/runtime projection is missing; " +
+            "run the root Maven package lifecycle first"
+    )
+    names: Command.sorted(Arrays.filter(
+        Arrays.map(files.entries(source), (entry) => { entry.name }),
+        (name) => { Text.endsWith(name, ".jar") }
+    ))
+    require(names.size() > 0, "canonical target/runtime projection contains no jars")
+    files.createDirectories(target)
+    // One program for all files is faster than one for each.
+    sources: Arrays.map(names, (name) => { source + "/" + name })
+    programs.output("cp", ["-L", "--preserve=mode,timestamps", "--", ...sources, target])
+    digestsIn: (directory) => { Text.join(programs.digests(directory, names), " ") }
+    require(
+        digestsIn(source) == digestsIn(target),
+        "portable runtime projection differs from target/runtime"
+    )
+
+    ending: (suffix) => { Arrays.filter(names, (name) => { Text.endsWith(name, suffix) }) }
+    requireOne: (part, title) => {
+        found: ending(part + "-" + graalVersion + ".jar")
+        require(
+            found.size() == 1,
+            "canonical runtime projection must contain exactly one exact " +
+                "Truffle " + title + "; found: " + Text.join(found, ", ")
+        )
+    }
+    requireOne("truffle-runtime", "runtime")
+    requireOne("truffle-compiler", "compiler")
+    require(
+        Arrays.any(ending("-" + graalVersion + ".jar"), (name) => {
+            debugAdapter.search(name) !== null
+        }),
+        "canonical runtime projection does not contain the DAP runtime closure"
+    )
+    names
+}
+
+runtimeLines: (release) => {
+    [
+        "distribution_format=protos-portable-posix-jvm-v1",
+        "java_bytecode_release=" + Command.decimal(release),
+        "java_feature=25",
+        "java_version=" + javaVersion,
+        "java_vendor_contains=GraalVM",
+        "graalvm_release=" + graalVersion,
+        "java_distribution=GraalVM Community Edition " + graalVersion + " for JDK " + javaVersion,
+        "truffle_runtime_version=" + graalVersion,
+        "optimizing_runtime=" + optimizingRuntime,
+        "runtime_authority=pom.xml",
+        "runtime_projection=target/runtime",
+        "runtime_evidence=https://github.com/protoslang/protos-project-docs/blob/" +
+            "ee0da2bfae717299600e369b4f11998f3395f42f/" +
+            "docs/project/work/DIST002/DIST002_TOOLCHAIN_ALIGNMENT.md",
+        "unsupported_runtime_override=PROTOS_ALLOW_UNSUPPORTED_RUNTIME=1"
+    ]
+}
+
+dependencyLines: (names) => {
+    [
+        "Protos application dependencies are contained in lib/protos.jar.",
+        "The Graal/Truffle/Polyglot runtime plane is materialized " +
+            "from the canonical root pom.xml dependency graph into " +
+            "target/runtime and copied byte-for-byte into lib/runtime.",
+        "Runtime jars:",
+        ...Arrays.map(names, (name) => { "  " + name }),
+        "",
+        "Third-party license metadata remains in the corresponding " +
+            "JAR META-INF content. Public release compliance is rechecked " +
+            "again at DIST001-E."
+    ]
+}
+
+requireMembers: (contents, name) => {
+    members: Arrays.map(contents, (file) => { name + "/" + file.path })
+    trees: ["lib/core", "tools/package", "tools/test", "tests/conformance", "examples", "tutorials"]
+    Distribution.requireTrees(
+        members, Arrays.map(trees, (tree) => { name + "/protos/" + tree + "/" }), require
+    )
+    for(member in members) {
+        Distribution.requireMemberName(member, require)
+    }
+}
+
+build: (command, values) => {
+    root: programs.resolve(".")
+    require(files.exists(".git"), "dist/build_portable.py must run from a Git checkout")
+    version: projectVersion()
+    dirty: git.output(["status", "--porcelain=v1", "--untracked-files=all"]) != ""
+    require(
+        !dirty || values.containsKey("allow-dirty"),
+        "worktree is dirty; pass --allow-dirty only for pre-commit validation"
+    )
+    head: Text.trim(git.output(["rev-parse", "HEAD"]))
+    metadata: Identity.sourceMetadata(
+        git, version, head, dirty, values.containsKey("public-prerelease"),
+        Texts.valueOf(values, "release-baseline"), require
+    )
+    if(!values.containsKey("skip-project-build")) {
+        command.print("phase=dist01 build shaded Protos jar")
+        code: programs.attached("mvn", ["-DskipTests", "package"], root, Map())
+        require(code == 0, "mvn -DskipTests package failed")
+    }
+
+    name: "protos-" + version
+    jar: root + "/target/" + name + ".jar"
+    require(files.kind(jar) == "regular", "shaded project jar not found: " + jar)
+    release: bytecodeRelease()
+    requireClassfile(jar, release)
+    command.print("DIST_CLASSFILE_MAJOR: " + Command.decimal(release + 44))
+
+    output: root + "/target/distributions"
+    bundle: output + "/" + name
+    archive: bundle + "-posix-jvm.zip"
+    if(files.exists(bundle)) {
+        files.removeTree(bundle)
+    }
+    files.createDirectories(bundle)
+
+    command.print("phase=dist02 materialize toolchain tree")
+    distribution.copyFile(root + "/bin/protos", bundle + "/bin/protos")
+    distribution.makeExecutable(bundle + "/bin/protos")
+    distribution.copyFile(jar, bundle + "/lib/protos.jar")
+    for(file in ["LICENSE.TXT", "README.md"]) {
+        distribution.copyFile(root + "/" + file, bundle + "/" + file)
+    }
+    for(tree in ["lib", "tools", "tests", "examples", "tutorials"]) {
+        distribution.copyTree(root + "/protos/" + tree, bundle + "/protos/" + tree)
+    }
+
+    command.print("phase=dist03 copy canonical root-POM runtime projection")
+    names: copyRuntime(root + "/target/runtime", bundle + "/lib/runtime")
+    command.print("DIST_RUNTIME_PROJECTION_CHECK: PASS")
+    command.print("DIST_RUNTIME_PROJECTION_JARS: " + Command.decimal(names.size()))
+    distribution.writeLines(bundle + "/SOURCE.txt", Distribution.keyValueLines(metadata))
+    distribution.writeLines(bundle + "/RUNTIME.txt", runtimeLines(release))
+    distribution.writeLines(bundle + "/DEPENDENCIES.txt", dependencyLines(names))
+    contents: distribution.seal(bundle)
+
+    command.print("phase=dist04 create archive")
+    distribution.archive(git, bundle, name, archive, contents)
+    requireMembers(contents, name)
+    for(line in [
+        "DIST_ARCHIVE_CRC_CHECK: PASS",
+        "DIST_LAYOUT_CHECK: PASS",
+        "DIST_SOURCE_IDENTITY_CHECK: PASS",
+        "DIST_RUNTIME_METADATA_CHECK: PASS",
+        "DIST_LAUNCHER_MODE_CHECK: PASS",
+        "DIST_ARCHIVE: " + archive,
+        "DIST_ARTIFACT_KIND: " + metadata["artifact_kind"],
+        "DIST_BUILD: PASS"
+    ]) {
+        command.print(line)
+    }
+}
+
+Command.run(
+    process,
+    name: "build-portable",
+    help: "Build the portable JVM distribution",
+    options: [
+        Command.flag("allow-dirty", "Accept a changed checkout, only for validation"),
+        Command.flag("skip-project-build", "Use the project JAR that is already built"),
+        Command.flag("public-prerelease", "Build a release candidate"),
+        Command.valueOption("release-baseline", false, "Commit where the release starts")
+    ],
+    positionals: [],
+    body: (command, values) => {
+        Candidate.guarded(command, () => { build(command, values) })
+    }
+)

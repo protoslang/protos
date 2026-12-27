@@ -1,0 +1,215 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+
+// Verifies the commit of a release candidate and its detached worktree, like
+// dist/verify_release_candidate_lineage.py, without changing anything. Run it
+// from the repository root, or name that with --repository-root:
+//
+//     protos scripts/automation/verify_release_candidate_lineage.protos \
+//         --selection <file>
+//
+// The Python script stays in use. Output and exit statuses must stay equal,
+// except for the wording of usage, input, XML and unexpected Git errors.
+
+Command: import("./common/Command.protos")
+Candidate: import("./release/ReleaseCandidate.protos")
+Git: import("./common/Git.protos")
+HostFiles: import("./common/HostFiles.protos")
+Texts: import("./common/Texts.protos")
+Versions: import("./common/Versions.protos")
+
+Text: import("std:text")
+
+require: Candidate.checker("lineage verification")
+
+requireIdentity: (selection) => {
+    baseline: selection["release_baseline_revision"]
+    candidate: selection["candidate_source_revision"]
+    snapshot: selection["release_baseline_version"]
+    version: selection["release_version"]
+    require(
+        Versions.commitName.fullMatch(baseline) !== null,
+        "release_baseline_revision must be exact lowercase 40-hex"
+    )
+    require(
+        Versions.commitName.fullMatch(candidate) !== null,
+        "candidate_source_revision must be exact lowercase 40-hex"
+    )
+    require(candidate != baseline, "candidate_source_revision must differ from baseline")
+    require(
+        Versions.snapshotVersion.fullMatch(snapshot) !== null,
+        "release_baseline_version is not canonical V-SNAPSHOT"
+    )
+    require(
+        Versions.publicVersion.fullMatch(version) !== null,
+        "release_version is not canonical V"
+    )
+    require(
+        snapshot == (version + "-SNAPSHOT"),
+        "release version does not derive exactly from selected snapshot"
+    )
+    require(
+        selection["release_tag"] == ("v" + version),
+        "release_tag does not derive exactly from release_version"
+    )
+}
+
+requireAncestry: (git, baseline, candidate) => {
+    exists: (revision) => { git.run(["cat-file", "-e", revision + "^{commit}"]).code == 0 }
+    require(exists(baseline), "selected baseline commit object is unavailable locally")
+    require(exists(candidate), "candidate commit object is unavailable locally")
+    main: git.run(["rev-parse", "--verify", "refs/heads/main"])
+    require(main.code == 0, "cannot resolve local main")
+    ancestry: git.run(["merge-base", "--is-ancestor", baseline, Text.trim(main.output)])
+    require(ancestry.code != 1, "selected baseline is not an ancestor of local main")
+    require(ancestry.code == 0, "cannot verify selected baseline ancestry")
+
+    commits: Candidate.lineOf(git, ["rev-list", "--parents", "-n", "1", candidate])
+    names: Text.split(commits, " ")
+    require(names.size() == 2, "candidate must have exactly one parent")
+    require(
+        names[1] == baseline,
+        "candidate parent mismatch: " + Texts.mismatch(names[1], baseline)
+    )
+}
+
+requireOnlyVersionChange: (git, selection, baseline, candidate) => {
+    changes: Candidate.linesOf(git, ["diff", "--name-status", baseline, candidate])
+    require(
+        (changes.size() == 1) && (changes[0] == "M\tpom.xml"),
+        "baseline -> candidate path/status diff is not exactly M pom.xml: " +
+            Texts.listed(changes)
+    )
+    before: git.output(["show", baseline + ":pom.xml"])
+    after: git.output(["show", candidate + ":pom.xml"])
+    require(
+        Candidate.pomVersion(before, require, "pom.xml") == selection["release_baseline_version"],
+        "baseline POM project version does not match frozen selection"
+    )
+    require(
+        Candidate.pomVersion(after, require, "pom.xml") == selection["release_version"],
+        "candidate POM project version does not match frozen public version"
+    )
+    expected: Candidate.withPublicVersion(
+        before,
+        selection,
+        require,
+        "baseline pom.xml must have exactly one root Protos project-version surface",
+        "baseline root project version mismatch"
+    )
+    require(
+        after == expected,
+        "candidate pom.xml is not byte-exact baseline POM with only the " +
+            "selected root project-version transition"
+    )
+}
+
+// Answers the only registered worktree at the commit `candidate`.
+worktreeOf: (git, candidate) => {
+    prefix: "worktree "
+    path: ""
+    paths: []
+    for(line in Text.lines(git.output(["worktree", "list", "--porcelain"]))) {
+        if(Text.startsWith(line, prefix)) {
+            path = Text.slice(line, prefix.size(), line.size())
+        }
+        if(line == ("HEAD " + candidate)) {
+            paths = [...paths, path]
+        }
+    }
+    require(
+        paths.size() == 1,
+        "candidate must have exactly one registered worktree; found " + Texts.listed(paths)
+    )
+    paths[0]
+}
+
+requireDetachedClean: (git, candidate) => {
+    require(
+        Candidate.lineOf(git, ["rev-parse", "HEAD"]) == candidate,
+        "candidate worktree HEAD differs from persisted candidate SHA"
+    )
+    require(Candidate.branchOf(git).code == 1, "candidate worktree is not detached")
+    require(Candidate.statusOf(git) == "", "candidate worktree is not clean")
+}
+
+requireUnpublished: (git, selection, candidate) => {
+    refs: Command.sorted(Candidate.linesOf(git, [
+        "for-each-ref", "--points-at", candidate, "--format=%(refname)",
+        "refs/heads", "refs/tags", "refs/remotes"
+    ]))
+    require(
+        refs.size() == 0,
+        "candidate has forbidden local/remote refs: " + Texts.listedAsTuple(refs)
+    )
+    tag: git.run(["show-ref", "--verify", "--quiet", "refs/tags/" + selection["release_tag"]])
+    require(tag.code != 0, "future release tag already exists locally")
+    require(tag.code == 1, "cannot determine local future release tag availability")
+}
+
+verify: (command, selectionPath, root) => {
+    text: Error.handle(
+        () => { HostFiles.open(hostPaths).read(selectionPath) },
+        (error) => { null }
+    )
+    require(text !== null, "cannot read selection file: " + selectionPath)
+    selection: Candidate.readKeys(text, require)
+    Candidate.requireFixedValues(selection, "candidate_source_revision", require)
+    requireIdentity(selection)
+
+    baseline: selection["release_baseline_revision"]
+    candidate: selection["candidate_source_revision"]
+    git: Git.open(execution, process, root)
+    requireAncestry(git, baseline, candidate)
+    requireOnlyVersionChange(git, selection, baseline, candidate)
+    worktree: worktreeOf(git, candidate)
+    requireDetachedClean(Git.open(execution, process, worktree), candidate)
+    requireUnpublished(git, selection, candidate)
+
+    for(line in [
+        "E4B4_SELECTION_IDENTITY_CHECK: PASS",
+        "E4B4_BASELINE_ANCESTRY_CHECK: PASS",
+        "E4B4_SINGLE_PARENT_CHECK: PASS",
+        "E4B4_RELEASE_ONLY_PATH_CHECK: PASS",
+        "E4B4_EXACT_POM_TRANSITION_CHECK: PASS",
+        "E4B4_REGISTERED_WORKTREE_CHECK: PASS path=" + worktree,
+        "E4B4_DETACHED_CLEAN_WORKTREE_CHECK: PASS",
+        "E4B4_NO_BRANCH_TAG_REMOTE_REF_CHECK: PASS",
+        "E4B4_FUTURE_TAG_AVAILABILITY_CHECK: PASS",
+        "E4B4_PUBLICATION_AUTHORIZATION_GUARD: PASS",
+        "DIST001_E4B4_LINEAGE: PASS candidate=" + candidate
+    ]) {
+        command.print(line)
+    }
+}
+
+Command.run(
+    process,
+    name: "verify-release-candidate-lineage",
+    help: "Verify the commit and the worktree of a release candidate",
+    options: [
+        Candidate.selectionOption,
+        Command.valueOption("repository-root", false, "Repository; by default the current one")
+    ],
+    positionals: [],
+    body: (command, values) => {
+        root: "."
+        if(values.containsKey("repository-root")) {
+            root = values["repository-root"]
+        }
+        Candidate.guarded(command, () => { verify(command, values["selection"], root) })
+    }
+)

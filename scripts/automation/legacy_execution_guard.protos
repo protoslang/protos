@@ -1,0 +1,284 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// Fails closed on growth of PLAT035 legacy execution dependencies: compares the
+// Java sources of two commits, like legacy_execution_guard.py. Run it from the
+// repository root:
+//
+//     protos scripts/automation/legacy_execution_guard.protos --base <commit> --head <commit>
+//
+// The Python guard stays in use. Reports and exit statuses must stay equal,
+// except for the wording of command-line usage errors. Python reads every Java
+// file; here `git grep` first selects the files that contain a watched name,
+// because no other file can count towards any family.
+
+Arrays: import("std:collections/array")
+Regex: import("std:regex/regex")
+Text: import("std:text")
+
+Code: import("./checks/Code.protos")
+Command: import("./common/Command.protos")
+Failures: import("./common/Failures.protos")
+Git: import("./common/Git.protos")
+GuardCommand: import("./checks/GuardCommand.protos")
+
+// Families that count the uses of one name.
+namedFamilies: [
+    { family: "source_compiler"; name: "ProtosSourceCompiler" },
+    { family: "source_file_loader"; name: "ProtosSourceFileLoader" },
+    { family: "truffle_lowerer"; name: "CanonicalToTruffleLowerer" },
+    { family: "expression_node"; name: "ProtosExpressionNode" }
+]
+
+// The family retired_ast_backend counts the uses of all these names.
+retiredNames: [
+    "CanonicalToTruffleLowerer",
+    "ProtosArgsNode",
+    "ProtosArgumentItem",
+    "ProtosArgumentVectorNode",
+    "ProtosBareAssignNode",
+    "ProtosBareCreateNode",
+    "ProtosCallNode",
+    "ProtosClosureLiteralNode",
+    "ProtosComposeNode",
+    "ProtosConstantNode",
+    "ProtosExecution",
+    "ProtosExpressionNode",
+    "ProtosGuardedArmBodyNode",
+    "ProtosIdentityNode",
+    "ProtosIndexedAssignNode",
+    "ProtosIntrinsicNode",
+    "ProtosLookupNode",
+    "ProtosMapConstructionNode",
+    "ProtosMatchNode",
+    "ProtosMemberAssignNode",
+    "ProtosMemberCreateNode",
+    "ProtosMemberReadNode",
+    "ProtosNotIdentityNode",
+    "ProtosObjectLiteralNode",
+    "ProtosParameterBindingNode",
+    "ProtosReturnNode",
+    "ProtosRootFactory",
+    "ProtosRootNode",
+    "ProtosSendNode",
+    "ProtosSequenceNode",
+    "ProtosSuperSendNode"
+]
+watchedNames: [...retiredNames, "ProtosSourceCompiler", "ProtosSourceFileLoader"]
+
+// Report order.
+families: [
+    "source_compiler",
+    "source_file_loader",
+    "truffle_lowerer",
+    "direct_call_target",
+    "expression_node",
+    "retired_ast_backend",
+    "legacy_compile_call"
+]
+
+sourceRoots: ["src/main/java", "src/test/java"]
+
+watchedPattern: Regex.compile("\\b(?:" + Text.join(watchedNames, "|") + ")\\b")
+callTargetPattern: Regex.compile("\\bProtosExecution\\s*\\.\\s*createCallTarget\\s*\\(")
+declaredCompilerPattern: Regex.compile(
+    "\\bProtosSourceCompiler\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\b"
+)
+inferredCompilerPattern: Regex.compile(
+    "\\b(?:var|final\\s+var)\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\s*=\\s*" +
+        "new\\s+ProtosSourceCompiler\\s*\\("
+)
+directCompilePattern: Regex.compile(
+    "\\bnew\\s+ProtosSourceCompiler\\s*\\(\\s*\\)\\s*\\.\\s*compile\\s*\\("
+)
+
+// Answers a Map from each Java path of `commit` to its blob, in Git path order,
+// which is the order of the path bytes.
+javaBlobs: (git, commit) => {
+    blobs: Map()
+    for(line in Text.lines(git.output(["ls-tree", "-r", commit, "--", ...sourceRoots]))) {
+        entry: Text.splitFirst(line, "\t")
+        if(Text.endsWith(entry[1], ".java")) {
+            blobs[entry[1]] = Text.split(entry[0], " ")[2]
+        }
+    }
+    blobs
+}
+
+// Answers the Java paths of `commit` that contain a watched name, in path order.
+// Whole words suffice: Git ends a word wherever `\b` does, and at any other
+// scalar outside ASCII letters, digits and `_`.
+watchedPaths: (git, commit, blobs) => {
+    patterns: Arrays.flatMap(watchedNames, (name) => { ["-e", name] })
+    arguments: ["grep", "-a", "-l", "-F", "-w", ...patterns, commit, "--", ...sourceRoots]
+    result: git.run(arguments)
+    // Git grep answers 1 when nothing matches.
+    if((result.code != 0) && !((result.code == 1) && (result.errors.size() == 0))) {
+        Failures.fail(Git.withDetail("git command failed: git grep", result.errors))
+    }
+    prefixSize: commit.size() + 1
+    paths: Arrays.map(Text.lines(result.output), (line) => {
+        Text.slice(line, prefixSize, line.size())
+    })
+    Arrays.filter(paths, (path) => { blobs.containsKey(path) })
+}
+
+compileCalls: (code) => {
+    names: Map()
+    for(pattern in [declaredCompilerPattern, inferredCompilerPattern]) {
+        for(match in pattern.findAll(code)) {
+            names[match.group(1)] = true
+        }
+    }
+    count: directCompilePattern.findAll(code).size()
+    names.each((name, present) => {
+        calls: Regex.compile("\\b" + Regex.escape(name) + "\\s*\\.\\s*compile\\s*\\(")
+        count = count + calls.findAll(code).size()
+    })
+    count
+}
+
+noCounts: () => {
+    counts: Map()
+    for(family in families) {
+        counts[family] = 0
+    }
+    counts
+}
+
+familyCounts: (text) => {
+    code: Code.withoutLiterals(text, textBlocks: true)
+    uses: Map()
+    for(name in watchedNames) {
+        uses[name] = 0
+    }
+    for(match in watchedPattern.findAll(code)) {
+        name: match.group(0)
+        uses[name] = uses[name] + 1
+    }
+
+    counts: noCounts()
+    for(entry in namedFamilies) {
+        counts[entry.family] = uses[entry.name]
+    }
+    counts["retired_ast_backend"] = Arrays.reduce(
+        retiredNames, (total, name) => { total + uses[name] }, 0
+    )
+    if(uses["ProtosExecution"] > 0) {
+        counts["direct_call_target"] = callTargetPattern.findAll(code).size()
+    }
+    if(uses["ProtosSourceCompiler"] > 0) {
+        counts["legacy_compile_call"] = compileCalls(code)
+    }
+    counts
+}
+
+check: (git, base, head) => {
+    baseBlobs: javaBlobs(git, base)
+    headBlobs: javaBlobs(git, head)
+
+    // Equal blobs have equal counts, so each one is read once.
+    countsByBlob: Map()
+    countsOf: (commit, blobs, path) => {
+        blob: blobs[path]
+        countsByBlob.containsKey(blob).ifFalse(() => {
+            countsByBlob[blob] = familyCounts(git.show(commit, path))
+        })
+        countsByBlob[blob]
+    }
+    countsByPath: (commit, blobs) => {
+        result: Map()
+        for(path in watchedPaths(git, commit, blobs)) {
+            result[path] = countsOf(commit, blobs, path)
+        }
+        result
+    }
+    totalsOf: (allCounts) => {
+        totals: noCounts()
+        allCounts.each((path, counts) => {
+            for(family in families) {
+                totals[family] = totals[family] + counts[family]
+            }
+        })
+        totals
+    }
+
+    baseCounts: countsByPath(base, baseBlobs)
+    headCounts: countsByPath(head, headBlobs)
+
+    violations: []
+    headCounts.each((path, after) => {
+        before: noCounts()
+        if(baseCounts.containsKey(path)) {
+            before = baseCounts[path]
+        }
+        for(family in families) {
+            if(after[family] > before[family]) {
+                violations = [
+                    ...violations,
+                    { path: path; family: family; before: before[family]; after: after[family] }
+                ]
+            }
+        }
+    })
+
+    scanned: headBlobs.size()
+    baseBlobs.each((path, blob) => {
+        headBlobs.containsKey(path).ifFalse(() => { scanned = scanned + 1 })
+    })
+
+    {
+        scannedFiles: scanned
+        baseTotals: totalsOf(baseCounts)
+        headTotals: totalsOf(headCounts)
+        violations: violations
+    }
+}
+
+report: (command, result) => {
+    if(result.violations.size() > 0) {
+        command.error("LEGACY_EXECUTION_GUARD: FAIL_CLOSED")
+        for(violation in result.violations) {
+            command.error(
+                "LEGACY_EXECUTION_REGRESSION: path=" + violation.path +
+                    " family=" + violation.family +
+                    " base=" + Command.decimal(violation.before) +
+                    " head=" + Command.decimal(violation.after)
+            )
+        }
+        command.exit(2)
+    } else {
+        command.print(
+            "LEGACY_EXECUTION_GUARD_SCANNED_FILES=" + Command.decimal(result.scannedFiles)
+        )
+        for(family in families) {
+            command.print(
+                "LEGACY_EXECUTION_COUNT: family=" + family +
+                    " base=" + Command.decimal(result.baseTotals[family]) +
+                    " head=" + Command.decimal(result.headTotals[family])
+            )
+        }
+        command.print("LEGACY_EXECUTION_GUARD: PASS")
+    }
+}
+
+GuardCommand.run(
+    process,
+    execution,
+    name: "legacy-execution-guard",
+    label: "LEGACY_EXECUTION_GUARD",
+    help: "Fail closed on growth of legacy execution dependencies",
+    guard: (command, git, base, head) => { report(command, check(git, base, head)) }
+)

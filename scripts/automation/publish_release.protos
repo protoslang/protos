@@ -1,0 +1,450 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// Publishes one authorized release that is already prepared and checked, like
+// dist/publish_release.py. **It pushes a public tag and makes a GitHub release.**
+// It needs `git`, `gh`, `sha256sum` and `realpath`:
+//
+//     protos scripts/automation/publish_release.protos \
+//         --authorization <file> --candidate <checkout> --envelope-dir <directory>
+//
+// It continues an interrupted publication and never changes or removes what is
+// already public. The candidate checks its metadata with its own Python script.
+//
+// The Python script stays in use. Output, effects and exit statuses must stay
+// equal, except for the wording of usage and input errors.
+
+Candidate: import("./release/ReleaseCandidate.protos")
+Command: import("./common/Command.protos")
+Failures: import("./common/Failures.protos")
+Git: import("./common/Git.protos")
+HostFiles: import("./common/HostFiles.protos")
+Json: import("./common/Json.protos")
+Programs: import("./common/Programs.protos")
+Publication: import("./release/ReleasePublication.protos")
+Texts: import("./common/Texts.protos")
+
+Arrays: import("std:collections/array")
+JSON: import("std:json/json")
+Text: import("std:text")
+
+require: Failures.checker("release publication failed: ")
+programs: Programs.open(execution, process)
+files: HostFiles.open(hostPaths)
+
+tagOf: (plan) => { plan.authorization["release_tag"] }
+revisionOf: (plan) => { plan.authorization["candidate_source_revision"] }
+tagReference: (plan) => { "refs/tags/" + tagOf(plan) }
+namesOf: (assets) => { Arrays.map(assets, (asset) => { asset.name }) }
+
+// Answers whether the tag exists in the candidate and names its commit.
+hasLocalTag: (plan) => {
+    reference: tagReference(plan)
+    probe: plan.commands.run(["git", "show-ref", "--verify", "--quiet", reference])
+    require((probe.code == 0) || (probe.code == 1), "cannot inspect local release tag")
+    if(probe.code == 0) {
+        shown: plan.commands.output(["git", "show-ref", "--verify", "--hash", reference])
+        target: Text.trim(shown)
+        kind: Text.trim(plan.commands.output(["git", "cat-file", "-t", reference]))
+        require(kind == "commit", "local release tag is not lightweight")
+        require(
+            target == revisionOf(plan),
+            "local release tag points to conflicting commit: " + target
+        )
+    }
+    probe.code == 0
+}
+
+// Answers whether the public tag exists and names the commit of the candidate.
+hasRemoteTag: (plan) => {
+    reference: tagReference(plan)
+    output: plan.commands.output(["git", "ls-remote", "--refs", "--tags", "origin", reference])
+    lines: Arrays.filter(Text.lines(output), (line) => { Text.trim(line) != "" })
+    require(lines.size() <= 1, "remote release tag query returned ambiguous results")
+    if(lines.size() == 1) {
+        words: Arrays.filter(
+            Text.split(Text.join(Text.split(lines[0], "\t"), " "), " "), (word) => { word != "" }
+        )
+        isExact: words.size() == 2
+        if(isExact) {
+            isExact = words[1] == reference
+        }
+        require(isExact, "remote release tag query returned malformed identity")
+        require(
+            words[0] == revisionOf(plan),
+            "remote release tag points to conflicting commit: " + words[0]
+        )
+    }
+    lines.size() == 1
+}
+
+// Answers the JSON node of the public release, or null when there is none.
+fetchRelease: (plan) => {
+    result: plan.commands.run([
+        "gh", "api", "repos/" + Publication.repository + "/releases/tags/" + tagOf(plan)
+    ])
+    release: null
+    if(result.code == 0) {
+        release = Json.parsed(result.output.text())
+        require(release !== null, "GitHub Release response is not valid JSON")
+        require(release.kind == "object", "GitHub Release response is not an object")
+    } else {
+        detail: Text.trim(result.errors.text())
+        if(detail == "") {
+            detail = Text.trim(result.output.text())
+        }
+        require(
+            (Text.indexOf(detail, "404") !== null) || (Text.indexOf(detail, "Not Found") !== null),
+            "cannot inspect GitHub Release: " + detail
+        )
+    }
+    release
+}
+
+// Answers the digest of a public file. It goes to a temporary file, because it can
+// be large.
+publicDigest: (plan, identity) => {
+    arguments: [
+        "api", "-H", "Accept: application/octet-stream",
+        "repos/" + Publication.repository + "/releases/assets/" + identity
+    ]
+    directory: files.createTemporaryDirectory(programs.temporaryParent(), entropy)
+    result: null
+    (() => {
+        path: directory + "/asset"
+        output: files.create(path)
+        errors: Programs.sink("gh")
+        code: null
+        (() => {
+            code = programs.into("gh", arguments, plan.candidate, output, errors)
+        }).ensure(() => { output.close().value() })
+        if(code != 0) {
+            detail: Text.trim(errors.text())
+            if(detail != "") {
+                detail = ": " + detail
+            }
+            require(false, "command failed: " + Texts.listed(["gh", ...arguments]) + detail)
+        }
+        result = programs.digest(path)
+    }).ensure(() => { files.removeTree(directory) })
+    result
+}
+
+// Checks the files of a public release and answers those that it does not have.
+missingAssets: (plan, release) => {
+    listed: Json.memberOf(release, "assets")
+    isArray: listed !== null
+    if(isArray) {
+        isArray = listed.kind == "array"
+    }
+    require(isArray, "GitHub Release assets field is not a list")
+
+    published: Map()
+    for(item in listed.value) {
+        require(item.kind == "object", "GitHub Release contains malformed asset metadata")
+        name: Json.textOf(item, "name")
+        identity: Json.memberOf(item, "id")
+        isExact: (name !== null) && (identity !== null)
+        if(isExact) {
+            isExact = identity.kind == "number"
+        }
+        if(isExact) {
+            isExact = identity.value.exponent == 0
+        }
+        require(isExact, "GitHub Release asset metadata lacks exact name/id")
+        require(
+            !published.containsKey(name),
+            "GitHub Release contains duplicate asset name: " + name
+        )
+        published[name] = Command.decimal(identity.value.coefficient)
+    }
+
+    expected: Map()
+    for(asset in plan.assets) {
+        expected[asset.name] = asset.digest
+    }
+    unexpected: []
+    published.each((name, identity) => {
+        if(!expected.containsKey(name)) {
+            unexpected = [...unexpected, name]
+        }
+    })
+    require(
+        unexpected.size() == 0,
+        "GitHub Release contains unexpected assets: " + Texts.listed(Command.sorted(unexpected))
+    )
+    published.each((name, identity) => {
+        actual: publicDigest(plan, identity)
+        require(
+            actual == expected[name],
+            "published asset digest mismatch: " + name + " " + actual + " != " + expected[name]
+        )
+    })
+    Arrays.filter(plan.assets, (asset) => { !published.containsKey(asset.name) })
+}
+
+// Checks a public release and answers the files that it does not have.
+inspectRelease: (plan, release) => {
+    for(pair in [
+        ["tag_name", JSON.string(tagOf(plan))],
+        ["name", JSON.string(plan.title)],
+        ["prerelease", JSON.boolean(true)],
+        ["draft", JSON.boolean(false)],
+        ["body", JSON.string(files.read(plan.notes))]
+    ]) {
+        actual: Json.memberOf(release, pair[0])
+        isSame: actual !== null
+        if(isSame) {
+            isSame = Json.same(actual, pair[1])
+        }
+        if(!isSame) {
+            require(
+                false,
+                "GitHub Release " + pair[0] + " mismatch: " + Json.shown(actual) + " != " +
+                    Json.shown(pair[1])
+            )
+        }
+    }
+    missingAssets(plan, release)
+}
+
+// Answers what is already public after checking it.
+publicState: (plan) => {
+    local: hasLocalTag(plan)
+    remote: hasRemoteTag(plan)
+    release: fetchRelease(plan)
+    require(
+        (release === null) || remote,
+        "GitHub Release exists without the exact public tag"
+    )
+    missing: plan.assets
+    if(release !== null) {
+        missing = inspectRelease(plan, release)
+    }
+    { localTag: local; remoteTag: remote; hasRelease: release !== null; missing: missing }
+}
+
+createTag: (plan) => {
+    plan.commands.output(["git", "tag", tagOf(plan), revisionOf(plan)])
+    require(hasLocalTag(plan), "local lightweight release tag was not created exactly")
+}
+
+pushTag: (plan) => {
+    reference: tagReference(plan)
+    plan.commands.output(["git", "push", "origin", reference + ":" + reference])
+    require(
+        hasRemoteTag(plan),
+        "remote release tag did not resolve to the authorized candidate"
+    )
+}
+
+createRelease: (plan) => {
+    plan.commands.output([
+        "gh", "release", "create", tagOf(plan), "--repo", Publication.repository, "--verify-tag",
+        "--title", plan.title, "--notes-file", plan.notes, "--prerelease"
+    ])
+}
+
+upload: (plan, assets) => {
+    if(assets.size() > 0) {
+        plan.commands.output([
+            "gh", "release", "upload", tagOf(plan), "--repo", Publication.repository,
+            ...Arrays.map(assets, (asset) => { asset.path })
+        ])
+    }
+}
+
+verifyPublished: (plan) => {
+    require(hasRemoteTag(plan), "post-publication public tag is missing")
+    release: fetchRelease(plan)
+    require(release !== null, "post-publication GitHub Release is missing")
+    missing: inspectRelease(plan, release)
+    require(
+        missing.size() == 0,
+        "post-publication asset set is incomplete: " + Texts.listedAsTuple(namesOf(missing))
+    )
+    plan.requireManifestUnchanged("post-publication release manifest identity changed")
+}
+
+// Answers the result of `body`, or null when it fails.
+attempt: (body) => { Error.handle(() => { { value: body() } }, (error) => { null }) }
+
+// Tells what is public after a failure. It only reads.
+reportPartialState: (print, plan) => {
+    report: (release, published, missing, verified, resume) => {
+        print("PARTIAL_GITHUB_RELEASE=" + release)
+        print("PARTIAL_PUBLISHED_ASSETS=" + published)
+        print("PARTIAL_MISSING_ASSETS=" + missing)
+        print("PARTIAL_STATE_VERIFIED=" + verified)
+        print("SAFE_RESUME=" + resume)
+    }
+    reportUnknown: (release, resume) => {
+        report(release, "UNKNOWN", "UNKNOWN", "FAIL_CLOSED", "NO_UNTIL_" + resume)
+    }
+    joined: (names) => {
+        result: "NONE"
+        if(names.size() > 0) {
+            result = Text.join(names, ",")
+        }
+        result
+    }
+    again: "RERUN_SAME_AUTHORIZED_PUBLICATION"
+
+    reportRelease: (release) => {
+        missing: attempt(() => { namesOf(inspectRelease(plan, release)) })
+        if(missing === null) {
+            reportUnknown("CONFLICT_OR_UNVERIFIED", "RELEASE_CONFLICT_IS_RESOLVED")
+        } else {
+            published: Arrays.filter(namesOf(plan.assets), (name) => {
+                !Arrays.contains(missing.value, name)
+            })
+            report("EXACT", joined(published), joined(missing.value), "PASS", again)
+        }
+    }
+    reportAbsent: (hasTag) => {
+        all: joined(namesOf(plan.assets))
+        if(hasTag) {
+            report("ABSENT", "NONE", all, "PASS", again)
+        } else {
+            report(
+                "ABSENT", "NONE", all, "FAIL_CLOSED",
+                "NO_UNTIL_EXACT_REMOTE_TAG_STATE_IS_REESTABLISHED"
+            )
+        }
+    }
+
+    print("DIST005_RELEASE_PUBLICATION: PARTIAL")
+    remote: attempt(() => { hasRemoteTag(plan) })
+    if(remote === null) {
+        print("PARTIAL_REMOTE_TAG=UNKNOWN")
+        reportUnknown("UNKNOWN", "PUBLIC_STATE_IS_INSPECTABLE")
+    } else {
+        tag: "ABSENT"
+        if(remote.value) {
+            tag = "EXACT"
+        }
+        print("PARTIAL_REMOTE_TAG=" + tag)
+        release: attempt(() => { fetchRelease(plan) })
+        if(release === null) {
+            reportUnknown("UNKNOWN", "PUBLIC_STATE_IS_INSPECTABLE")
+        } else {
+            if(release.value === null) {
+                reportAbsent(remote.value)
+            } else {
+                if(remote.value) {
+                    reportRelease(release.value)
+                } else {
+                    reportUnknown(
+                        "PRESENT_WITHOUT_EXACT_REMOTE_TAG", "REMOTE_TAG_CONFLICT_IS_RESOLVED"
+                    )
+                }
+            }
+        }
+    }
+}
+
+// Does the steps that `state` lacks. Any failure after the start of the push can
+// have public effects, so it calls `noteStart` before.
+complete: (plan, state, noteStart) => {
+    if(!state.remoteTag) {
+        if(!state.localTag) {
+            createTag(plan)
+        }
+        noteStart()
+        pushTag(plan)
+    }
+    if(!state.hasRelease) {
+        createRelease(plan)
+    }
+    upload(plan, state.missing)
+    verifyPublished(plan)
+}
+
+publish: (command, values) => {
+    candidate: programs.resolve(values["candidate"])
+    operations: Publication.open(
+        programs, files, Git.open(execution, process, candidate), candidate,
+        programs.resolve(values["envelope-dir"])
+    )
+    prepared: operations.prepare(programs.resolve(values["authorization"]))
+    plan: {
+        authorization: prepared.authorization
+        candidate: candidate
+        notes: prepared.notes
+        title: prepared.title
+        assets: [
+            ...prepared.assets,
+            {
+                path: prepared.manifest
+                name: "RELEASE_MANIFEST.txt"
+                digest: prepared.authorization["release_manifest_sha256"]
+            }
+        ]
+        commands: prepared.commands
+        requireManifestUnchanged: (message) => {
+            operations.requireManifestUnchanged(prepared, message)
+        }
+    }
+    state: publicState(plan)
+    if(state.remoteTag && state.hasRelease && (state.missing.size() == 0)) {
+        verifyPublished(plan)
+    } else {
+        operations.requireUnchanged(prepared)
+        canBePublic: state.remoteTag
+        failure: null
+        Error.handle(
+            () => { complete(plan, state, () => { canBePublic = true }) },
+            (error) => { failure = error }
+        )
+        if(failure !== null) {
+            if(canBePublic) {
+                reportPartialState(command.print, plan)
+            }
+            failure.signal()
+        }
+    }
+
+    for(line in [
+        "DIST005_RELEASE_PUBLICATION: PASS",
+        "RELEASE_CANDIDATE_SOURCE_REVISION=" + revisionOf(plan),
+        "RELEASE_VERSION=" + plan.authorization["release_version"],
+        "RELEASE_TAG=" + tagOf(plan),
+        "PUBLIC_TAG_IDENTITY=PASS",
+        "GITHUB_PRERELEASE_METADATA=PASS",
+        "PUBLISHED_ASSET_SET=PASS",
+        "PUBLISHED_ASSET_DIGESTS=PASS",
+        "RELEASE_MANIFEST_IDENTITY=PASS",
+        "RELEASE_PUBLICATION_AUTHORIZED=YES",
+        "TAG_CREATED_OR_REUSED=YES",
+        "PUBLIC_RELEASE_CREATED_OR_REUSED=YES"
+    ]) {
+        command.print(line)
+    }
+}
+
+Command.run(
+    process,
+    name: "publish-release",
+    help: "Publish one authorized release that is already prepared",
+    options: [
+        Command.valueOption("authorization", true, "Authorization record"),
+        Command.valueOption("candidate", true, "Checkout of the release candidate"),
+        Command.valueOption("envelope-dir", true, "Directory of the release metadata")
+    ],
+    positionals: [],
+    body: (command, values) => {
+        Candidate.guarded(command, () => { publish(command, values) })
+    }
+)
