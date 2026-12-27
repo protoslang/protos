@@ -23,15 +23,7 @@ emptyBytes: () => {
 
 // Append source octets in the half-open range [first, last) to output.
 appendRange: (output, source, first, last) => {
-    index: first
-    limit: last
-
-    while(index < limit) {
-        output.add(source[index])
-        index = index + 1
-    }
-
-    output
+    output.addRange(source, first, last)
 }
 
 // Decode the UTF-8 octets in the half-open range [first, last) of source once,

@@ -121,6 +121,15 @@ public final class ProtosStringValue implements ProtosRepresentedValue {
         return new ProtosStringValue(substringNode.execute(text, wanted, 1, UTF_32, false));
     }
 
+    /**
+     * Extracts the scalars [start, end), already bounds-validated. The result is copied, so a
+     * short range does not retain the storage of a large text.
+     */
+    public ProtosStringValue scalarRangeForRuntime(
+            int start, int end, TruffleString.SubstringNode substringNode) {
+        return new ProtosStringValue(substringNode.execute(text, start, end - start, UTF_32, false));
+    }
+
     public static ProtosStringValue concatenateForRuntime(
             ProtosStringValue left, ProtosStringValue right) {
         return concatenateForRuntime(left, right, TruffleString.ConcatNode.getUncached());

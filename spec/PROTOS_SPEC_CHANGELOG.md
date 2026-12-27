@@ -35,6 +35,16 @@ entry text:
 - [0.1.100–0.1.199](changelog/PROTOS_SPEC_CHANGELOG-0.1.100-0.1.199.md)
 - [0.1.041–0.1.099](changelog/PROTOS_SPEC_CHANGELOG-0.1.041-0.1.099.md)
 
+## [0.1.552] - 2026-12-27
+
+### D324-F — Append a range of Bytes
+
+- `semantics/VALUES_AND_COLLECTIONS.md` defines `Bytes.addRange(source, start, end)`.
+  It appends the octets of `source` at `[start, end)` to an open receiver and
+  answers the receiver. A failure changes nothing.
+- `io/BYTE_IO.md` includes it in the operations that standard Bytes must have.
+- The contracts of `String` and `std:text` do not change.
+
 ## [0.1.551] - 2026-12-27
 
 ### D323-B — Strict standard Base64

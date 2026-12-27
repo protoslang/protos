@@ -32,11 +32,8 @@ reader: (bytes) => {
                 if(end > size) {
                     end = size
                 }
-                chunk = Encoding.UTF8.encode("")
-                while(offset < end) {
-                    chunk.add(bytes[offset])
-                    offset = offset + 1
-                }
+                chunk = Encoding.UTF8.encode("").addRange(bytes, offset, end)
+                offset = end
             }
             (() => { chunk }).future()
         }
@@ -47,9 +44,7 @@ reader: (bytes) => {
 writer: (received) => {
     {
         write: (bytes) => {
-            for(octet in bytes) {
-                received.add(octet)
-            }
+            received.addRange(bytes, 0, bytes.size())
             (() => { null }).future()
         }
     }

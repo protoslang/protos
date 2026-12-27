@@ -836,6 +836,12 @@ public final class ProtosCoreBootstrap {
                         Map.of(
                                 ProtosRuntimeMetadataFacility.BOOTSTRAP_SLOT,
                                 ProtosRuntimeMetadataFacility::createFacility)),
+                // The private range extraction of std:text.
+                Map.entry(
+                        ProtosModuleKey.module("std:text"),
+                        Map.of(
+                                "_textRangeFacility",
+                                ProtosStandardStringProtocol::createRangeFacility)),
                 // LIB022-B: std:inspect; its import is additionally guarded by protos.Inspect.
                 Map.entry(
                         ProtosInspectFacility.MODULE_KEY,

@@ -26,12 +26,7 @@ emptyBytes: () => {
 
 // Appends the exact octet interval [first, last) of source to output.
 appendRange: (output, source, first, last) => {
-    position: first
-    while(position < last) {
-        output.add(source[position])
-        position = position + 1
-    }
-    output
+    output.addRange(source, first, last)
 }
 
 startsWithMark: (source, first, last) => {

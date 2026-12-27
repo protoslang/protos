@@ -28,10 +28,29 @@ import com.protoslang.protos.runtime.ProtosPrelude;
 import com.protoslang.protos.runtime.ProtosSignalException;
 import com.protoslang.protos.runtime.lookup.ProtosSlotLookupResult;
 import com.protoslang.protos.runtime.ProtosValueLookup;
+import com.oracle.truffle.api.dsl.GenerateNodeFactory;
+import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.frame.VirtualFrame;
 import java.util.List;
 import java.util.Objects;
 
 public final class ProtosStandardBytesProtocol {
+    /* Concrete kernel of the standard Bytes range append. */
+    @GenerateNodeFactory
+    abstract static class AddRangeNode extends ProtosBuiltinKernelNode {
+        @Specialization
+        static Object doAddRange(VirtualFrame frame, ProtosNativeClosureBody body) {
+            Object[] arguments = frame.getArguments();
+            ProtosPrelude prelude = ProtosFrameArguments.preludeOrNull(arguments);
+            if (argumentCount(arguments) != 3) {
+                throw error(prelude);
+            }
+            return addRange(
+                    ProtosFrameArguments.currentReceiver(arguments), prelude,
+                    argument(arguments, 0), argument(arguments, 1), argument(arguments, 2));
+        }
+    }
+
     private static final ProtosNativeClosureBody STANDARD_EACH_BODY =
             ProtosStandardBytesProtocol::each;
     private static final ProtosClosureValue STANDARD_EACH =
@@ -53,6 +72,9 @@ public final class ProtosStandardBytesProtocol {
     private static final ProtosClosureValue STANDARD_ADD =
             ProtosClosureValue.nativeClosure(ProtosBuiltinDeclaration.STANDARD_BYTES_PROTOCOL_STANDARD_ADD, ProtosStandardBytesProtocol::add);
 
+    private static final ProtosClosureValue STANDARD_ADD_RANGE =
+            ProtosClosureValue.nativeClosure(ProtosBuiltinDeclaration.STANDARD_BYTES_PROTOCOL_STANDARD_ADD_RANGE, ProtosStandardBytesProtocol::addRange);
+
     private ProtosStandardBytesProtocol() {}
 
     public static boolean isStandardAddBehavior(Object behavior) {
@@ -69,6 +91,33 @@ public final class ProtosStandardBytesProtocol {
         }
         requireOctet(supplied.get(0), activation);
         return bytes.indexedAdd(supplied.get(0));
+    }
+
+    private static Object addRange(ProtosActivation activation, List<?> supplied) {
+        if (supplied.size() != 3) {
+            return fail(activation);
+        }
+        return addRange(
+                activation.receiver(), activation.preludeOrNullForRuntime(),
+                supplied.get(0), supplied.get(1), supplied.get(2));
+    }
+
+    /** Every operand is validated before any octet changes. */
+    private static Object addRange(
+            Object candidate, ProtosPrelude prelude, Object source, Object start, Object end) {
+        if (!(candidate instanceof ProtosBytesValue bytes)
+                || !bytes.isOpen()
+                || !(source instanceof ProtosBytesValue octets)
+                || !ProtosNumericValueSupport.isIntegerInLongRange(start)
+                || !ProtosNumericValueSupport.isIntegerInLongRange(end)) {
+            throw ProtosBuiltinKernelNode.error(prelude);
+        }
+        long first = ProtosNumericValueSupport.exactLong(start);
+        long last = ProtosNumericValueSupport.exactLong(end);
+        if (first < 0 || first > last || last > octets.indexedSize()) {
+            throw ProtosBuiltinKernelNode.error(prelude);
+        }
+        return bytes.indexedAddRange(octets, (int) first, (int) last);
     }
 
     /**
@@ -144,7 +193,7 @@ public final class ProtosStandardBytesProtocol {
     public static void install(ProtosObjectValue bytesFactory) {
         Objects.requireNonNull(bytesFactory, "bytesFactory");
         for (String selector :
-                List.of("construct", "size", "at", "atPut", "each", "add", "removeAt")) {
+                List.of("construct", "size", "at", "atPut", "each", "add", "addRange", "removeAt")) {
             if (bytesFactory.hasLocalSlot(selector)) {
                 throw new IllegalStateException(
                         "standard Bytes factory already defines local " + selector);
@@ -174,6 +223,7 @@ public final class ProtosStandardBytesProtocol {
         bytesFactory.createLocalSlot("each", STANDARD_EACH);
 
         bytesFactory.createLocalSlot("add", STANDARD_ADD);
+        bytesFactory.createLocalSlot("addRange", STANDARD_ADD_RANGE);
 
         bytesFactory.createLocalSlot(
                 "removeAt",

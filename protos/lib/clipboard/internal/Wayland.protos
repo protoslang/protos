@@ -245,7 +245,7 @@ open: (abi, pathBytes, seatName, readable, writable, maxBytes, timeoutMs) => {
                 attachments = Array(...attachments, Array(outgoing.size(), attached))
                 owned = null
             }
-            message.each((octet) => outgoing.add(octet))
+            outgoing.addRange(message, 0, message.size())
             completed = true
         }).ensure(() => {
             releaseBackground(owned)

@@ -52,12 +52,7 @@ tampered: Encoding.UTF8.encode("what do ya want for something?")
 rejectedChange: !HMAC.verify(key, tampered, tag)
 
 // A shorter tag is not accepted, even when its prefix is correct.
-shortTag: Encoding.UTF8.encode("")
-index: 0
-while(index < 16) {
-    shortTag.add(tag[index])
-    index = index + 1
-}
+shortTag: Encoding.UTF8.encode("").addRange(tag, 0, 16)
 rejectedTruncation: !HMAC.verify(key, message, shortTag)
 
 verified:

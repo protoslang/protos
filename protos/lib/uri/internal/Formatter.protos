@@ -33,11 +33,7 @@ create: (parse) => {
             // Encoding.UTF8 has the strict semantic String argument domain required
             // here and produces fresh Bytes without adding authority.
             encoded: Encoding.UTF8.encode(value)
-            index: 0
-            while(index < encoded.size()) {
-                output.add(encoded[index])
-                index = index + 1
-            }
+            output.addRange(encoded, 0, encoded.size())
         }
 
         validateOptionalText: (value) => {

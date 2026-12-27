@@ -140,13 +140,7 @@ indexOf: (bytes, start, end, octet) => {
 
 /// Answers fresh Bytes holding the octets of the range.
 copyRange: (bytes, start, end) => {
-    copy: Encoding.UTF8.encode("")
-    index: start
-    while(index < end) {
-        copy.add(bytes[index])
-        index = index + 1
-    }
-    copy
+    Encoding.UTF8.encode("").addRange(bytes, start, end)
 }
 
 /// Lossless private snapshot of arbitrary octets through the explicit Latin1

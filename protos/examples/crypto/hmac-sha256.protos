@@ -46,12 +46,7 @@ otherKey: Encoding.UTF8.encode("different-demonstration-key")
 wrongKeyRejected: !HMAC.verify(otherKey, received, tag)
 
 // Truncated-prefix verification is deliberately unsupported.
-truncated: Encoding.UTF8.encode("")
-index: 0
-while(index < 16) {
-    truncated.add(tag[index])
-    index = index + 1
-}
+truncated: Encoding.UTF8.encode("").addRange(tag, 0, 16)
 truncationRejected: !HMAC.verify(key, received, truncated)
 
 verified:

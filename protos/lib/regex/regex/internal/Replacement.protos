@@ -150,9 +150,7 @@ create: (requireText, decodeScalars, appendScalar, accumulators, newOutput, deco
                         input.appendSpan(output, first, spans[2 * piece + 1])
                     }
                 } else {
-                    for(octet in piece) {
-                        output.add(octet)
-                    }
+                    output.addRange(piece, 0, piece.size())
                 }
                 part = part + 1
             }

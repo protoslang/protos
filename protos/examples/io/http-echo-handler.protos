@@ -28,9 +28,7 @@ handle: (request) => {
     received: Encoding.Latin1.encode("")
     piece: request.body.read(1024).value()
     while(piece !== null) {
-        piece.each((octet) => {
-            received.add(octet)
-        })
+        received.addRange(piece, 0, piece.size())
         piece = request.body.read(1024).value()
     }
     response: {

@@ -77,9 +77,8 @@ this.format: (event) => {
     output: Encoding.UTF8.encode("")
 
     appendAscii: (text) => {
-        for(octet in Encoding.UTF8.encode(text)) {
-            output.add(octet)
-        }
+        octets: Encoding.UTF8.encode(text)
+        output.addRange(octets, 0, octets.size())
     }
 
     // Digits of a non-negative Integer, most significant first, in `radix`
@@ -171,11 +170,7 @@ this.format: (event) => {
             k: digits.size()
             n: k + decimal[1]
             appendRange: (start, end) => {
-                position: start
-                while(position < end) {
-                    output.add(digits[position])
-                    position = position + 1
-                }
+                output.addRange(digits, start, end)
             }
 
             fixed: (n <= 21) && (n > -6)
@@ -269,11 +264,7 @@ this.format: (event) => {
             }
             escaped = short || control
             escaped.ifFalse(() => {
-                offset = 0
-                while(offset < length) {
-                    output.add(octets[index + offset])
-                    offset = offset + 1
-                }
+                output.addRange(octets, index, index + length)
             })
             index = index + length
         }

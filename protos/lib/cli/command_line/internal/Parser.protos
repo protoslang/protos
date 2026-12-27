@@ -83,13 +83,7 @@ parse: (specification, suppliedArguments) => {
     }
 
     decodeRange: (source, start, end) => {
-        buffer: Encoding.UTF8.encode("")
-        cursor: start
-        while(cursor < end) {
-            buffer.add(source[cursor])
-            cursor = cursor + 1
-        }
-        Encoding.UTF8.decode(buffer)
+        Encoding.UTF8.decode(Encoding.UTF8.encode("").addRange(source, start, end))
     }
 
     isAsciiLetter: (octet) => {

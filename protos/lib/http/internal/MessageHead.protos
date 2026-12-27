@@ -516,16 +516,12 @@ prepareResponseHead: (status, headers, bodyKind, bytesBody, headRequest) => {
     if(!invalid) {
         output: Encoding.UTF8.encode("")
 
-        appendAscii: (text) => {
-            for(octet in Encoding.Latin1.encode(text)) {
-                output.add(octet)
-            }
+        appendBytes: (bytes) => {
+            output.addRange(bytes, 0, bytes.size())
         }
 
-        appendBytes: (bytes) => {
-            for(octet in bytes) {
-                output.add(octet)
-            }
+        appendAscii: (text) => {
+            appendBytes(Encoding.Latin1.encode(text))
         }
 
         appendDecimal: null

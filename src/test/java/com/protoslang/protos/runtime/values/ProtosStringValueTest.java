@@ -163,6 +163,27 @@ final class ProtosStringValueTest {
         assertEquals(source.scalarCountForRuntime(), copied.scalarCountForRuntime());
     }
 
+    @Test
+    void aRangeKeepsItsScalarsWithoutRetainingTheSourceStorage() {
+        TruffleString.SubstringNode substring = TruffleString.SubstringNode.getUncached();
+        ProtosStringValue mixed = new ProtosStringValue("Aé水😀e\u0301");
+        assertEquals("é水😀", mixed.scalarRangeForRuntime(1, 4, substring).value());
+        assertEquals("", mixed.scalarRangeForRuntime(6, 6, substring).value());
+        assertEquals(mixed.value(), mixed.scalarRangeForRuntime(0, 6, substring).value());
+
+        // These scalars need the full width of the encoding, so the storage is not converted.
+        ProtosStringValue large = new ProtosStringValue("😀".repeat(1000));
+        ProtosStringValue range = large.scalarRangeForRuntime(10, 12, substring);
+        assertEquals("😀😀", range.value());
+        assertTrue(storageLength(large) >= 4000);
+        assertTrue(storageLength(range) < 100);
+    }
+
+    private static int storageLength(ProtosStringValue value) {
+        return value.textForRuntime()
+                .getInternalByteArrayUncached(ProtosStringValue.UTF_32).getArray().length;
+    }
+
     private static void assertScalarCount(String value, int expected) {
         assertEquals(expected, new ProtosStringValue(value).scalarCountForRuntime());
     }

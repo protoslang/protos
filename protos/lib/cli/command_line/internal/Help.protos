@@ -61,11 +61,7 @@ renderHelp: (rootSpec, commandPath) => {
 
     appendText: (text) => {
         source: Encoding.UTF8.encode(text)
-        index: 0
-        while(index < source.size()) {
-            output.add(source[index])
-            index = index + 1
-        }
+        output.addRange(source, 0, source.size())
     }
 
     optionUsageTerm: (optionSpec) => {

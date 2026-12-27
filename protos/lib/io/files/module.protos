@@ -258,12 +258,7 @@ writeNewOf: (filesystem, path, snapshot) => {
                 chunkSize = remaining
             }
 
-            chunk: Encoding.UTF8.encode("")
-            chunkIndex: 0
-            while(chunkIndex < chunkSize) {
-                chunk.add(snapshot[offset + chunkIndex])
-                chunkIndex = chunkIndex + 1
-            }
+            chunk: Encoding.UTF8.encode("").addRange(snapshot, offset, offset + chunkSize)
 
             // Awaited before the next chunk and never retried: a failed
             // write may already have contributed a committed prefix.
@@ -551,9 +546,7 @@ this.readAllBytes: (filesystem, path) => {
                             done = true
                         }
                         (chunk === null).ifFalse(() => {
-                            for(octet in chunk) {
-                                bytes.add(octet)
-                            }
+                            bytes.addRange(chunk, 0, chunk.size())
                         })
                     })
                 }
@@ -629,9 +622,7 @@ this.readBoundedBytes: (fs, path, maxBytes) => {
                         failed()
                     }
 
-                    for(octet in chunk) {
-                        bytes.add(octet)
-                    }
+                    bytes.addRange(chunk, 0, chunk.size())
 
                     remaining = remaining - size
                 }
@@ -714,12 +705,7 @@ this.writeAllBytes: (filesystem, path, bytes) => {
                     chunkSize = remaining
                 }
 
-                chunk: Encoding.UTF8.encode("")
-                chunkIndex: 0
-                while(chunkIndex < chunkSize) {
-                    chunk.add(snapshot[offset + chunkIndex])
-                    chunkIndex = chunkIndex + 1
-                }
+                chunk: Encoding.UTF8.encode("").addRange(snapshot, offset, offset + chunkSize)
 
                 // Each write is awaited before constructing/issuing the next
                 // chunk. A failed ordinary write is never retried because the

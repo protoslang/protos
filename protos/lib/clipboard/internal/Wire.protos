@@ -35,13 +35,7 @@ emptyBytes: () => Encoding.UTF8.encode("")
 
 /// A fresh Bytes holding octets start..end-1 of bytes.
 copyRange: (bytes, start, end) => {
-    copy: emptyBytes()
-    index: start
-    while(index < end) {
-        copy.add(bytes[index])
-        index = index + 1
-    }
-    copy
+    emptyBytes().addRange(bytes, start, end)
 }
 
 /// Little-endian u32 of bytes at offset.
@@ -62,7 +56,7 @@ addWord: (bytes, value) => {
 addString: (bytes, text) => {
     encoded: Encoding.UTF8.encode(text)
     addWord(bytes, encoded.size() + 1)
-    encoded.each((octet) => bytes.add(octet))
+    bytes.addRange(encoded, 0, encoded.size())
     bytes.add(0)
     while((bytes.size() % 4) != 0) { bytes.add(0) }
     null
@@ -73,8 +67,7 @@ request: (object, opcode, body) => {
     message: emptyBytes()
     addWord(message, object)
     addWord(message, ((HEADER + body.size()) * 65536) + opcode)
-    body.each((octet) => message.add(octet))
-    message
+    message.addRange(body, 0, body.size())
 }
 
 /// The argument octets of a sequence of u32 words.

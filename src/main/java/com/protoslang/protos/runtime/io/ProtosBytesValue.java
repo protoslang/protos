@@ -90,6 +90,20 @@ public final class ProtosBytesValue extends ProtosObjectValue{
   return value;
  }
 
+ /**
+  * Appends the octets [start, end) of {@code source}, which may be this receiver, after
+  * validating open state and the range. Answers this receiver.
+  */
+ public ProtosBytesValue indexedAddRange(ProtosBytesValue source,int start,int end){
+  if(!isOpen())throw new IllegalStateException("bytes is not open");
+  if(start<0||start>end||end>source.length)throw new IndexOutOfBoundsException("bytes range out of bounds");
+  int count=end-start;
+  ensureCapacity(length+count);
+  System.arraycopy(source.values,start,values,length,count);
+  length+=count;
+  return this;
+ }
+
  private void appendOctet(long value){
   ensureCapacity(length+1);
   values[length++]=(byte)value;

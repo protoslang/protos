@@ -36,7 +36,7 @@ sink: () => {
     endpoint: null
     endpoint = {
         write: (value) => {
-            for(octet in value) { state.received.add(octet) }
+            state.received.addRange(value, 0, value.size())
             (() => { endpoint }).future()
         }
         close: () => {

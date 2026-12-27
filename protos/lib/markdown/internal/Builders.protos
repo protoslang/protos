@@ -120,10 +120,7 @@ scalar: (output, value) => {
 
 append: (output, value) => {
     octets: Encoding.UTF8.encode(value)
-    count: octets.size()
-    i: 0
-    while(i < count) { output.add(octets[i]); i = i + 1 }
-    output
+    output.addRange(octets, 0, octets.size())
 }
 
 string: (output) => { Encoding.UTF8.decode(output) }

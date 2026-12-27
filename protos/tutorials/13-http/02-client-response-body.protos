@@ -44,9 +44,7 @@ onResponse: (response) => {
     while(piece !== null) {
         // Reads may be shorter than requested; null marks the end of the body.
         print(Encoding.Latin1.decode(piece))
-        piece.each((octet) => {
-            received.add(octet)
-        })
+        received.addRange(piece, 0, piece.size())
         piece = response.body.read(4).value()
     }
     escaped = response.body

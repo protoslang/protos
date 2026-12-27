@@ -46,9 +46,7 @@ onResponse: (response) => {
     received: Encoding.Latin1.encode("")
     piece: response.body.read(1024).value()
     while(piece !== null) {
-        piece.each((octet) => {
-            received.add(octet)
-        })
+        received.addRange(piece, 0, piece.size())
         piece = response.body.read(1024).value()
     }
     result: {

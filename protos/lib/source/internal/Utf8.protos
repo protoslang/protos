@@ -93,11 +93,7 @@ appendScalar: (bytes, scalar) => {
 
 // Appends the exact byte interval [first, last) of `source` to `target`.
 appendInterval: (target, source, first, last) => {
-    index: first
-    while(index < last) {
-        target.add(source[index])
-        index = index + 1
-    }
+    target.addRange(source, first, last)
     null
 }
 

@@ -109,12 +109,7 @@ appendScalar: (bytes, scalar) => {
 
 // Appends the octets source[first..last) to `output`.
 appendByteRange: (output, source, first, last) => {
-    index: first
-    while(index < last) {
-        output.add(source[index])
-        index = index + 1
-    }
-    output
+    output.addRange(source, first, last)
 }
 
 // Output buffers start with a synthetic BOM, which the ordinary decoder

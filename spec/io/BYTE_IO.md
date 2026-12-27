@@ -23,13 +23,14 @@ at(index)
 atPut(index, value)
 each(block)
 add(value)
+addRange(source, start, end)
 removeAt(index)
 ```
 
 The exact programmer-visible semantics of those standard Bytes operations,
 including zero-argument empty construction, exact octet validation,
-replacement-only `atPut`, dynamic resizing through `add` / `removeAt`,
-ascending-snapshot `each`, callback callability, return values, and
+replacement-only `atPut`, dynamic resizing through `add` / `addRange` /
+`removeAt`, ascending-snapshot `each`, callback callability, return values, and
 open/closed/frozen behavior, are governed normatively by
 `../semantics/VALUES_AND_COLLECTIONS.md`. The standard `Bytes` factory is an
 ordinary local `construct` slot on the standard `Bytes` factory object; `Bytes()`
@@ -38,7 +39,7 @@ reaches it through the inherited standard `Object.call` → `construct` bridge
 byte-state contract.
 
 `Bytes` remains mutable and dynamically resizable through the explicit
-length-changing operations `add` and `removeAt`. No other operation acquires
+length-changing operations `add`, `addRange` and `removeAt`. No other operation acquires
 implicit resizing semantics merely because it is indexed.
 
 No sparse `Bytes` representation is observable.

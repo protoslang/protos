@@ -72,11 +72,12 @@ duplexOf: (text) => {
                 } else {
                     chunk: null
                     if(offset < input.size()) {
-                        chunk = Encoding.Latin1.encode("")
-                        while((offset < input.size()) && (chunk.size() < maxBytes)) {
-                            chunk.add(input[offset])
-                            offset = offset + 1
+                        end: offset + maxBytes
+                        if(end > input.size()) {
+                            end = input.size()
                         }
+                        chunk = Encoding.Latin1.encode("").addRange(input, offset, end)
+                        offset = end
                     }
                     answer = success(chunk)
                 }
@@ -92,9 +93,7 @@ duplexOf: (text) => {
                 if(closed) {
                     answer = failure(IOLifecycleError)
                 } else {
-                    copy.each((octet) => {
-                        output.add(octet)
-                    })
+                    output.addRange(copy, 0, copy.size())
                     answer = success(duplex)
                 }
             }

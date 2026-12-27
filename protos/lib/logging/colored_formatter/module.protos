@@ -68,13 +68,7 @@ this.construct: (mode, autoEnabled) => {
                 // no space, so octet offsets are scalar offsets here.
                 octets: Encoding.UTF8.encode(plain)
                 copy: (start, end) => {
-                    part: Encoding.UTF8.encode("")
-                    index: start
-                    while(index < end) {
-                        part.add(octets[index])
-                        index = index + 1
-                    }
-                    Encoding.UTF8.decode(part)
+                    Encoding.UTF8.decode(Encoding.UTF8.encode("").addRange(octets, start, end))
                 }
                 levelStart: 0
                 (event.timestamp === null).ifFalse(() => {

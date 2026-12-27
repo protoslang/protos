@@ -186,14 +186,12 @@ scalar: (output, value) => {
 }
 
 append: (output, value) => {
-    for(octet in Encoding.UTF8.encode(value)) { output.add(octet) }
-    output
+    octets: Encoding.UTF8.encode(value)
+    output.addRange(octets, 0, octets.size())
 }
 
 appendRange: (output, bytes, first, last) => {
-    i: first
-    while(i < last) { output.add(bytes[i]); i = i + 1 }
-    output
+    output.addRange(bytes, first, last)
 }
 
 string: (output) => { Encoding.UTF8.decode(output) }
