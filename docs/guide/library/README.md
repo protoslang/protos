@@ -75,14 +75,14 @@ is not a module; import `std:datetime/date`, `std:datetime/instant`, and so on.
 | [TOML](toml.md) | `std:toml/toml` | TOML 1.1 (default) and 1.0 semantic parsing, temporal nodes and canonical encoding |
 | [CSV](csv.md) | `std:csv/csv` | String-field rows, quoting, incremental row parsing and borrowed text adapters |
 | [URI references](uri.md) | `std:uri` | RFC 3986 parsing, formatting and reference resolution without network access |
-| [I/O helpers](io.md) | `std:io/paths`, `std:io/files`, `std:io/process_streams`, `std:io/buffered_reader`, `std:io/buffered_writer`, `std:io/commands` | Eight pure Path utilities; 22 file and tree operations, including bounded regular-file reading, temporary resources with explicit Entropy and descriptor timestamps; borrowing Process text streams, buffered byte wrappers, and external commands and byte pipelines over an explicitly passed execution grant |
+| [I/O helpers](io.md) | `std:io/paths`, `std:io/files`, `std:io/host_files`, `std:io/process_streams`, `std:io/buffered_reader`, `std:io/buffered_writer`, `std:io/commands` | Eight pure Path utilities; 22 file and tree operations, including bounded regular-file reading, temporary resources with explicit Entropy and descriptor timestamps; whole files and directories named by ordinary host paths; borrowing Process text streams, buffered byte wrappers, and external commands and byte pipelines over an explicitly passed execution grant |
 | [Tests and assertions](../tools/test-tool.md#writing-tests-with-stdtesttest-and-stdtestassertions) | `std:test/test`, `std:test/assertions` | `Test(name, body)` values that forward invocation arguments to `body`, `Assertions.require`, `Assertions.signals` and `AssertionFailure` |
 | [Array algorithms](../05-values-identity-equality-and-collections.md#core-collections-and-standard-library-algorithms-are-different-layers) | `std:collections/array` | Copy/edit operations `append`, `concat`, `slice`, `insertAt`, `removeAt`, `reverse` that answer new Arrays, and `sort` with a default `<` comparator |
 | [Directed Integer ranges](../05-values-identity-equality-and-collections.md#directed-integer-ranges) | `std:collections/range` | Compatibility module re-exporting the Core Prelude `Range` and `InvertedRange` prototypes, with `each`, `eachStep`, `invert`, and `reverse` over unbounded Integers |
 | [Regular expressions](regex.md) | `std:regex/regex` | Portable, linear-time pattern matching, captures, replacement, and splitting |
 | [Dates, times, and durations](datetime.md) | `std:datetime/date`, `std:datetime/time`, `std:datetime/local_date_time`, `std:datetime/offset`, `std:datetime/offset_date_time`, `std:datetime/instant`, `std:datetime/duration`, `std:datetime/period`, `std:datetime/iso8601`, `std:datetime/rfc3339` | Civil dates and times, instants, fixed offsets, durations, periods, ISO 8601 and RFC 3339 text |
 | [Structured logging](logging.md) | `std:logging/level`, `std:logging/log_event`, `std:logging/logger`, `std:logging/memory_sink`, `std:logging/text_sink`, `std:logging/text_formatter`, `std:logging/json_formatter`, `std:logging/colored_formatter` | Explicit loggers, levels, structured fields, text/JSON/colored formatting, and sinks |
-| [Text operations](text.md#text-operations) | `std:text` | Slicing, literal search, splitting, lines, trimming and joining of Strings |
+| [Text operations](text.md#text-operations) | `std:text` | Slicing, literal search, splitting, lines, trimming, joining and order of Strings, and Integers as decimal text |
 | [Text styling and encodings](text.md) | `std:text/graphemes`, `std:text/style`, `std:text/styled_text`, `std:text/color_mode`, `std:text/ansi`, `std:text/utf8`, `std:text/utf16le`, `std:text/utf16be`, `std:text/latin1` | Styled text, ANSI rendering, color-mode policy, and UTF-8/UTF-16/Latin-1 helpers |
 | [Strict JWT authentication](jwt.md) | `std:auth/jwt` | Explicit-policy, explicit-time HS256 compact JWT issue/verify with authenticated JSON claims |
 | [Binary Base64url](text.md#binary-base64url-codec) | `std:text/base64url` | Canonical, unpadded RFC 4648 binary-to-ASCII conversion of genuine Bytes |
@@ -134,7 +134,8 @@ The guides describe the **current source checkout**, not a fixed published
 distribution. Check the version and release notes of your installed toolchain
 before using newer APIs. For example, `std:text`, `hostPaths`,
 `process.setExitCode` and `execution.startGroup` are in the 0.4.387 prerelease
-but not in 0.4.317. The [changelog](../../../CHANGELOG.md) and its
+but not in 0.4.317, and `std:io/host_files`, `hostPaths.resolve` and
+`Commands.capture` are newer than 0.4.387. The [changelog](../../../CHANGELOG.md) and its
 [pending fragments](../../../changelog/pending/) distinguish consolidated
 implementation history from changes awaiting release consolidation. Source
 analysis initially existed as the former first-party `protos-source` package

@@ -16,6 +16,7 @@
 Syntax: import("./LockSyntax.protos")
 Version: import("./ReleaseVersion.protos")
 Arrays: import("std:collections/array")
+Text: import("std:text")
 SHA256: import("std:crypto/sha256")
 
 nonEmptyString: (text) => {
@@ -26,46 +27,8 @@ nonEmptyString: (text) => {
     text
 }
 
-bytesLess: (left, right) => {
-    index: 0
-    decided: false
-    result: false
-    rightSize: right.size()
-
-    for(leftOctet in left) {
-        decided.ifFalse(() => {
-            if(index < rightSize) {
-                rightOctet: right[index]
-
-                if(leftOctet < rightOctet) {
-                    result = true
-                    decided = true
-                }
-
-                decided.ifFalse(() => {
-                    if(leftOctet > rightOctet) {
-                        result = false
-                        decided = true
-                    }
-                })
-            }
-        })
-
-        index = index + 1
-    }
-
-    decided.ifFalse(() => {
-        result = left.size() < right.size()
-    })
-
-    result
-}
-
 qstringLess: (left, right) => {
-    bytesLess(
-        Encoding.UTF8.encode(Syntax.renderQstring(left)),
-        Encoding.UTF8.encode(Syntax.renderQstring(right))
-    )
+    Text.precedes(Syntax.renderQstring(left), Syntax.renderQstring(right))
 }
 
 versionText: (version) => {

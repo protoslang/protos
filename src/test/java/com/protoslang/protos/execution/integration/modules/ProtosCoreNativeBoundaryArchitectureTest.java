@@ -125,8 +125,8 @@ final class ProtosCoreNativeBoundaryArchitectureTest {
                     // D243-C / I157: private host Entropy bridge, not a Core selector.
                     Map.entry("execution/facilities/ProtosEntropyHostFacility.java", 1),
                     Map.entry("execution/facilities/ProtosClockHostFacility.java", 1),
-                    // I222: private host path bridge; the public locate is source-backed.
-                    Map.entry("execution/facilities/ProtosHostPathsHostFacility.java", 1),
+                    // I222, I233: private host path bridge; public locate and resolve are source.
+                    Map.entry("execution/facilities/ProtosHostPathsHostFacility.java", 2),
                     // Private host Timing bridge; the public protocol is source-backed.
                     Map.entry("execution/facilities/ProtosTimingHostFacility.java", 1),
                     // I166: private host external-execution bridge, not a Core selector.
@@ -286,6 +286,7 @@ final class ProtosCoreNativeBoundaryArchitectureTest {
                         "_filesystemLibraryBridge",
                         "hostPaths",
                         "_coreHostPathsLocateMethod",
+                        "_coreHostPathsResolveMethod",
                         "_coreHostPathsBridge",
                         "isEntropy",
                         "isFileCapability",

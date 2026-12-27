@@ -98,12 +98,19 @@ that name taken: rename the declaration or run with `--restricted`.
 ### Files outside the current directory
 
 `filesystem` covers only the directory where you started `protos`. For any other
-path, use `hostPaths`:
+path, use `hostPaths`. `std:io/host_files` reads and writes a whole file in one call:
+
+```text
+HostFiles: import("std:io/host_files")
+text: HostFiles.readText(hostPaths, "/etc/hosts", Encoding.UTF8).value()
+```
+
+For any other operation, locate the file first and use `std:io/files`:
 
 ```text
 Files: import("std:io/files")
 source: hostPaths.locate("/etc/hosts").value()
-text: Files.readAllText(source.filesystem, source.path, Encoding.UTF8).value()
+size: Files.metadata(source.filesystem, source.path).value().size
 ```
 
 `locate` answers a Filesystem over the directory that contains the file, and the

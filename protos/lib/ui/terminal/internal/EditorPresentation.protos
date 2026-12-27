@@ -26,8 +26,7 @@ Presentation: import("./Presentation.protos")
 Projection: import("./EditorProjection.protos")
 Appearance: import("./Appearance.protos")
 ScrollBar: import("./ScrollBar.protos")
-JSON: import("std:json/json")
-decimal: (value) => JSON.encode(JSON.number(value, 0))
+Text: import("std:text")
 
 minimum: (a, b) => { result: a; if(b < a) { result = b }; result }
 maximum: (a, b) => { result: a; if(b > a) { result = b }; result }
@@ -160,7 +159,7 @@ observe: (r, validated: null) => {
 /// The line-number gutter for `lines` logical lines in `width` columns.
 gutterFor: (lines, width) => {
     gutter: 0
-    digits: decimal(lines).size()
+    digits: Text.decimal(lines).size()
     if(width >= (digits + 6)) { gutter = digits + 1 }
     gutter
 }
@@ -260,7 +259,7 @@ paintLines: (screen, r, row, column, top, last, gutter, available,
     while(number < last) {
         y: row + number - top
         if(gutter > 0) {
-            label: decimal(number + 1)
+            label: Text.decimal(number + 1)
             x: 0
             while(x < label.size()) {
                 if(surface === null) {
@@ -314,7 +313,7 @@ paintLines: (screen, r, row, column, top, last, gutter, available,
 
 /// The ASCII status text of the caret position.
 statusText: (r, caretLine, caretColumn, editing: false) => {
-    status: "Ln " + decimal(caretLine + 1) + " Col " + decimal(caretColumn + 1)
+    status: "Ln " + Text.decimal(caretLine + 1) + " Col " + Text.decimal(caretColumn + 1)
     if(r.data.plain) { status = "plain " + status }
     // The fixed mode indicator leads so compact geometries keep it.
     if(editing) { status = modeText(r) + " " + status }
@@ -626,8 +625,8 @@ desktopStatus: (screen, caretLine, caretColumn,
         marker = "H "
     }
 
-    line: decimal(caretLine + 1)
-    column: decimal(caretColumn + 1)
+    line: Text.decimal(caretLine + 1)
+    column: Text.decimal(caretColumn + 1)
 
     full: marker + "Ln " + line + " Col " + column
     compact: marker + "L" + line + ":C" + column

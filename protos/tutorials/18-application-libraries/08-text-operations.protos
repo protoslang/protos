@@ -19,6 +19,7 @@
 // Unicode scalars, as text[index] does.
 
 Text: import("std:text")
+Arrays: import("std:collections/array")
 Graphemes: import("std:text/graphemes")
 
 file: "package.toml"
@@ -44,6 +45,16 @@ print(Text.join(rows, " + "))                   // one + two
 
 // Split and join together replace every occurrence.
 print(Text.join(Text.split("a.b.c", "."), "/")) // a/b/c
+
+// decimal and integer convert between Integers and text. integer answers null
+// for text that is not an optional minus sign and digits.
+print("total: " + Text.decimal(12 + 30))         // total: 42
+print(Text.integer("42") + 1)                   // 43
+print(Text.integer("4 apples") === null)        // true
+
+// precedes orders Strings, also inside an Array.
+names: Arrays.sort(["pear", "apple", "fig"], (left, right) => Text.precedes(left, right))
+print(Text.join(names, " "))                    // apple fig pear
 
 // An accent can be its own scalar. Grapheme boundaries say where a cut keeps
 // each visible character whole.

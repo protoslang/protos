@@ -17,32 +17,13 @@ Document: import("./ProjectDocument.protos")
 Files: import("std:io/files")
 Root: import("./ResolutionRoot.protos")
 SHA256: import("std:crypto/sha256")
+Text: import("std:text")
 
 appendBytes: (target, source) => {
     for(octet in source) {
         target.add(octet)
     }
     target
-}
-
-decimalText: (value) => {
-    if(value < 0) {
-        fail()
-    }
-
-    result: ""
-    if(value == 0) {
-        result = "0"
-    }
-
-    remaining: value
-    digits: Array("0", "1", "2", "3", "4", "5", "6", "7", "8", "9")
-    while(remaining > 0) {
-        result = digits[remaining.mod(10)] + result
-        remaining = remaining.div(10)
-    }
-
-    result
 }
 
 lowerHex: (digestBytes) => {
@@ -66,12 +47,12 @@ lowerHex: (digestBytes) => {
 appendRecord: (stream, pathText, content) => {
     pathBytes: Encoding.UTF8.encode(pathText)
 
-    appendBytes(stream, Encoding.UTF8.encode(decimalText(pathBytes.size())))
+    appendBytes(stream, Encoding.UTF8.encode(Text.decimal(pathBytes.size())))
     stream.add(58)
     appendBytes(stream, pathBytes)
     stream.add(10)
 
-    appendBytes(stream, Encoding.UTF8.encode(decimalText(content.size())))
+    appendBytes(stream, Encoding.UTF8.encode(Text.decimal(content.size())))
     stream.add(58)
     appendBytes(stream, content)
     stream.add(10)

@@ -29,7 +29,6 @@ import java.util.Objects;
  */
 public final class ProtosHostPathsValue extends ProtosObjectValue {
     /** Resolves nonempty host path text inside the owning Actor. */
-    @FunctionalInterface
     public interface Locator {
         /**
          * @throws IllegalArgumentException when the text is not an accepted host path
@@ -37,6 +36,15 @@ public final class ProtosHostPathsValue extends ProtosObjectValue {
          */
         Object locate(ProtosActivation activation, String text, boolean followLink)
                 throws IOException;
+
+        /**
+         * The absolute host text of an entry that may be missing, with its links resolved.
+         *
+         * @throws IllegalArgumentException when the text is not an accepted host path or the
+         *     result has no exact text
+         * @throws IOException when the host cannot resolve it or the authority was revoked
+         */
+        String resolve(ProtosActivation activation, String text) throws IOException;
     }
 
     private Locator locator;

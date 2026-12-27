@@ -115,7 +115,7 @@ see the [tutorial overview](../../protos/tutorials/README.md).
 - [CSV](library/csv.md) — `std:csv/csv`, String-field rows and incremental parsing.
 - [URI references](library/uri.md) — `std:uri`, RFC 3986 parse, format and resolve.
 - [I/O helpers](library/io.md) — `std:io/paths` for pure portable Path
-  utilities, `std:io/files`, `std:io/process_streams`,
+  utilities, `std:io/files`, `std:io/host_files`, `std:io/process_streams`,
   `std:io/buffered_reader`, `std:io/buffered_writer`, and `std:io/commands`
   for external commands and streaming byte pipelines over an explicit
   execution grant.

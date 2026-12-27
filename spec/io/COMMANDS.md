@@ -2,7 +2,7 @@
 
 Language version: 0.1
 Status: Draft
-Decision: D274-C1
+Decisions: D274-C1, D322-C
 
 This document is the primary normative owner of `std:io/commands`, an
 independently importable ordinary Standard Library MODULE that composes the
@@ -37,7 +37,8 @@ The module does not invoke a shell and does not parse command strings. There is
 no shell syntax, quoting, expansion, globbing, command substitution, pipe
 grammar, native direct pipe, process group, job control, PTY, portable signal
 number, descendant-tree termination, timeout, environment inheritance,
-automatic text conversion, whole-output capture or distributed execution.
+automatic text conversion or distributed execution. Only `capture` (§12) keeps
+whole output.
 The module launches only with `start` and never uses an owned group
 (`EXTERNAL_PROCESS.md` §7.1) by itself.
 
@@ -58,6 +59,10 @@ Commands.command(executable, arguments, environment, workingDirectory)
     -> frozen command description
 Commands.run(execution, commands, stdin, stdout, stderr)
     -> live run handle
+Commands.capture(execution, command, input: null)
+    -> Future<{ status, output, errors }>
+Commands.environment(environment)
+    -> new open Map
 ```
 
 The live run handle exposes exactly:
@@ -67,9 +72,9 @@ run.wait()  -> Future<RunResult>
 run.stop()  -> run
 ```
 
-Every argument is required. There are no default arguments, overloads,
-implicit execution authority or implicit environment. Ordinary invocation,
-arity and dispatch rules apply first.
+Every argument is required, except `input` of `capture`. There are no other
+default arguments, no overloads, and no implicit execution authority or implicit
+environment. Ordinary invocation, arity and dispatch rules apply first.
 
 The private objects that implement a run (coordinator, workers, ledgers,
 records of pending operations) are not public types and have no observable
@@ -362,3 +367,48 @@ behavior are those of the execution backend (`EXTERNAL_PROCESS.md` §10). A
 backend that cannot verify a terminal category reports `IOError` for waits,
 which a run records as `"wait"` failures. The chunk size used for reads is an
 implementation choice, not a portable guarantee.
+
+## 12. Capture
+
+`capture(execution, command, input: null)` runs one command with its input and
+its complete output in memory. It answers a Future and is defined by one
+`run(execution, [command], stdin, output, [errors])`, whose endpoints belong to
+the capture. Sections 4 to 11 govern that run.
+
+**Admission.** `command` is admitted as one element of `commands` (§4). `input`
+is `null` or a standard `Bytes`, which is copied at the call. Malformed input
+signals an ordinary synchronous `Error`, before any Task, external child or
+operation exists. With `null`, and with empty `Bytes`, the child receives EOF.
+
+**Result.** The Future resolves to a fresh frozen object with exactly these own
+slots:
+
+| Slot | Content |
+|---|---|
+| `status` | the verified `ExitStatus` |
+| `output` | a new `Bytes` with everything read from stdout |
+| `errors` | a new `Bytes` with everything read from stderr |
+
+A nonzero exit and an end by signal are results, not failures. Bytes are never
+decoded.
+
+**Failure.** When the run has a non-null `error`, the Future fails with that
+exact Error: the program could not start, a transfer failed, or its status could
+not be verified. This includes a program that ends without reading all of its
+`input`, when that makes a transfer fail. When an operation of the run was
+cancelled without any failure, the Future fails with `IOError`. No partial
+output is published.
+
+**Cancellation.** The Task of the Future owns the run. Cancelling the Future
+therefore unwinds the run under §10 and never yields a result.
+
+`capture` sets no limit on the output or on time. A program whose output can be
+large, or that must be stopped by other rules, uses `run`.
+
+## 13. Environment copy
+
+`environment(environment)` receives the answer of `process.environment()`
+(`PROCESS_IO.md` §24) and answers a new open standard `Map` with all of its
+entries, enumerated by its `each`. A failure of `each`, such as an entry that is
+not representable as Strings, is propagated. The program can change the Map and
+pass it to `command`. Nothing is inherited unless the program does so.

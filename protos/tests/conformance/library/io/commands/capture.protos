@@ -1,0 +1,158 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! I233 / D322-C: whole input and output in memory and the environment copy of
+//! std:io/commands (COMMANDS.md §§12-13), over protocol test doubles. Verified
+//! statuses and real programs are covered by the hosted JVM regressions.
+
+Assertions: import("std:test/assertions")
+Test: import("std:test/test")
+Commands: import("std:io/commands")
+Fixtures: import("./Fixtures.protos")
+
+named: (name) => Commands.command(name, Array(), Map(), null)
+
+planned: (child) => {
+    Fixtures.execution((executable, arguments) => { child }, null)
+}
+
+child: (stdin, stdout, stderr, status, waitError) => {
+    Fixtures.child({
+        stdin: stdin
+        stdout: stdout
+        stderr: stderr
+        status: status
+        waitError: waitError
+        waitGate: null
+        terminateError: null
+    })
+}
+
+sink: () => Fixtures.writer(null, null, null)
+output: (items) => Fixtures.reader(items, null).endpoint
+
+tests: [
+    Test("the result is frozen and has the status and both complete outputs", () => Fixtures.scoped(() => {
+        fixture: planned(Fixtures.child(Fixtures.simpleSpec(
+            Array(Fixtures.pattern(300, 7), Fixtures.bytes(Array(0, 255))),
+            Array(Fixtures.bytes(Array(9, 8))), 0)))
+        future: Commands.capture(fixture.capability, named("a"))
+        result: future.value()
+        Assertions.require(result.slotNames().size() == 3)
+        Assertions.require(result.status.exitCode() == 0)
+        expected: Fixtures.pattern(300, 7)
+        expected.add(0)
+        expected.add(255)
+        Assertions.require(Fixtures.sameOctets(result.output, expected))
+        Assertions.require(Fixtures.sameOctets(result.errors, Fixtures.bytes(Array(9, 8))))
+        Assertions.signals(Error, () => { result.output = null })
+        Assertions.require(future.value() === result)
+    })),
+    Test("no input closes stdin, and empty outputs are empty Bytes", () => Fixtures.scoped(() => {
+        for(input in Array(null, Fixtures.bytes(Array()))) {
+            stdin: sink()
+            fixture: planned(child(stdin.endpoint, output(Array()), output(Array()),
+                Fixtures.exitStatus(0), null))
+            result: Commands.capture(fixture.capability, named("a"), input: input).value()
+            Assertions.require(stdin.state.writes == 0)
+            Assertions.require(stdin.state.closes == 1)
+            Assertions.require(result.output.size() == 0)
+            Assertions.require(result.errors.size() == 0)
+        }
+    })),
+    Test("input is copied at the call and arrives complete in bounded chunks", () => Fixtures.scoped(() => {
+        input: Fixtures.pattern(70000, 3)
+        fixture: planned(Fixtures.cat())
+        future: Commands.capture(fixture.capability, named("cat"), input: input)
+        input[0] = 77
+        input.add(1)
+        Assertions.require(Fixtures.sameOctets(future.value().output, Fixtures.pattern(70000, 3)))
+    })),
+    Test("a nonzero exit and an end by signal are results", () => Fixtures.scoped(() => {
+        nonzero: planned(Fixtures.child(Fixtures.simpleSpec(Array(), Array(), 3)))
+        Assertions.require(Commands.capture(nonzero.capability, named("a")).value().status.exitCode() == 3)
+        killed: planned(child(sink().endpoint, output(Array()), output(Array()), Fixtures.signalStatus(), null))
+        Assertions.require(Commands.capture(killed.capability, named("a")).value().status.signaled())
+    })),
+    Test("a failed start fails the Future with its exact Error", () => Fixtures.scoped(() => {
+        refusal: IOError()
+        fixture: planned(Fixtures.failure(refusal))
+        caught: Assertions.signals(IOError, () => { Commands.capture(fixture.capability, named("a")).value() })
+        Assertions.require(caught === refusal)
+    })),
+    Test("a failed transfer or wait fails the Future with its exact Error", () => Fixtures.scoped(() => {
+        broken: IOError()
+        reading: planned(child(sink().endpoint, output(Array(Fixtures.failure(broken))), output(Array()),
+            Fixtures.exitStatus(0), null))
+        caught: Assertions.signals(IOError, () => { Commands.capture(reading.capability, named("a")).value() })
+        Assertions.require(caught === broken)
+        writing: planned(child(Fixtures.writer(0, broken, null).endpoint, output(Array()), output(Array()),
+            Fixtures.exitStatus(0), null))
+        caught = Assertions.signals(IOError, () => {
+            Commands.capture(writing.capability, named("a"), input: Fixtures.pattern(4, 0)).value()
+        })
+        Assertions.require(caught === broken)
+        waiting: planned(child(sink().endpoint, output(Array()), output(Array()), null, broken))
+        caught = Assertions.signals(IOError, () => { Commands.capture(waiting.capability, named("a")).value() })
+        Assertions.require(caught === broken)
+    })),
+    Test("a cancelled operation fails with IOError instead of an incomplete result", () => Fixtures.scoped(() => {
+        capability: {
+            start: (executable, arguments, environment, workingDirectory) => {
+                future: (() => { null }).future()
+                future.cancel()
+                future
+            }
+        }
+        Assertions.signals(IOError, () => { Commands.capture(capability, named("a")).value() })
+    })),
+    Test("cancelling the Future terminates the program and closes its endpoints", () => Fixtures.scoped(() => {
+        hold: Fixtures.gate()
+        out: Fixtures.reader(Array(Fixtures.pattern(4, 0)), hold)
+        running: child(sink().endpoint, out.endpoint, output(Array()), Fixtures.exitStatus(0), null)
+        future: Commands.capture(planned(running).capability, named("a"))
+        out.state.holding.hold()
+        future.cancel()
+        Assertions.signals(Cancelled, () => { future.value() })
+        Assertions.require(running.state.terminations == 1)
+        Assertions.require(out.state.closes == 1)
+    })),
+    Test("malformed arguments signal before anything starts", () => Fixtures.scoped(() => {
+        fixture: planned(Fixtures.cat())
+        capability: fixture.capability
+        for(command in Array(null, 1, "cat", Array(named("a")), Map(), {})) {
+            Assertions.signals(Error, () => { Commands.capture(capability, command) })
+        }
+        for(input in Array(true, 1, "text", Array(1), {})) {
+            Assertions.signals(Error, () => { Commands.capture(capability, named("a"), input: input) })
+        }
+        Assertions.signals(Error, () => { Commands.capture() })
+        Assertions.signals(Error, () => { Commands.capture(capability) })
+        Assertions.require(fixture.log.starts.size() == 0)
+    })),
+    Test("environment answers a new open Map each time", () => Fixtures.scoped(() => {
+        source: %{"A": "1"; "B": ""}
+        source.freeze()
+        first: Commands.environment(source)
+        Assertions.require((first["A"] == "1") && (first["B"] == "") && (first.size() == 2))
+        first["C"] = "3"
+        first["A"] = "changed"
+        second: Commands.environment(source)
+        Assertions.require((second.size() == 2) && (second["A"] == "1"))
+        Assertions.require(Commands.command("tool", Array(), first, null).environment["C"] == "3")
+        Assertions.signals(Error, () => { Commands.environment() })
+        Assertions.signals(Error, () => { Commands.environment(null) })
+    }))
+]
