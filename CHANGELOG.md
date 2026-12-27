@@ -17,6 +17,10 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.13
+
+- **PERF097.** Wait for the end of an external program in a blocking system call instead of checking every 20 ms, so a short program no longer costs up to 20 ms more than it takes.
+
 ## 0.5.12
 
 - PERF096: Array literals and `Array(...)` calls answer the new Array directly
