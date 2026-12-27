@@ -580,6 +580,9 @@ directory):
   staged candidate changes. This inexpensive canonical check is still
   required because the working tree cannot tell which exact subset of
   additions and deletions you will ultimately stage.
+- These checks run with a published Protos, not with the checkout's
+  `bin/protos`. The development image has it as `protos`; elsewhere, install
+  release 0.5.22 or later, or name its executable in `RELEASED_PROTOS`.
 
 For every Pull Request that is opened, link Issues deliberately:
 

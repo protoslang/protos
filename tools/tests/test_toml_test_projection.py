@@ -14,30 +14,54 @@
 # WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
 # the specific language governing rights and limitations under the License.
 
-"""Self-test for tools/toml_test_projection.py (offline, repository copy)."""
+"""Tests of scripts/automation/toml_test_projection.protos (offline, on a copy)."""
 
 from __future__ import print_function
 
+import os
 import re
 import shutil
-import sys
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import toml_test_projection as projection  # noqa: E402
-
-
-REPO_ROOT = projection.REPO_ROOT
-COPIED = (projection.OFFICIAL_DIR, projection.MANIFEST_PATH)
+REPO_ROOT = Path(__file__).resolve().parents[2]
+PROJECTION = REPO_ROOT / "scripts/automation/toml_test_projection.protos"
+PROTOS = os.environ.get("RELEASED_PROTOS", "protos")
+OFFICIAL_DIR = "protos/tests/conformance/library/toml/official"
+UPSTREAM_DIR = OFFICIAL_DIR + "/upstream/v2.2.0"
+SUITE_DIR = OFFICIAL_DIR + "/suite"
+HARNESS_NAME = "Harness.protos"
+MANIFEST_PATH = "protos/tests/conformance/manifest.tsv"
+MANIFEST_PREFIX = "library/toml/official/suite/"
+SELECTOR_NAME = "files-toml-1.1.0"
+COPIED = (OFFICIAL_DIR, MANIFEST_PATH)
+COUNTS = "OK (884 executable, 11 not applicable, 895 logical cases, 895 retained files)"
+NOT_APPLICABLE = "NOT_APPLICABLE_INPUT_DOMAIN"
+NOT_APPLICABLE_CASES = [
+    "invalid/encoding/bad-codepoint",
+    "invalid/encoding/bad-utf8-at-end",
+    "invalid/encoding/bad-utf8-in-array",
+    "invalid/encoding/bad-utf8-in-comment",
+    "invalid/encoding/bad-utf8-in-multiline",
+    "invalid/encoding/bad-utf8-in-multiline-literal",
+    "invalid/encoding/bad-utf8-in-string",
+    "invalid/encoding/bad-utf8-in-string-literal",
+    "invalid/encoding/bom-not-at-start-01",
+    "invalid/encoding/bom-not-at-start-02",
+    "invalid/encoding/utf16-bom",
+]
+LITERAL = re.compile(r'"(?:[^"\\]|\\.)*"')
+# The arguments of the calls that a test makes: literals joined with `+`.
+ARGUMENT = re.compile(LITERAL.pattern + r"(?:\s*\+\s*" + LITERAL.pattern + ")*")
 ESCAPE = re.compile(r'\\(u\{([0-9A-F]{1,6})\}|.)')
 SIMPLE_ESCAPES = {"\\": "\\", '"': '"', "n": "\n", "r": "\r", "t": "\t"}
 
 
 def decode_literal(literal):
-    """Decode one double-quoted Protos literal produced by the projection."""
+    """Decode one double-quoted Protos literal produced by the """
     assert literal.startswith('"') and literal.endswith('"'), literal
     body = literal[1:-1]
 
@@ -64,58 +88,80 @@ class ProjectionTest(unittest.TestCase):
                 shutil.copytree(str(source), str(target))
             else:
                 shutil.copyfile(str(source), str(target))
-        self.upstream = self.root / projection.UPSTREAM_DIR
-        self.suite = self.root / projection.SUITE_DIR
+        self.upstream = self.root / UPSTREAM_DIR
+        self.suite = self.root / SUITE_DIR
 
     def tearDown(self):
         self.temp.cleanup()
 
+    def run_projection(self, command):
+        return subprocess.run(
+            [PROTOS, str(PROJECTION), "--root", str(self.root), command],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8")
+
+    def succeed(self, command):
+        result = self.run_projection(command)
+        self.assertEqual(0, result.returncode, result.stderr)
+        return result.stdout
+
     def assertCheckFails(self, fragment):
-        with self.assertRaises(projection.ProjectionError) as caught:
-            projection.check(self.root)
-        self.assertIn(fragment, str(caught.exception))
+        result = self.run_projection("check")
+        self.assertEqual(1, result.returncode, result.stdout)
+        self.assertIn(fragment, result.stderr)
+
+    def cases(self):
+        """The rows of CASES.tsv, which `check` confirms."""
+        lines = (self.upstream / "CASES.tsv").read_text(encoding="utf-8").splitlines()
+        return [line.split("\t") for line in lines if line and not line.startswith("#")]
+
+    def tests(self):
+        """The text of each generated test, by name."""
+        result = {}
+        for path in self.suite.glob("*.protos"):
+            if path.name == HARNESS_NAME:
+                continue
+            blocks = re.split(r'\n    Test\("([^"]*)", ', path.read_text(encoding="utf-8"))
+            for name, body in zip(blocks[1::2], blocks[2::2]):
+                self.assertNotIn(name, result)
+                result[name] = body
+        return result
 
     def test_repository_projection_is_current(self):
-        counts = projection.check(self.root)
-        self.assertEqual(counts, projection.EXPECTED_COUNTS)
-        self.assertEqual(
-            counts["executable-count"] + counts["not-applicable-count"],
-            counts["logical-case-count"])
+        self.assertIn(COUNTS, self.succeed("check"))
 
     def test_exact_case_inventory(self):
-        _, cases, _ = projection.derive(projection.Snapshot(self.root))
-        by_direction = {}
-        for case in cases:
-            by_direction.setdefault(
-                (case.direction, case.classification), []).append(case)
-        self.assertEqual(len(by_direction[("decoder-valid", "EXECUTABLE")]), 214)
-        self.assertEqual(len(by_direction[("encoder", "EXECUTABLE")]), 214)
-        self.assertEqual(len(by_direction[("decoder-invalid", "EXECUTABLE")]), 456)
-        not_applicable = by_direction[
-            ("decoder-invalid", projection.NOT_APPLICABLE)]
+        groups = {}
+        for name, direction, classification, test, _, _ in self.cases():
+            groups.setdefault((direction, classification), []).append((name, test))
+        executable = {key[0]: len(rows) for key, rows in groups.items()
+                      if key[1] == "EXECUTABLE"}
         self.assertEqual(
-            tuple(case.name for case in not_applicable),
-            projection.NOT_APPLICABLE_CASES)
-        self.assertTrue(all(case.test_name is None for case in not_applicable))
-        for name in ("invalid/encoding/ideographic-space",
-                     "invalid/encoding/utf16-comment",
-                     "invalid/encoding/utf16-key"):
-            self.assertIn(name, [
-                case.test_name for case in
-                by_direction[("decoder-invalid", "EXECUTABLE")]])
+            {"decoder-valid": 214, "encoder": 214, "decoder-invalid": 456}, executable)
+        excluded = groups[("decoder-invalid", NOT_APPLICABLE)]
+        self.assertEqual(NOT_APPLICABLE_CASES, [name for name, _ in excluded])
+        self.assertEqual({"-"}, {test for _, test in excluded})
+        invalid = [test for _, test in groups[("decoder-invalid", "EXECUTABLE")]]
+        for name in ("ideographic-space", "utf16-comment", "utf16-key"):
+            self.assertIn("invalid/encoding/" + name, invalid)
 
-    def test_generation_is_deterministic(self):
-        first = projection.derive(projection.Snapshot(self.root))[2]
-        second = projection.derive(projection.Snapshot(self.root))[2]
-        self.assertEqual(first, second)
+    def test_generation_from_nothing_is_deterministic(self):
+        def derived():
+            return {path.relative_to(self.root): path.read_bytes()
+                    for path in (self.root / OFFICIAL_DIR).rglob("*") if path.is_file()}
+        before = derived()
+        for path in self.suite.glob("*valid-*.protos"):
+            path.unlink()
+        (self.upstream / "CASES.tsv").unlink()
+        self.succeed("generate")
+        self.assertEqual(before, derived())
 
     def test_generate_repairs_stale_derived_files(self):
         shard = self.suite / "valid-bool.protos"
         shard.write_bytes(shard.read_bytes() + b"// edited\n")
         (self.suite / "valid-extra.protos").write_bytes(b"tests: []\n")
         self.assertCheckFails("stale")
-        projection.generate(self.root)
-        projection.check(self.root)
+        self.succeed("generate")
+        self.succeed("check")
 
     def test_changed_fixture_fails(self):
         fixture = self.upstream / "tests/valid/bool/bool.toml"
@@ -126,7 +172,7 @@ class ProjectionTest(unittest.TestCase):
     def test_regenerated_checksums_cannot_absorb_fixture_change(self):
         fixture = self.upstream / "tests/valid/bool/bool.json"
         fixture.write_bytes(fixture.read_bytes().replace(b'"f":', b'"g":'))
-        projection.generate(self.root)
+        self.succeed("generate")
         self.assertCheckFails("snapshot digest")
 
     def test_missing_fixture_fails(self):
@@ -138,7 +184,7 @@ class ProjectionTest(unittest.TestCase):
         self.assertCheckFails("differs from selector")
 
     def test_changed_selector_fails(self):
-        selector = self.upstream / projection.SELECTOR_NAME
+        selector = self.upstream / SELECTOR_NAME
         selector.write_bytes(selector.read_bytes() + b"valid/x.toml\n")
         self.assertCheckFails("pinned blob")
 
@@ -162,7 +208,7 @@ class ProjectionTest(unittest.TestCase):
         self.assertCheckFails("suite directory content")
 
     def test_missing_harness_fails(self):
-        (self.suite / projection.HARNESS_NAME).unlink()
+        (self.suite / HARNESS_NAME).unlink()
         self.assertCheckFails("suite directory content")
 
     def test_unexpected_upstream_file_fails(self):
@@ -170,52 +216,49 @@ class ProjectionTest(unittest.TestCase):
         self.assertCheckFails("upstream directory content")
 
     def test_manifest_must_list_every_shard(self):
-        manifest = self.root / projection.MANIFEST_PATH
+        manifest = self.root / MANIFEST_PATH
         text = manifest.read_text(encoding="utf-8")
-        line = projection.MANIFEST_PREFIX + "valid-key.protos\tsuite-native\t-\n"
+        line = MANIFEST_PREFIX + "valid-key.protos\tsuite-native\t-\n"
         self.assertIn(line, text)
         manifest.write_text(text.replace(line, ""), encoding="utf-8")
         self.assertCheckFails("manifest")
 
     def test_literals_round_trip_every_fixture(self):
-        snapshot = projection.Snapshot(self.root)
-        for name, data in snapshot.fixtures.items():
-            text = projection.strict_utf8(data)
-            if text is None:
+        tests = self.tests()
+        for name, direction, classification, test, _, fixtures in self.cases():
+            if classification == NOT_APPLICABLE:
                 continue
-            pieces = projection.protos_string_pieces(text)
-            self.assertEqual("".join(decode_literal(p) for p in pieces), text, name)
-            for piece in pieces:
-                self.assertNotIn("\n", piece)
-                self.assertNotIn("\r", piece)
-                self.assertTrue(all(0x20 <= ord(c) < 0x7F for c in piece), name)
+            pieces = [LITERAL.findall(argument) for argument in ARGUMENT.findall(tests[test])]
+            texts = ["".join(map(decode_literal, literals)) for literals in pieces]
+            expected = []
+            paths = fixtures.split(",")
+            if direction == "encoder":
+                # The test starts from the JSON text; the TOML text is its peer.
+                paths = [path for path in paths if path.endswith(".json")]
+            for fixture in paths:
+                expected.append((self.upstream / fixture).read_bytes().decode("utf-8"))
+            self.assertEqual(expected, texts, name)
+            for literal in sum(pieces, []):
+                self.assertTrue(all(0x20 <= ord(c) < 0x7F for c in literal), name)
 
     def test_escape_forms(self):
-        self.assertEqual(projection.protos_escape("\0"), "\\u{0}")
-        self.assertEqual(projection.protos_escape("\x7f"), "\\u{7F}")
-        self.assertEqual(projection.protos_escape("\u3000"), "\\u{3000}")
-        self.assertEqual(projection.protos_escape("\U0001F600"), "\\u{1F600}")
-        self.assertEqual(projection.protos_escape("\b"), "\\u{8}")
-        self.assertEqual(projection.protos_escape('"'), '\\"')
-        self.assertEqual(projection.protos_escape("\\"), "\\\\")
-        self.assertEqual(projection.protos_string_pieces(""), ['""'])
+        fixture = self.upstream / "tests/valid/bool/bool.toml"
+        text = "\0\x7f\u3000\U0001F600\b\"\\".encode("utf-8")
+        # Same length, because the inventory pins the number of bytes.
+        fixture.write_bytes(text.ljust(len(fixture.read_bytes()), b"x"))
+        self.succeed("generate")
+        self.assertIn(r'"\u{0}\u{7F}\u{3000}\u{1F600}\u{8}\"\\x',
+                      self.tests()["valid/bool/bool"])
 
     def test_generated_test_names_preserve_upstream_identity(self):
-        _, cases, outputs = projection.derive(projection.Snapshot(self.root))
-        names = []
-        for path, data in outputs.items():
-            if path.startswith(projection.SUITE_DIR + "/"):
-                names.extend(re.findall(r'\n    Test\("([^"]*)"', data.decode("utf-8")))
-        self.assertEqual(len(names), 884)
-        self.assertEqual(len(set(names)), 884)
-        expected = sorted(case.test_name for case in cases if case.test_name)
-        self.assertEqual(sorted(names), expected)
-        for case in cases:
-            stem = case.fixtures[0].rsplit(".", 1)[0]
-            if case.direction == "encoder":
-                self.assertEqual(case.name, "encoder/" + stem[len("valid/"):])
-            else:
-                self.assertEqual(case.name, stem)
+        names = sorted(self.tests())
+        self.assertEqual(884, len(names))
+        self.assertEqual(sorted(case[3] for case in self.cases() if case[3] != "-"), names)
+        for name, direction, _, _, _, fixtures in self.cases():
+            stem = fixtures.split(",")[0][len("tests/"):].rsplit(".", 1)[0]
+            if direction == "encoder":
+                stem = "encoder/" + stem[len("valid/"):]
+            self.assertEqual(stem, name)
 
 
 if __name__ == "__main__":

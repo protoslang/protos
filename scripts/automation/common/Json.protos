@@ -84,13 +84,12 @@ escapedText: (text) => {
 }
 
 // Encloses the texts of the members. `margin` is null for text in one line, or
-// the indentation of the line where the value starts. `gap` separates the parts
-// in one line.
-enclosed: (opening, closing, items, margin, gap) => {
+// the indentation of the line where the value starts.
+enclosed: (opening, closing, items, margin) => {
     result: opening + closing
     if(items.size() > 0) {
         if(margin === null) {
-            result = opening + Text.join(items, "," + gap) + closing
+            result = opening + Text.join(items, ",") + closing
         } else {
             separator: "\n" + margin + "  "
             result = opening + separator + Text.join(items, "," + separator) + "\n" + margin +
@@ -101,11 +100,13 @@ enclosed: (opening, closing, items, margin, gap) => {
 }
 
 // `JSON.encode` keeps scalars outside ASCII. This text must be that of Python,
-// because the digests of the integration metadata are taken from it.
-valueText: (node, margin, gap) => {
+// because its scripts read and write the same files.
+valueText: (node, margin) => {
     inner: null
+    gap: ""
     if(margin !== null) {
         inner = margin + "  "
+        gap = " "
     }
     kind: node.kind
     result: null
@@ -113,16 +114,16 @@ valueText: (node, margin, gap) => {
         result = stringText(node.value)
     }
     if(kind == "array") {
-        items: Arrays.map(node.value, (item) => { valueText(item, inner, gap) })
-        result = enclosed("[", "]", items, margin, gap)
+        items: Arrays.map(node.value, (item) => { valueText(item, inner) })
+        result = enclosed("[", "]", items, margin)
     }
     if(kind == "object") {
         names: []
         node.value.each((name, value) => { names = [...names, name] })
         items: Arrays.map(Command.sorted(names), (name) => {
-            stringText(name) + ":" + gap + valueText(node.value[name], inner, gap)
+            stringText(name) + ":" + gap + valueText(node.value[name], inner)
         })
-        result = enclosed("{", "}", items, margin, gap)
+        result = enclosed("{", "}", items, margin)
     }
     if(kind == "number") {
         if(node.value.exponent != 0) {
@@ -137,13 +138,10 @@ valueText: (node, margin, gap) => {
 }
 
 /// Answers the text of `json.dumps(sort_keys=True, separators=(",", ":"))`.
-compact: (node) => { valueText(node, null, "") }
-
-/// Answers the text of `json.dumps(sort_keys=True)`.
-spaced: (node) => { valueText(node, null, " ") }
+compact: (node) => { valueText(node, null) }
 
 /// Answers the text of `json.dumps(sort_keys=True, indent=2)`.
-indented: (node) => { valueText(node, "", " ") }
+indented: (node) => { valueText(node, "") }
 
 /// Answers the value of a node as Python shows it in a message. A null node
 /// stands for an absent value.
@@ -239,23 +237,4 @@ member: (node, name, kind, message) => {
         Failures.fail(message)
     }
     result
-}
-
-/// Answers the Integer member `name`, as `member` does.
-integerMember: (node, name, message) => {
-    number: member(node, name, "number", message)
-    if(number.exponent != 0) {
-        Failures.fail(message)
-    }
-    number.coefficient
-}
-
-/// Answers the member `name`, an array of strings, as an Array of Strings.
-textsMember: (node, name, message) => {
-    Arrays.map(member(node, name, "array", message), (item) => {
-        if(item.kind != "string") {
-            Failures.fail(message)
-        }
-        item.value
-    })
 }

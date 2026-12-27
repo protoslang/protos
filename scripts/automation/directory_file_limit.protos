@@ -14,7 +14,7 @@
 // the specific language governing rights and limitations under the License.
 
 // Counts the regular files directly in each directory and reports those above
-// the limit, like directory_file_limit.py. Run it from the repository root:
+// the limit. Run it from the repository root:
 //
 //     protos scripts/automation/directory_file_limit.protos check
 //     protos scripts/automation/directory_file_limit.protos check --prospective
@@ -23,9 +23,8 @@
 // deletions, type changes and non-ignored untracked regular files. Neither one
 // writes the index.
 //
-// The Python script stays in use. Reports and exit statuses must stay equal,
-// except for usage errors, file names that are not valid UTF-8, which are
-// rejected here, and the wording for Git output that Git never writes.
+// File names that are not valid UTF-8 are rejected. The reports also show every
+// directory with `--all`.
 
 Arrays: import("std:collections/array")
 Files: import("std:io/files")
@@ -74,6 +73,14 @@ records: (output, kind) => {
     result
 }
 
+requirePath: (name, kind) => {
+    for(component in Text.split(name, "/")) {
+        if(Arrays.contains(["", ".", ".."], component)) {
+            Failures.fail("invalid " + kind + " path")
+        }
+    }
+}
+
 // Answers a Map from each path in the index to its mode.
 indexModes: (git) => {
     modes: Map()
@@ -91,8 +98,15 @@ indexModes: (git) => {
         if(!Arrays.contains(knownModes, mode)) {
             Failures.fail("unsupported index mode: " + mode)
         }
+        if(!Arrays.contains([40, 64], metadata[1].size())) {
+            Failures.fail("invalid index object id")
+        }
         if(metadata[2] != "0") {
             Failures.fail("unmerged Git index entry")
+        }
+        requirePath(parts[1], "tracked")
+        if(modes.containsKey(parts[1])) {
+            Failures.fail("duplicate Git index entry")
         }
         modes[parts[1]] = mode
     }
@@ -120,11 +134,17 @@ applyWorktreeChanges: (git, modes) => {
         if(!modes.containsKey(name) || (modes[name] != change.group(1))) {
             Failures.fail("Git raw diff does not match the index")
         }
+        target: change.group(2)
         if(change.group(3) == "D") {
+            if(target != "000000") {
+                Failures.fail("inconsistent Git raw diff deletion")
+            }
             modes.remove(name)
         } else {
-            target: change.group(2)
-            if(!Arrays.contains(knownModes, target)) {
+            if(change.group(3) != "T") {
+                Failures.fail("unexpected Git raw diff status: " + change.group(3))
+            }
+            if((target == change.group(1)) || !Arrays.contains(knownModes, target)) {
                 Failures.fail("inconsistent Git raw diff type change")
             }
             modes[name] = target
@@ -138,7 +158,13 @@ applyWorktreeChanges: (git, modes) => {
 addUntracked: (git, modes, root) => {
     arguments: ["ls-files", "--others", "--exclude-standard", "-z"]
     for(name in records(gitOutput(git, arguments), "Git untracked")) {
-        if(!Text.endsWith(name, "/")) {
+        if(Text.endsWith(name, "/")) {
+            requirePath(Text.slice(name, 0, name.size() - 1), "untracked")
+        } else {
+            requirePath(name, "untracked")
+            if(modes.containsKey(name)) {
+                Failures.fail("untracked path is already indexed")
+            }
             path: root.path
             for(component in Text.split(name, "/")) {
                 path = path.child(component)
@@ -204,11 +230,18 @@ inventory: (repository, prospective) => {
     countFiles(modes)
 }
 
-report: (command, counts, prospective) => {
+entryText: (label, directory, counts) => {
+    label + " count=" + Text.decimal(counts[directory]) + " directory=" +
+        Json.stringText(directory)
+}
+
+report: (command, counts, prospective, all) => {
+    directories: []
     total: 0
     offenders: []
     counts.each((directory, count) => {
         total = total + count
+        directories = [...directories, directory]
         if(count > limit) {
             offenders = [...offenders, directory]
         }
@@ -224,10 +257,12 @@ report: (command, counts, prospective) => {
     command.print(label + "_REGULAR_FILES=" + Text.decimal(total))
     command.print("VIOLATING_DIRECTORIES=" + Text.decimal(offenders.size()))
     for(directory in Command.sorted(offenders)) {
-        command.print(
-            "VIOLATION count=" + Text.decimal(counts[directory]) + " directory=" +
-                Json.stringText(directory)
-        )
+        command.print(entryText("VIOLATION", directory, counts))
+    }
+    if(all) {
+        for(directory in Command.sorted(directories)) {
+            command.print(entryText("DIRECTORY", directory, counts))
+        }
     }
     status: "PASS"
     if(offenders.size() > 0) {
@@ -243,7 +278,8 @@ Command.run(
     help: "Check direct tracked regular files per directory",
     options: [
         Command.valueOption("repo", false, "Repository directory; the current one by default"),
-        Command.flag("prospective", "Also apply working-tree changes and untracked regular files")
+        Command.flag("prospective", "Also apply working-tree changes and untracked regular files"),
+        Command.flag("all", "Also report every directory")
     ],
     positionals: [Command.positional("mode", "report or check")],
     body: (command, values) => {
@@ -258,7 +294,10 @@ Command.run(
         } else {
             Failures.Failure.handle(
                 () => {
-                    passed: report(command, inventory(repository, prospective), prospective)
+                    passed: report(
+                        command, inventory(repository, prospective), prospective,
+                        values.containsKey("all")
+                    )
                     if(!passed && (mode == "check")) {
                         command.exit(1)
                     }

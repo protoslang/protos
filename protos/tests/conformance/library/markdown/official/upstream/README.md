@@ -19,7 +19,8 @@ upstream notices. Do not replace upstream notices with the Protos APL notice.
 The retained input and license byte identities are recorded in
 `PROVENANCE.json` and `SHA256SUMS`.
 
-The offline generator `tools/markdown_data_projection.py` creates three private
+The offline generator `scripts/automation/markdown_data_projection.protos`, run
+with the released `protos` from the repository root, creates three private
 Protos data sources, all 652 CommonMark examples, the 27 published GFM extension
 examples (198–205, 279–280, 491–493, 622–635), exhaustive 2,125 named-entity
 cases, manifest entries, `PROVENANCE.json` and `SHA256SUMS`. It requires matching

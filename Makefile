@@ -19,6 +19,9 @@
 MVN ?= mvn
 BASH ?= bash
 PYTHON ?= python3
+# The published release that runs scripts/automation, never the checkout's
+# bin/protos, which a change under test could break.
+RELEASED_PROTOS ?= protos
 SH ?= sh
 MVN_FLAGS ?=
 CC ?= cc
@@ -1001,10 +1004,10 @@ dist-validate: dist
 # `make check-static`; run `make directory-file-check` after staging.
 .PHONY: directory-file-report directory-file-check check-directory-file-limit
 directory-file-report:
-	$(PYTHON) scripts/directory_file_limit.py report
+	$(RELEASED_PROTOS) scripts/automation/directory_file_limit.protos report
 
 directory-file-check:
-	$(PYTHON) scripts/directory_file_limit.py check
+	$(RELEASED_PROTOS) scripts/automation/directory_file_limit.protos check
 
 check-directory-file-limit: directory-file-check
 
@@ -1013,9 +1016,9 @@ check-directory-file-limit: directory-file-check
 # every non-ignored untracked regular file. Read-only; never stages anything.
 .PHONY: directory-file-prospective-report directory-file-prospective-check check-prospective-directory-file-limit
 directory-file-prospective-report:
-	$(PYTHON) scripts/directory_file_limit.py report --prospective
+	$(RELEASED_PROTOS) scripts/automation/directory_file_limit.protos report --prospective
 
 directory-file-prospective-check:
-	$(PYTHON) scripts/directory_file_limit.py check --prospective
+	$(RELEASED_PROTOS) scripts/automation/directory_file_limit.protos check --prospective
 
 check-prospective-directory-file-limit: directory-file-prospective-check
