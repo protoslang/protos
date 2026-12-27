@@ -17,6 +17,12 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.17
+
+- **BUG075.** An isolated parallel computation that starts another one and waits
+  for it no longer fails with an empty `Error` when more computations are
+  running than there are carrier threads.
+
 ## 0.5.16
 
 - Large `while` loops no longer lose their compiled code while they run. Truffle
