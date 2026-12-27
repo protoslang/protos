@@ -1,1 +1,0 @@
-- Parse large documents with `std:markdown` in less time, above all in the first parse of a process. The results do not change.

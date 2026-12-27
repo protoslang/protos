@@ -17,6 +17,10 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.24
+
+- Parse large documents with `std:markdown` in less time, above all in the first parse of a process. The results do not change.
+
 ## 0.5.23
 
 - `I230`: the shared development and CI image installs the published Protos
