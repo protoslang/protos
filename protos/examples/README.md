@@ -26,6 +26,7 @@ instead.
 | Hash and verify a password with explicit Argon2id entropy | `crypto/password-argon2id.protos` (requires `--allow-entropy`) |
 | Print a value | `hello-world.protos` |
 | Write a command with an interpreter line, arguments and an exit status | [`scripts/greet.protos`](scripts/greet.protos) |
+| Run a program and save its output in a file named by any path (`std:io/commands`, `std:io/host_files`, no option needed) | [`scripts/save-output.protos`](scripts/save-output.protos) |
 | Query the SQLite version with public `std:ffi` (`--foreign-provider-path`, see `ffi/README.md` and the [public guide](../../docs/guide/library/ffi.md)) | `ffi/sqlite-version-public.protos` |
 | Check whether a SQL statement is complete with public `std:ffi` (`--foreign-provider-path`) | `ffi/sqlite-complete-public.protos` |
 | Run a parameterized numeric SQLite query with public `std:ffi` (`--foreign-provider-path`) | `ffi/sqlite-numeric-query-public.protos` |

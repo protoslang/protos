@@ -196,6 +196,98 @@ final class ProtosHostPathsCliTest {
         assertTrue(Files.notExists(root.resolve("absent")));
     }
 
+    /** I233 / D322-C: the absolute text of each argument, or the category of the failure. */
+    private static final String RESOLVE =
+            """
+            for(text in process.args()) {
+                print(IOError.handle(() => {
+                    InvalidIOArgument.handle(() => {
+                        hostPaths.resolve(text).value()
+                    }, (error) => { "invalid" })
+                }, (error) => { "io-error" }))
+            }
+            """;
+
+    private static Result resolve(String... texts) {
+        List<String> arguments = new ArrayList<>(List.of("-e", RESOLVE));
+        arguments.addAll(List.of(texts));
+        return run(arguments.toArray(String[]::new));
+    }
+
+    private String lines(String... relative) {
+        StringBuilder expected = new StringBuilder();
+        for (String text : relative) {
+            expected.append(root).append(text).append('\n');
+        }
+        return expected.toString();
+    }
+
+    @Test
+    void resolveFollowsEveryLinkOfAnExistingEntry() {
+        assertOutput(
+                lines("/target/file.txt", "/target/file.txt", "/target/inner", "/target", "/a", "/target"),
+                resolve(
+                        root + "/target/file.txt",
+                        root + "/a/file-link",
+                        root + "/a/link",
+                        root + "/a/link/..",
+                        root + "/a/",
+                        root + "/a/.././target/."));
+        assertOutput("/\n", resolve("/"));
+    }
+
+    @Test
+    void resolveAppendsAMissingRemainderAndCreatesNothing() throws Exception {
+        Files.createSymbolicLink(root.resolve("a/to-broken"), Path.of("broken/deep"));
+        assertOutput(
+                lines("/absent", "/absent/x/y", "/target/inner/x", "/absent/x", "/a/missing", "/a/missing/x",
+                        "/a/missing/deep/x"),
+                resolve(
+                        root + "/absent",
+                        root + "/absent/x/y",
+                        root + "/a/link/x",
+                        root + "/absent/./x/",
+                        root + "/a/broken",
+                        root + "/a/broken/x",
+                        root + "/a/to-broken/x"));
+        assertTrue(Files.notExists(root.resolve("absent")));
+        assertTrue(Files.notExists(root.resolve("a/missing")));
+    }
+
+    @Test
+    void resolveStartsAtTheLaunchDirectory() throws Exception {
+        var result =
+                ProtosI211StandaloneInterruptionTest.executable(
+                        root.resolve("a"), "-e", RESOLVE, ".", "here.txt", "../absent", "link/..", "~");
+        assertEquals(0, result.code(), result.stderr());
+        assertEquals(lines("/a", "/a/here.txt", "/absent", "/target", "/a/~"), result.stdout());
+    }
+
+    @Test
+    void resolveDistinguishesArgumentsFromTheHost() throws Exception {
+        Files.createSymbolicLink(root.resolve("a/loop"), Path.of("loop"));
+        assertOutput(
+                "invalid\ninvalid\ninvalid\nio-error\nio-error\nio-error\nio-error\n",
+                resolve(
+                        "",
+                        root + "/absent/../a",
+                        root + "/a/broken/..",
+                        root + "/a/loop",
+                        root + "/a/loop/x",
+                        root + "/target/file.txt/x",
+                        root + "/target/file.txt/"));
+        assertOutput(
+                "invalid\ninvalid\n",
+                run(
+                        "-e",
+                        """
+                        for(text in [1, "/a\\u{0}b"]) {
+                            print(InvalidIOArgument.handle(() => { hostPaths.resolve(text).value() },
+                                (error) => { "invalid" }))
+                        }
+                        """));
+    }
+
     @Test
     void locatedFilesystemsWorkWithTheFilesLibrary() throws Exception {
         assertOutput(

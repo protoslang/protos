@@ -1018,7 +1018,7 @@ public final class ProtosOrdinaryTreeFilesystemBackend
 
     // ----- custody -----
 
-    private void requireOpen() throws IOException {
+    void requireOpen() throws IOException {
         if (isClosed()) {
             throw new IOException("ordinary Filesystem custody is revoked");
         }

@@ -1,8 +1,8 @@
 # I/O helpers: paths, files, Process streams, buffering and commands
 
-The Standard Library adds six modules on top of the Core I/O
+The Standard Library adds seven modules on top of the Core I/O
 capabilities. They never create authority: every operation works on a
-Path value, Filesystem, Process, execution grant or byte endpoint that your
+Path value, Filesystem, `hostPaths`, Process, execution grant or byte endpoint that your
 program already holds. The
 semantic contracts (ordering, commitment, lifecycle, borrowing versus owning)
 are explained in the [Process I/O and authority chapter](../11-process-io-filesystems-and-authority.md)
@@ -415,6 +415,49 @@ Files.readAllText(source.filesystem, source.path, Encoding.UTF8).value()
 Do not select pseudo filesystems such as `/proc`. Paths on Windows and macOS have
 not been verified yet.
 
+`hostPaths.resolve(text)` answers the absolute path as text, with every link
+resolved. Use it for messages and for the arguments of other programs:
+
+```text
+hostPaths.resolve("../reports/june.csv").value()   // "/home/ana/reports/june.csv"
+```
+
+It creates nothing, and the entry may be missing: the missing names are added at the
+end. A `..` after a missing name fails with `InvalidIOArgument`, and a loop of links,
+with `IOError`. The answer describes that moment only, so do not use it as a check
+before opening a file.
+
+### Whole files by path: `std:io/host_files`
+
+When you only need to read or write a whole file, `std:io/host_files` does both steps
+in one call. Each function answers a Future:
+
+```text
+HostFiles: import("std:io/host_files")
+
+HostFiles.createDirectories(hostPaths, "reports/2026").value()
+HostFiles.writeText(hostPaths, "reports/2026/june.txt", "done", Encoding.UTF8).value()
+text: HostFiles.readText(hostPaths, "reports/2026/june.txt", Encoding.UTF8).value()
+```
+
+| Operation | Answers |
+|---|---|
+| `readText(hostPaths, text, encoding, followLink: false)` | The decoded contents |
+| `readBytes(hostPaths, text, followLink: false)` | The contents as Bytes |
+| `writeText(hostPaths, text, content, encoding)` | `null` |
+| `writeBytes(hostPaths, text, bytes)` | `null` |
+| `createDirectories(hostPaths, text)` | `null` |
+
+- Writing creates the file or replaces its contents in place. It is not atomic: use
+  [safe publication](#safe-byte-publication) when a reader must never see half a file.
+- Writing does not create directories. `createDirectories` creates every missing one
+  and accepts the existing ones.
+- A final link is read only with `followLink: true`, and is never written through.
+- For listing, copying, removing or other operations, use `hostPaths.locate` with
+  `std:io/files`.
+
+Lesson: [files by path](../../../protos/tutorials/12-system-resources/14-host-files.protos).
+
 Example: [`examples/filesystem/host-paths.protos`](../../../protos/examples/filesystem/host-paths.protos).
 
 ## Process text streams: `std:io/process_streams`
@@ -481,9 +524,38 @@ Commands.command(executable, arguments, environment, workingDirectory)
 Commands.run(execution, commands, stdin, stdout, stderr)
 run.wait()
 run.stop()
+Commands.capture(execution, command, input: null)
+Commands.environment(environment)
 ```
 
-Every argument is required; there are no defaults or overloads.
+Every argument is required except `input`; there are no overloads.
+
+### The short form: one program and its output
+
+```protos
+command: Commands.command(
+    "git", ["rev-parse", "HEAD"], Commands.environment(process.environment()), null
+)
+result: Commands.capture(execution, command).value()
+if(result.status.exitCode() == 0) {
+    print(Encoding.UTF8.decode(result.output))
+}
+```
+
+`capture` runs one command and answers a Future of a frozen record: `status`, and the
+complete Bytes of `output` (stdout) and `errors` (stderr). `input` gives the program
+some Bytes on its stdin.
+
+- A nonzero exit code or an end by signal is a result, so check `status`. After an end
+  by signal, `exitCode()` is `null`.
+- The Future fails when the program cannot start or when a transfer fails, for example
+  because the program ended without reading all of its `input`.
+- Cancelling the Future stops the program.
+- Bytes are never decoded for you, and all the output stays in memory. For large output,
+  use `run`.
+
+`environment` copies `process.environment()` into an open Map that you can change. The
+child receives nothing that you do not pass.
 
 ### Reusable, immutable descriptions
 
@@ -502,7 +574,7 @@ them without affecting the description. The executable is used as written:
 there is no shell, no command-string splitting, no quoting, globbing or
 `$VARIABLE` expansion. The environment Map is the **complete** environment of
 the child; an empty Map means an empty environment, and nothing is inherited.
-To pass entries through, copy them deliberately from `process.environment()`.
+To pass entries through, start from `Commands.environment(process.environment())`.
 `workingDirectory` is `null` for the grant's default directory.
 
 A description is only data. It carries no authority and can be reused by any
@@ -636,7 +708,9 @@ confinement never sandboxes an external program.
 Examples: [`external-command.protos`](../../../protos/examples/io/external-command.protos),
 [`byte-pipeline.protos`](../../../protos/examples/io/byte-pipeline.protos) and the
 [external commands lesson](../../../protos/tutorials/12-system-resources/09-external-commands.protos)
-(all need `--allow-execution`).
+(all need `--allow-execution`). The
+[`save-output` script](../../../protos/examples/scripts/save-output.protos) captures the
+output of any program and saves it in a file.
 
 ## Composing layers
 

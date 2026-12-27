@@ -1,0 +1,123 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! Whole files and directories named by host path text, over an explicit
+//! `hostPaths` capability (FILESYSTEM.md §20.7). Importing this module grants
+//! no authority. Text has the meaning and the errors of `hostPaths.locate`;
+//! reading and writing then behave as the operations of `std:io/files`.
+
+Files: import("std:io/files")
+Text: import("std:text")
+
+failed: () => {
+    failure: IOError {}
+    failure.signal()
+}
+
+// The located directory that `text`, ending with a separator, denotes, or null
+// when the host cannot provide it.
+existingDirectory: (hostPaths, text) => {
+    IOError.handle(
+        () => hostPaths.locate(text).value().filesystem,
+        (unavailable) => null
+    )
+}
+
+/// Answers a Future of the contents of a file, decoded with `encoding` after
+/// the whole file has been read. A final link is followed only when
+/// `followLink` is `true`.
+this.readText: (hostPaths, text, encoding, followLink: false) => {
+    (() => {
+        file: hostPaths.locate(text, followLink: followLink).value()
+        Files.readAllText(file.filesystem, file.path, encoding).value()
+    }).future()
+}
+
+/// Answers a Future of the contents of a file as new Bytes. A final link is
+/// followed only when `followLink` is `true`.
+this.readBytes: (hostPaths, text, followLink: false) => {
+    (() => {
+        file: hostPaths.locate(text, followLink: followLink).value()
+        Files.readAllBytes(file.filesystem, file.path).value()
+    }).future()
+}
+
+/// Encodes `content` with `encoding` now, so that an encoding failure changes
+/// no file, and then writes it as by `writeBytes`.
+this.writeText: (hostPaths, text, content, encoding) => {
+    writeBytes(hostPaths, text, encoding.encode(content))
+}
+
+/// Creates a file or replaces its contents with a copy of `bytes` made now, and
+/// answers a Future of `null`. The replacement is in place and is not atomic.
+/// Missing directories are not created.
+this.writeBytes: (hostPaths, text, bytes) => {
+    snapshot: Encoding.Latin1.encode(Encoding.Latin1.decode(bytes))
+    (() => {
+        file: hostPaths.locate(text).value()
+        Files.writeAllBytes(file.filesystem, file.path, snapshot).value()
+        null
+    }).future()
+}
+
+/// Creates every missing directory of `text`, accepts the existing ones, and
+/// answers a Future of `null`. A `..` after a missing component fails with
+/// `InvalidIOArgument` and creates nothing. Directories already created remain
+/// after a failure.
+this.createDirectories: (hostPaths, text) => {
+    (() => {
+        // Rejects invalid text and a `..` after a missing component before any
+        // effect. Only hosts whose absolute text starts with `/` admit `\`
+        // inside a name.
+        backslashSeparates: Text.startsWith(hostPaths.resolve(text).value(), "/") == false
+        isSeparator: (scalar) => {
+            (scalar == "/") || (backslashSeparates && (scalar == "\\"))
+        }
+
+        // Removes components from the end until the rest is a directory.
+        missing: Array()
+        end: text.size()
+        base: existingDirectory(hostPaths, text + "/")
+        while(base === null) {
+            while((end > 0) && isSeparator(text[end - 1])) {
+                end = end - 1
+            }
+            if(end == 0) {
+                failed()
+            }
+            start: end
+            while((start > 0) && !isSeparator(text[start - 1])) {
+                start = start - 1
+            }
+            name: Text.slice(text, start, end)
+            if(name != ".") {
+                missing = Array(name, ...missing)
+            }
+            end = start
+            rest: "."
+            if(end > 0) {
+                rest = Text.slice(text, 0, end)
+            }
+            base = existingDirectory(hostPaths, rest)
+        }
+
+        path: Path.relative()
+        for(name in missing) {
+            path = path.child(name)
+        }
+        Files.createDirectories(base, path).value()
+        null
+    }).future()
+}

@@ -29,12 +29,13 @@ import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import java.io.IOException;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
+import java.nio.file.NotDirectoryException;
 import java.nio.file.Path;
 import java.util.List;
 import org.graalvm.polyglot.io.FileSystem;
 
 /**
- * Private Core bridge of the source-backed {@code hostPaths.locate} operation.
+ * Private Core bridge of the source-backed {@code hostPaths} operations.
  *
  * <p>Argument admission and the public result live in HostPaths.protos. This bridge authenticates
  * the capability and lets the host resolve the text: links and {@code ..} in the parent are
@@ -59,11 +60,23 @@ final class ProtosHostPathsHostFacility {
                             }
                             return locate(activation, supplied);
                         }));
+        bridge.createLocalSlot(
+                "resolve",
+                ProtosClosureValue.nativeClosure(
+                        ProtosBuiltinDeclaration.HOST_PATHS_HOST_FACILITY_RESOLVE,
+                        (activation, supplied) -> {
+                            if (activation.receiver() != bridge || supplied.size() != 2) {
+                                throw failure(
+                                        activation,
+                                        ProtosCoreErrors.StandardError.INVALID_I_O_ARGUMENT);
+                            }
+                            return resolve(activation, supplied);
+                        }));
         return bridge.freeze();
     }
 
     /**
-     * Installs {@code locate} on a still-empty capability before guest code can reach it. Every
+     * Installs the operations on a still-empty capability before guest code can reach it. Every
      * located Filesystem belongs to {@code custody}, so revoking it revokes them all.
      */
     static void install(
@@ -73,29 +86,49 @@ final class ProtosHostPathsHostFacility {
             Path launchDirectory,
             ProtosOrdinaryTreeFilesystemBackend custody) {
         hostPaths.bindLocatorForRuntime(
-                (activation, text, followLink) -> {
-                    if (activation.executionDomain() != owner.executionDomain()) {
-                        throw new IllegalArgumentException("hostPaths belongs to another Actor");
+                new ProtosHostPathsValue.Locator() {
+                    @Override
+                    public Object locate(
+                            ProtosActivation activation, String text, boolean followLink)
+                            throws IOException {
+                        requireOwner(activation, owner);
+                        Location location = location(custody, launchDirectory, text, followLink);
+                        ProtosObjectValue located =
+                                new ProtosObjectValue(ProtosObjectValue.rootObject());
+                        located.createLocalSlot(
+                                "filesystem",
+                                ProtosStandardFilesystemProtocol.createCapability(
+                                        prelude.bytesPrototypeForRuntime(),
+                                        owner,
+                                        custody.locatedDirectory(location.directory())));
+                        located.createLocalSlot(
+                                "name",
+                                location.name() == null
+                                        ? ProtosNullValue.INSTANCE
+                                        : new ProtosStringValue(location.name()));
+                        return located.freeze();
                     }
-                    Location location = resolve(custody, launchDirectory, text, followLink);
-                    ProtosObjectValue located =
-                            new ProtosObjectValue(ProtosObjectValue.rootObject());
-                    located.createLocalSlot(
-                            "filesystem",
-                            ProtosStandardFilesystemProtocol.createCapability(
-                                    prelude.bytesPrototypeForRuntime(),
-                                    owner,
-                                    custody.locatedDirectory(location.directory())));
-                    located.createLocalSlot(
-                            "name",
-                            location.name() == null
-                                    ? ProtosNullValue.INSTANCE
-                                    : new ProtosStringValue(location.name()));
-                    return located.freeze();
+
+                    @Override
+                    public String resolve(ProtosActivation activation, String text)
+                            throws IOException {
+                        requireOwner(activation, owner);
+                        custody.requireOpen();
+                        return resolvedText(custody.provider(), launchDirectory, text);
+                    }
                 });
         hostPaths.createLocalSlot(
                 "locate",
                 prelude.hostPathsLocateMethodForRuntime().bindMethod(hostPaths, hostPaths));
+        hostPaths.createLocalSlot(
+                "resolve",
+                prelude.hostPathsResolveMethodForRuntime().bindMethod(hostPaths, hostPaths));
+    }
+
+    private static void requireOwner(ProtosActivation activation, ProtosActivation owner) {
+        if (activation.executionDomain() != owner.executionDomain()) {
+            throw new IllegalArgumentException("hostPaths belongs to another Actor");
+        }
     }
 
     @TruffleBoundary
@@ -115,10 +148,27 @@ final class ProtosHostPathsHostFacility {
         }
     }
 
+    @TruffleBoundary
+    private static Object resolve(ProtosActivation activation, List<?> supplied) {
+        if (!(supplied.get(0) instanceof ProtosHostPathsValue hostPaths)
+                || !(supplied.get(1) instanceof ProtosStringValue text)
+                || hostPaths.locatorForRuntime() == null) {
+            throw failure(activation, ProtosCoreErrors.StandardError.INVALID_I_O_ARGUMENT);
+        }
+        try {
+            return new ProtosStringValue(
+                    hostPaths.locatorForRuntime().resolve(activation, text.value()));
+        } catch (IllegalArgumentException | UnsupportedOperationException invalid) {
+            throw failure(activation, ProtosCoreErrors.StandardError.INVALID_I_O_ARGUMENT);
+        } catch (IOException | SecurityException unavailable) {
+            throw failure(activation, ProtosCoreErrors.StandardError.I_O_ERROR);
+        }
+    }
+
     /** A real host directory and one exact name in it, or {@code null} for the directory itself. */
     private record Location(Path directory, String name) {}
 
-    private static Location resolve(
+    private static Location location(
             ProtosOrdinaryTreeFilesystemBackend custody,
             Path launchDirectory,
             String text,
@@ -140,6 +190,49 @@ final class ProtosHostPathsHostFacility {
                     : new Location(target.getParent(), target.getFileName().toString());
         }
         return new Location(parent, written.getFileName().toString());
+    }
+
+    private static String resolvedText(FileSystem provider, Path launchDirectory, String text)
+            throws IOException {
+        Path written = provider.parsePath(text);
+        requireHostLocation(provider, text, written);
+        Path resolved = realPath(provider, launchDirectory.resolve(written));
+        if (denotesDirectory(provider, text, written)
+                && Boolean.FALSE.equals(attribute(provider, resolved, "isDirectory"))) {
+            throw new NotDirectoryException(text);
+        }
+        String answer = resolved.toString();
+        if (!provider.parsePath(answer).equals(resolved)) {
+            throw new IllegalArgumentException("resolved host path has no exact text");
+        }
+        return answer;
+    }
+
+    /**
+     * The real path of an entry whose last components may be missing. The host resolves everything
+     * that exists; each missing name is then added to its real parent, after following a link that
+     * leads to a missing entry. A loop of links is an error of the host, never a missing entry.
+     */
+    private static Path realPath(FileSystem provider, Path absolute) throws IOException {
+        try {
+            return provider.toRealPath(absolute);
+        } catch (NoSuchFileException missing) {
+            Path name = absolute.getFileName();
+            if (name == null) {
+                throw missing;
+            }
+            if (name.toString().equals("..")) {
+                throw new IllegalArgumentException("host path leaves a missing directory");
+            }
+            Path parent = realPath(provider, absolute.getParent());
+            if (name.toString().equals(".")) {
+                return parent;
+            }
+            Path entry = parent.resolve(name);
+            return isLink(provider, entry)
+                    ? realPath(provider, parent.resolve(provider.readSymbolicLink(entry)))
+                    : entry;
+        }
     }
 
     /**
@@ -183,13 +276,17 @@ final class ProtosHostPathsHostFacility {
     }
 
     private static boolean isLink(FileSystem provider, Path entry) throws IOException {
+        return Boolean.TRUE.equals(attribute(provider, entry, "isSymbolicLink"));
+    }
+
+    /** One basic attribute of the exact entry, or {@code null} when the entry is absent. */
+    private static Object attribute(FileSystem provider, Path entry, String name)
+            throws IOException {
         try {
-            return Boolean.TRUE.equals(
-                    provider.readAttributes(
-                                    entry, "basic:isSymbolicLink", LinkOption.NOFOLLOW_LINKS)
-                            .get("isSymbolicLink"));
+            return provider.readAttributes(entry, "basic:" + name, LinkOption.NOFOLLOW_LINKS)
+                    .get(name);
         } catch (NoSuchFileException absent) {
-            return false;
+            return null;
         }
     }
 

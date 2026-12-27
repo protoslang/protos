@@ -54,7 +54,22 @@ tests: [
         })
         Assertions.require(module.hasSlot("counter") === false)
 
+        // A read that has always found the variable observes its removal, and
+        // finds the variable again once it is created again.
+        module.counter: 6
+        read: () => { counter }
+        round = 0
+        while(round < 1000) {
+            Assertions.require(read() == 6)
+            round = round + 1
+        }
+        module.removeSlot("counter")
+        Assertions.signals(Error, () => { read() })
+        Assertions.signals(Error, () => { assign(() => { 5 }) })
+        Assertions.require(module.hasSlot("counter") === false)
+
         module.counter: 7
+        Assertions.require(read() == 7)
         assign(() => { 8 })
         Assertions.require(counter == 8)
 

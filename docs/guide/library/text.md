@@ -14,7 +14,8 @@ exact contract.
 
 ## Text operations
 
-`std:text` cuts, searches, splits and joins Strings. It needs no authority.
+`std:text` cuts, searches, splits, joins and orders Strings, and converts between
+Integers and text. It needs no authority.
 
 | Operation | Answers |
 |---|---|
@@ -26,6 +27,9 @@ exact contract.
 | `lines(text)` | An Array of lines without their LF, CR or CRLF |
 | `trim(text)` | The text without whitespace at either end |
 | `join(parts, separator)` | One String from an Array of Strings |
+| `decimal(value)` | The decimal text of an Integer of any size |
+| `integer(text)` | The Integer of a decimal text, or `null` when it is not one |
+| `precedes(left, right)` | Whether `left` comes before `right` in Unicode scalar order |
 
 ```protos
 Text: import("std:text")
@@ -38,15 +42,24 @@ Text.splitFirst("key=a=b", "=")        // ["key", "a=b"]
 Text.lines("one\r\ntwo\n")             // ["one", "two"]
 Text.trim("  hello\n")                 // "hello"
 Text.join(["a", "b", "c"], "-")        // "a-b-c"
+Text.decimal(-42)                      // "-42"
+Text.integer("007")                    // 7
+Text.integer("7 apples")               // null
+Text.precedes("apple", "pear")         // true
 ```
 
 - Positions count Unicode scalars, as `text[index]` does. A cut can therefore
   separate a letter from its combining accent; use
   [grapheme boundaries](#grapheme-boundaries) when that matters.
-- Nothing is converted. A wrong type, a negative or out-of-range position, or an
+- Only `decimal` and `integer` convert. A wrong type, a negative or out-of-range position, or an
   empty separator in `split` or `splitFirst` signals an Error.
 - `lines` gives the same lines as repeated `readLine()` calls, so a final line
   ending adds no empty line.
+- `integer` accepts an optional `-` and ASCII digits, and nothing else: no `+`, no
+  spaces and no separators. Check for `null` when the text comes from outside.
+- `precedes` compares scalars, so `"B"` comes before `"a"`. It is not an
+  alphabetical order for people. Sort an Array of Strings with
+  `Arrays.sort(names, (left, right) => Text.precedes(left, right))`.
 - `trim` removes every Unicode whitespace character, including the no-break
   space.
 

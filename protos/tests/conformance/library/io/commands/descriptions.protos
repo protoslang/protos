@@ -30,15 +30,17 @@ entryCount: (map) => {
 tests: [
     Test("exact public module export surface", () => Fixtures.scoped(() => {
         names: Commands.slotNames()
-        Assertions.require(names.size() == 2)
+        Assertions.require(names.size() == 4)
         Assertions.require(Commands.hasSlot("command"))
         Assertions.require(Commands.hasSlot("run"))
+        Assertions.require(Commands.hasSlot("capture"))
+        Assertions.require(Commands.hasSlot("environment"))
     })),
     Test("import grants no execution authority and starts nothing", () => Fixtures.scoped(() => {
         Assertions.require(context.hasSlot("execution") == false)
         again: import("std:io/commands")
         Assertions.require(again === Commands)
-        Assertions.require(again.slotNames().size() == 2)
+        Assertions.require(again.slotNames().size() == 4)
     })),
     Test("description has exactly four frozen data slots", () => Fixtures.scoped(() => {
         description: Commands.command("/bin/echo", Array("a"), %{"K": "V"}, "/tmp")
