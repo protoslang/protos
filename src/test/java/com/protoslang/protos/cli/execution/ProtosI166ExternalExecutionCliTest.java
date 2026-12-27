@@ -417,7 +417,7 @@ final class ProtosI166ExternalExecutionCliTest {
 
     @Test
     void commandsLibraryImportsWithoutAGrantAndNeverManufacturesOne() {
-        assertCommands("false\n2\n", "--restricted", "-e", COMMANDS + """
+        assertCommands("false\n4\n", "--restricted", "-e", COMMANDS + """
                 print(context.hasSlot("execution"))
                 print(Commands.slotNames().size())
                 """);

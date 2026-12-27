@@ -14,6 +14,7 @@
 // the specific language governing rights and limitations under the License.
 
 CommandLine: import("std:cli/command_line")
+Text: import("std:text")
 ArrayAccumulator: import("./ArrayAccumulator.protos")
 
 optionError: () => {
@@ -21,17 +22,8 @@ optionError: () => {
 }
 
 parsePositiveInteger: (text) => {
-    source: Encoding.UTF8.encode(text)
-    if(source.size() == 0) { optionError() }
-
-    value: 0
-    for(octet in source) {
-        digit: (octet >= 48) && (octet <= 57)
-        digit.ifFalse(() => { optionError() })
-        value = value * 10 + (octet - 48)
-    }
-
-    (value > 0).ifFalse(() => { optionError() })
+    value: Text.integer(text)
+    if((value === null) || (value <= 0)) { optionError() }
     value
 }
 

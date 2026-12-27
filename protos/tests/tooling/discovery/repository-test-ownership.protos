@@ -530,7 +530,7 @@ tests: Array(
     // owner only; no io family alias exists and existing I/O paths keep their
     // classification.
     Test("io/commands library ownership and scope membership", () => {
-        for(name in Array("descriptions", "admission", "streaming", "results", "cancellation")) {
+        for(name in Array("descriptions", "admission", "streaming", "results", "cancellation", "capture")) {
             path: "library/io/commands/" + name + ".protos"
             Assertions.require(Ownership.classify(conformance, path) == "io/commands")
             for(scope in Array("all", "libraries", "library:io/commands")) {

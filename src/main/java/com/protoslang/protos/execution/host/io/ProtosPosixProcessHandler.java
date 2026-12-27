@@ -137,6 +137,7 @@ public final class ProtosPosixProcessHandler implements ProcessHandler {
         private final SymbolLookup symbols;
         private final MethodHandle start;
         private final MethodHandle poll;
+        private final MethodHandle awaitExit;
         private final MethodHandle signal;
         private final MethodHandle group;
         private final MethodHandle read;
@@ -169,6 +170,8 @@ public final class ProtosPosixProcessHandler implements ProcessHandler {
                         ValueLayout.JAVA_INT));
                 poll = bind("protos_process_poll", FunctionDescriptor.of(
                         ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS));
+                awaitExit = bind("protos_process_await_exit", FunctionDescriptor.of(
+                        ValueLayout.JAVA_INT, ValueLayout.JAVA_INT));
                 signal = bind("protos_process_signal", FunctionDescriptor.of(
                         ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT));
                 group = bind("protos_process_group", FunctionDescriptor.of(
@@ -396,13 +399,35 @@ public final class ProtosPosixProcessHandler implements ProcessHandler {
             return hostPid;
         }
 
+        /**
+         * Waits in the native call without this monitor, so the child can still be signaled. Like
+         * a blocked stream read, that wait ends only with the child; an interrupt is noticed
+         * before it starts.
+         */
         @Override
         @TruffleBoundary
         public int waitFor() throws InterruptedException {
             while (isAlive()) {
-                Thread.sleep(20);
+                if (Thread.interrupted()) {
+                    throw new InterruptedException();
+                }
+                awaitExit();
             }
             return exitValue();
+        }
+
+        private void awaitExit() {
+            int result;
+            try {
+                result = (int) library.awaitExit.invokeExact((int) hostPid);
+            } catch (RuntimeException | Error failure) {
+                throw failure;
+            } catch (Throwable failure) {
+                throw new IllegalStateException("native child supervision failed", failure);
+            }
+            if (result < 0) {
+                throw new IllegalStateException("native child supervision failed (errno " + -result + ")");
+            }
         }
 
         @Override

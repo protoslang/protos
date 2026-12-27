@@ -55,6 +55,7 @@ public final class ProtosPrelude {
     private final ProtosObjectValue runtimeIpEndpointPrototype;
     private final ProtosClosureValue runtimeFilesystemOpenMethod;
     private ProtosClosureValue runtimeHostPathsLocateMethod;
+    private ProtosClosureValue runtimeHostPathsResolveMethod;
     private final ProtosObjectValue runtimeEntropyPrototype;
     private final ProtosObjectValue runtimeClockPrototype;
     private final ProtosObjectValue runtimeTimingPrototype;
@@ -1083,15 +1084,18 @@ public final class ProtosPrelude {
     }
 
     /**
-     * Binds, exactly once during bootstrap, the source-backed {@code hostPaths.locate} method. Not
-     * part of the public Prelude meaning.
+     * Binds, exactly once during bootstrap, the source-backed {@code hostPaths} methods. Not part
+     * of the public Prelude meaning.
      */
-    public synchronized void bindHostPathsLocateMethodForRuntime(ProtosClosureValue method) {
-        Objects.requireNonNull(method, "method");
+    public synchronized void bindHostPathsMethodsForRuntime(
+            ProtosClosureValue locate, ProtosClosureValue resolve) {
+        Objects.requireNonNull(locate, "locate");
+        Objects.requireNonNull(resolve, "resolve");
         if (runtimeHostPathsLocateMethod != null) {
-            throw new IllegalStateException("host path locate method is already bound");
+            throw new IllegalStateException("host path methods are already bound");
         }
-        runtimeHostPathsLocateMethod = method;
+        runtimeHostPathsLocateMethod = locate;
+        runtimeHostPathsResolveMethod = resolve;
     }
 
     /** Runtime-only method that a host-provisioned {@code hostPaths} binds as {@code locate}. */
@@ -1101,6 +1105,15 @@ public final class ProtosPrelude {
                     "this prelude does not retain the source-backed host path locate method");
         }
         return runtimeHostPathsLocateMethod;
+    }
+
+    /** Runtime-only method that a host-provisioned {@code hostPaths} binds as {@code resolve}. */
+    public synchronized ProtosClosureValue hostPathsResolveMethodForRuntime() {
+        if (runtimeHostPathsResolveMethod == null) {
+            throw new IllegalStateException(
+                    "this prelude does not retain the source-backed host path resolve method");
+        }
+        return runtimeHostPathsResolveMethod;
     }
 
     /** Runtime-only exact TcpAcceptor protocol prototype omitted from public Prelude bindings. */

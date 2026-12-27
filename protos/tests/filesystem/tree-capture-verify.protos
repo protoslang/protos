@@ -50,6 +50,11 @@ ok: first.size() == 3
 
 if(captured.hasSlot("close")) { ok = false }
 
+// A captured entry has no permissions, and nothing can change or move it.
+if(Files.metadata(captured, stablePath).value().permissions !== null) { ok = false }
+if(!ioFails(() => { Files.setPermissions(captured, stablePath, 0o600).value() })) { ok = false }
+if(!ioFails(() => { Files.moveNew(captured, stablePath, rootPath.child("moved")).value() })) { ok = false }
+
 stableCount: 0
 nestedCount: 0
 linkCount: 0

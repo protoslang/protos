@@ -793,8 +793,9 @@ and importing it acquires no Filesystem, Process or other grant. Every
 operation receives each Filesystem capability and Path explicitly. Its module
 surface is exactly the four whole-file operations `readAllBytes`,
 `writeAllBytes`, `readAllText` and `writeAllText`, whose contracts are
-unchanged, the seventeen previously selected operations of this section, and
-`readBoundedBytes` and `publishBytes` (23 operations total).
+unchanged, the seventeen previously selected operations of this section,
+`readBoundedBytes` and `publishBytes`, and `setPermissions` and `moveNew`
+(D321-B1; 25 operations total).
 
 **Argument admission.** A Filesystem argument must be a genuine
 host-provisioned Filesystem capability and a Path argument a genuine Path
@@ -813,7 +814,9 @@ the capability's own provider to guarantee: metadata of the exact entry
 selected by no-follow resolution within its authority, distinguishing proven
 absence from failure; strict regular-file reads that never follow or
 substitute a final link; exclusive creation of one directory or one regular
-file; and confined removal of one exact entry. Observation operations
+file; and confined removal of one exact entry. POSIX permissions are a separate
+provider ability: a provider without them reports none and refuses to change
+them. Observation operations
 (`readBoundedBytes`, `metadata`, the predicates, `walk`, `glob`, the source side
 of `copy` and `copyTree`) require the first two; mutating operations additionally require
 the others. A provider supplies these guarantees only through operations it
@@ -962,14 +965,19 @@ semantics are unchanged.
 **Metadata.** `metadata(fs, path)` answers `null` only when the entry is proven
 absent, including proven absence of a necessary ancestor. Otherwise it answers
 a fresh frozen ordinary object with exactly the slots `kind`, `size`,
-`modifiedEpochNanoseconds` and `accessedEpochNanoseconds`. `kind` is `"regular"`, `"directory"`, `"link"` or
+`modifiedEpochNanoseconds`, `accessedEpochNanoseconds` and `permissions`. `kind` is `"regular"`, `"directory"`, `"link"` or
 `"other"`, describing the entry itself: a final symbolic link is observed without
 following it, and a dangling final symbolic link is a link, not an absent
 entry. `size` is the nonnegative byte size of a regular file and `null` for
 every other kind. Each timestamp is the exact Integer `seconds * 1000000000 + nanoseconds`
 of the provider's native timestamp, which may be negative or exceed the range
 of a 64-bit integer, or `null` when the provider has none; both parts of a
-timestamp describe the same observation. An intermediate symbolic link or an
+timestamp describe the same observation. `permissions` is the Integer from `0`
+to `0o777` formed by the nine POSIX permission bits of a regular file or
+directory, taken from the same observation as the other slots. It is `null` for
+links and other entries, for captured Filesystems and for providers without
+POSIX permissions. Set-user-ID, set-group-ID and sticky bits are not reported.
+An intermediate symbolic link or an
 existing non-directory intermediate component is an operational failure.
 Invalid names, denied access, confinement refusal, crossing outside the
 authorized namespace, revocation, unsupported providers or observations and
@@ -997,13 +1005,49 @@ and write the snapshot sequentially in bounded chunks, each awaited before the
 next and never retried, and answer `fs`. An existing entry of any kind fails
 the operation unchanged.
 
-**Copying.** `copy(sourceFs, source, targetFs, target, maxBytes: null)` reads
+**Permissions (D321-B1).** `setPermissions(fs, path, permissions)` sets exactly
+the nine POSIX permission bits of one existing regular file or directory and
+answers `fs`. `permissions` must be an exact Integer from `0` to `0o777`; any
+other value fails with `InvalidIOArgument` before any effect. The process umask
+does not apply, and set-user-ID, set-group-ID and sticky bits are cleared. No
+link is followed. A link, another kind of entry, an absent entry, a read-only or
+captured Filesystem, or a provider without POSIX permissions fails with
+`IOError`. The provider must open the entry to change it, so an entry that its
+owner can neither read nor write may fail with `IOError`; there is no fallback
+by pathname. The change is the commitment point, and nothing is restored
+afterwards.
+
+**Exclusive move (D321-B1).** `moveNew(fs, source, target)` moves one entry
+within one Filesystem, never replaces an entry that already existed, and answers
+`fs`. The empty Path, a `target` equal to `source`, and a `target` below
+`source` by exact components fail with `InvalidIOArgument`. `source` must exist.
+The operation then claims `target` with one exclusive creation: an empty
+directory when `source` is a directory, an empty regular file otherwise. An
+occupied name fails with `IOError` and is not changed. It then applies the atomic
+`replace` of §20.3 over that claim.
+
+The move is exclusive, not one single transition: another program can briefly
+observe the empty claim, and a forced termination can leave it. A provider may
+instead use one native transition that never replaces an entry. When `replace`
+does not commit, the claim is removed only while it is still an empty directory
+or an empty regular file, and the original Error is kept. Cancellation observes
+the exact `replace` Future first, so a committed move is never undone. Exclusive
+creators that compete for the name are safe: at most one succeeds. A claimed
+directory that receives entries makes the move fail without loss. A program that
+opens the claimed regular file and writes to it before the replacement loses
+that content, and so does one that replaces the claim by name. A provider that
+cannot atomically replace an empty directory, and a move between devices, fail
+with `IOError`; nothing is copied instead.
+
+**Copying.** `copy(sourceFs, source, targetFs, target, maxBytes: null,
+keepPermissions: false)` reads
 the existing regular file `source` strictly and writes a regular file created
 exclusively at `target`, sequentially in bounded chunks, and answers the exact
 Integer number of bytes copied. A source whose content would exceed `maxBytes`
 fails the operation with `IOError`; no byte beyond the budget is written.
 `copyTree(sourceFs, source, targetFs, target, maxDepth: 256,
-maxEntries: 1000000, maxBytes: null)` requires `source` to be a directory and,
+maxEntries: 1000000, maxBytes: null, keepPermissions: false)` requires `source`
+to be a directory and,
 when both capabilities are the same, rejects with `InvalidIOArgument` a
 `target` equal to `source` or below it by exact components. Before any
 destination effect it builds a bounded plan of the source tree, admitting only
@@ -1012,8 +1056,16 @@ link or other entry fails the plan with `IOError`. It then creates `target`
 and every planned directory exclusively, parents before children, and copies
 every planned regular file as by `copy` against the remaining aggregate
 `maxBytes`, decreased by the bytes actually copied, and answers `targetFs`. An
-existing destination is never merged. Neither operation copies metadata,
-overwrites, deletes, rolls back or retries.
+existing destination is never merged. Neither operation overwrites, deletes,
+rolls back or retries, and neither copies metadata except as follows.
+
+With `keepPermissions: true`, each created file or directory receives the
+observed `permissions` of its source. Each is created owner-only as a temporary
+entry is; a file receives its final permissions after its content is written and
+its File is closed, and a directory after its descendants. Missing permission
+support in the source or the target fails with `IOError` before any destination
+effect. Timestamps, owner, access-control lists and special bits are not copied.
+A failure can leave a partial, owner-only result.
 
 **Traversal.** `removeTree(fs, path, maxDepth: 256, maxEntries: 1000000)`,
 `walk(fs, root, visit, maxDepth: 256, maxEntries: 1000000)` and
@@ -1075,8 +1127,14 @@ retry, predictable alternative or implicit parent creation occurs. Entropy
 failure causes no filesystem effect. A genuine retired Entropy remains genuine
 and fails through its normal operational failure contract.
 
-These are named staging resources: neither operation guarantees private
-permissions or automatic deletion. The temporary File operation retains the
+Where the provider has POSIX permissions, the creation itself makes the entry
+accessible to its owner only: at most `0o600` for the file and `0o700` for the
+directory. Elsewhere no privacy is promised. The entry keeps those permissions
+when it is moved; a program that publishes it to other users changes them first
+with `setPermissions`.
+
+These are named staging resources: neither operation guarantees automatic
+deletion. The temporary File operation retains the
 exact acquisition Future until it can publish its frozen result. On abnormal
 exit before ownership transfer it cancels and observes a pending acquisition
 and closes an acquired or late successful File, without deleting its pathname.
@@ -1119,8 +1177,9 @@ providers do not support timestamp mutation.
 
 **Partial progress and custody.** Multi-step operations are not atomic: after
 a failure or cancellation, completed directory creations, written chunks,
-copied files and removals remain, and nothing is rolled back, retried or
-deleted by pathname. Except for a successfully published temporary File, every
+copied files, permission changes and removals remain, and nothing is rolled
+back, retried or deleted by pathname, except the empty claim of an uncommitted
+`moveNew`. Except for a successfully published temporary File, every
 File acquired by an operation is closed by it; when
 cancellation or failure wins while an acquisition is pending, the operation
 retains and observes that acquisition and closes a late File. These
@@ -1130,7 +1189,8 @@ and no transaction; concurrent namespace changes may affect later steps.
 
 **Captured Filesystems.** A captured Filesystem (§20.4) reports the captured
 byte extent of a regular file as its `size` and no timestamps, since the
-capture does not preserve source timestamps; nothing of the implementation
+capture does not preserve source timestamps, and `null` as every entry's
+`permissions`; nothing of the implementation
 backing is observable. It supports the observation operations and strict
 reads only.
 
@@ -1149,13 +1209,14 @@ that restriction.
 Filesystem and an ordinary Path. `PROCESS_IO.md` §22 owns when a host grants it.
 It is not a Filesystem, has no standard prototype or constructor, and possessing
 a Path, a Filesystem, `std:io/paths` or `std:io/files` does not imply it. Its
-only operation is:
+only operations are:
 
 ```text
 hostPaths.locate(text, followLink: false) -> Future
+hostPaths.resolve(text) -> Future of String
 ```
 
-The Future resolves to a fresh frozen object with exactly two slots:
+The Future of `locate` resolves to a fresh frozen object with exactly two slots:
 
 - `filesystem`: a writable portable Filesystem, that is, an ordinary
   controlled-namespace authorization (§20.1), over one real host directory. The
@@ -1186,21 +1247,66 @@ is not a link.
 govern every later operation, and a link or special file that remains at `path`
 is still rejected by the operations that reject it.
 
+**Absolute text (D322-C).** `resolve` answers the absolute host text of the entry that
+`text` names, with every link resolved, including a final one. Relative text and
+`..` have the same meaning as in `locate`. When the entry or some of its
+directories are missing, the names of that missing remainder are appended as they
+are written; a `.` in it names no entry and is omitted, and a `..` in it fails
+with `InvalidIOArgument`. A link whose target is missing resolves to the text of
+that target. Text without a final name that names an existing entry other than a
+directory fails with `IOError`.
+
+`resolve` creates and changes nothing and gives no authority. Its answer
+describes one moment: it serves messages and the arguments of other programs, not
+as a check before use.
+
 **Windows.** Drive-absolute and UNC paths are accepted. Drive-relative (`D:foo`)
 and root-relative (`\foo`) text, the `\\?\` and `\\.\` prefixes, reserved device
-names and alternate data streams are rejected.
+names and alternate data streams are rejected. `resolve` answers one of the two
+accepted forms, with `\` as separator.
 
 **Failures.** Every failure of an admitted call is a failure of its Future. A
 `text` that is not a String, is empty, is rejected above or cannot be
 represented by the host, and a `followLink` that is not a Boolean, fail with
 `InvalidIOArgument` without observing the host. A missing or inaccessible parent
-or directory, or a missing target, fails with `IOError`.
+or directory, or a missing target, fails with `IOError`. In `resolve`, a missing
+entry is not a failure; a loop of links or a directory that cannot be read fails
+with `IOError`, and an answer that is not representable as a String fails with
+`InvalidIOArgument`.
 
 **Lifetime and transfer.** `hostPaths` and the located Filesystems belong to the
 Actor that received the grant. They have no transfer or delegation contract:
 they cannot cross to another Actor, to isolated parallel work or to another
 Process. The end of the Process revokes the capability, every located Filesystem
 and their open Files.
+
+### 20.7 Files named by host path text (`std:io/host_files`, D322-C)
+
+`std:io/host_files` is a Standard Library module. Import is inert and grants no
+authority: every function receives a `hostPaths` capability (§20.6). It exports
+exactly five functions, and each answers a Future:
+
+| Operation | Result |
+|---|---|
+| `readText(hostPaths, text, encoding, followLink: false)` | The contents decoded with `encoding`, as `readAllText` |
+| `readBytes(hostPaths, text, followLink: false)` | The contents as new `Bytes`, as `readAllBytes` |
+| `writeText(hostPaths, text, content, encoding)` | `null`, after writing the encoded `content`, as `writeAllText` |
+| `writeBytes(hostPaths, text, bytes)` | `null`, after writing `bytes`, as `writeAllBytes` |
+| `createDirectories(hostPaths, text)` | `null`, after creating every missing directory |
+
+`text` and `followLink` have the meaning and the failures of `hostPaths.locate`.
+Reading and writing then behave as the named operation of `std:io/files` on the
+located Filesystem and Path. In particular, `content` is encoded and `bytes` are
+copied synchronously at the call, writing replaces the contents in place and is
+not atomic, and a final link is never written through. Writing does not create
+directories.
+
+`createDirectories` accepts directories that already exist, including through a
+link, and creates the missing ones in order. It fails with `IOError` when an
+existing entry of the text is not a directory or is a link whose target is
+missing. A `..` after a missing component fails with `InvalidIOArgument` before
+anything is created. Directories already created remain after a failure or a
+cancellation.
 
 ---
 ## 21. URL and Path

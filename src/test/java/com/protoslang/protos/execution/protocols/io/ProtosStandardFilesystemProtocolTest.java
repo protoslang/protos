@@ -328,7 +328,7 @@ class ProtosStandardFilesystemProtocolTest {
                         "remove",
                         "isEntropy",
                         "isFileCapability",
-                        "setTimes", "isWritableFilesystem", "supportsPublication", "pathProfile",
+                        "setTimes", "setPermissions", "isWritableFilesystem", "supportsPublication", "pathProfile",
                         "createPrivateDirectory", "openPrivateFile", "openWritableExisting",
                         "fileProfile", "setStagedMode", "commit", "removeOwned"),
                 bridge.localSlotsSnapshot().keySet());
@@ -347,11 +347,23 @@ class ProtosStandardFilesystemProtocolTest {
                         path(x.prelude, "a"))) {
             assertEquals(-1L, invoke(x, bridge, "support", nonCapability));
             for (String operation :
-                    List.of("metadata", "entries", "openExisting", "createDirectory", "openNew", "remove")) {
+                    List.of("metadata", "entries", "openExisting", "remove")) {
                 assertInvalid(
                         x,
                         (ProtosFutureValue)
                                 invoke(x, bridge, operation, nonCapability, path(x.prelude, "a")));
+            }
+            for (String operation : List.of("createDirectory", "openNew", "setPermissions")) {
+                assertInvalid(
+                        x,
+                        (ProtosFutureValue)
+                                invoke(
+                                        x,
+                                        bridge,
+                                        operation,
+                                        nonCapability,
+                                        path(x.prelude, "a"),
+                                        operation.equals("setPermissions") ? 0600L : Boolean.TRUE));
             }
         }
         assertSame(Boolean.TRUE, invoke(x, bridge, "isPath", path(x.prelude, "a")));
@@ -375,12 +387,13 @@ class ProtosStandardFilesystemProtocolTest {
         ProtosObjectValue bridge = ProtosStandardFilesystemProtocol.createLibraryBridge();
         assertEquals(0L, invoke(x, bridge, "support", x.filesystem));
         for (String operation :
-                List.of("metadata", "entries", "openExisting", "createDirectory", "openNew", "remove")) {
+                List.of("metadata", "entries", "openExisting", "remove")) {
             assertIoError(
                     x,
                     (ProtosFutureValue)
                             invoke(x, bridge, operation, x.filesystem, path(x.prelude, "a")));
         }
+        assertCreationAndPermissionsRefused(x, bridge, x.filesystem);
         assertTrue(x.backend.invocations.isEmpty());
         assertTrue(x.backend.entriesCompletions.isEmpty());
 
@@ -390,12 +403,37 @@ class ProtosStandardFilesystemProtocolTest {
                 ProtosStandardFilesystemProtocol.createCapability(
                         x.prelude.bytesPrototypeForRuntime(), x.activation, reads);
         assertEquals(1L, invoke(x, bridge, "support", readOnly));
-        for (String operation : List.of("createDirectory", "openNew", "remove")) {
-            assertIoError(
-                    x, (ProtosFutureValue) invoke(x, bridge, operation, readOnly, path(x.prelude, "a")));
-        }
+        assertIoError(
+                x, (ProtosFutureValue) invoke(x, bridge, "remove", readOnly, path(x.prelude, "a")));
+        assertCreationAndPermissionsRefused(x, bridge, readOnly);
         assertEquals(0, reads.directories.get());
         assertTrue(reads.opens.isEmpty());
+    }
+
+    private static void assertCreationAndPermissionsRefused(
+            Fixture x, ProtosObjectValue bridge, Object filesystem) {
+        for (String operation : List.of("createDirectory", "openNew")) {
+            assertIoError(
+                    x,
+                    (ProtosFutureValue)
+                            invoke(
+                                    x,
+                                    bridge,
+                                    operation,
+                                    filesystem,
+                                    path(x.prelude, "a"),
+                                    Boolean.FALSE));
+        }
+        assertIoError(
+                x,
+                (ProtosFutureValue)
+                        invoke(
+                                x,
+                                bridge,
+                                "setPermissions",
+                                filesystem,
+                                path(x.prelude, "a"),
+                                0600L));
     }
 
     @Test
@@ -446,15 +484,37 @@ class ProtosStandardFilesystemProtocolTest {
         assertEquals(ProtosFilesystemOpenOptions.Creation.EXISTING, read.creation());
         assertFalse(read.truncateInitialContent());
 
-        invoke(x, bridge, "openNew", filesystem, path(x.prelude, "w"));
+        invoke(x, bridge, "openNew", filesystem, path(x.prelude, "w"), Boolean.TRUE);
         ProtosFilesystemOpenOptions exclusive = backend.opens.remove();
         assertFalse(exclusive.readAccess());
         assertTrue(exclusive.writeAccess());
         assertEquals(ProtosFilesystemOpenOptions.Creation.CREATE_NEW, exclusive.creation());
         assertFalse(exclusive.truncateInitialContent());
+        assertTrue(exclusive.ownerOnly());
+        invoke(x, bridge, "openNew", filesystem, path(x.prelude, "w"), Boolean.FALSE);
+        assertFalse(backend.opens.remove().ownerOnly());
+        for (Object invalid : List.of(-1L, 01000L, Boolean.TRUE)) {
+            assertInvalid(
+                    x,
+                    (ProtosFutureValue)
+                            invoke(
+                                    x,
+                                    bridge,
+                                    "setPermissions",
+                                    filesystem,
+                                    path(x.prelude, "f"),
+                                    invalid));
+        }
 
         ProtosFutureValue created =
-                (ProtosFutureValue) invoke(x, bridge, "createDirectory", filesystem, path(x.prelude, "d"));
+                (ProtosFutureValue)
+                        invoke(
+                                x,
+                                bridge,
+                                "createDirectory",
+                                filesystem,
+                                path(x.prelude, "d"),
+                                Boolean.FALSE);
         assertSame(Boolean.TRUE, created.resolvedValue().orElseThrow());
         assertEquals(1, backend.directories.get());
 
@@ -462,13 +522,14 @@ class ProtosStandardFilesystemProtocolTest {
                 (ProtosFutureValue) invoke(x, bridge, "metadata", filesystem, path(x.prelude, "f"));
         ProtosArrayValue raw =
                 assertInstanceOf(ProtosArrayValue.class, present.resolvedValue().orElseThrow());
-        assertEquals(6, raw.indexedSize());
+        assertEquals(7, raw.indexedSize());
         assertEquals("regular", ((ProtosStringValue) raw.indexedAt(0)).value());
         assertEquals(9L, raw.indexedAt(1));
         assertEquals(-2L, raw.indexedAt(2));
         assertEquals(3L, raw.indexedAt(3));
         assertSame(Boolean.FALSE, raw.indexedAt(4));
         assertSame(Boolean.FALSE, raw.indexedAt(5));
+        assertSame(Boolean.FALSE, raw.indexedAt(6));
 
         ProtosFutureValue absent =
                 (ProtosFutureValue) invoke(x, bridge, "metadata", filesystem, path(x.prelude, "none"));
@@ -703,6 +764,7 @@ class ProtosStandardFilesystemProtocolTest {
         public com.protoslang.protos.runtime.io.ProtosFilesystemNamespaceMutationFlow.Cancellation
                 createDirectory(
                         ProtosPathComponents path,
+                        boolean ownerOnly,
                         com.protoslang.protos.runtime.io.ProtosFilesystemNamespaceMutationFlow
                                         .DirectoryCreationCompletion
                                 completion) {

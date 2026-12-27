@@ -316,7 +316,7 @@ final class ProtosLinuxConfinedFilesystemSecurityTest {
                     directoryPausedAtEffect(
                             backend,
                             () -> move(root.resolve("d"), moved),
-                            completion -> backend.createDirectory(path("d", "new"), completion));
+                            completion -> backend.createDirectory(path("d", "new"), false, completion));
             assertTrue(creation.failed, "Landlock must refuse mkdirat outside the root");
             assertFalse(creation.created);
             assertFalse(creation.occupied, "a refusal is never an occupied name");
@@ -334,7 +334,7 @@ final class ProtosLinuxConfinedFilesystemSecurityTest {
                     directoryPausedAtEffect(
                             backend,
                             () -> {},
-                            completion -> backend.createDirectory(path("d", "new"), completion));
+                            completion -> backend.createDirectory(path("d", "new"), false, completion));
             assertTrue(creation.created);
         }
         assertTrue(Files.isDirectory(root.resolve("d/new")));

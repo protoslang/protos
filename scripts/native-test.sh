@@ -469,6 +469,17 @@ run_execution_case OTHERS_DENIED 0 'false' --allow-clock --allow-entropy -e "${e
 run_execution_case GRANTED 0 'true' --allow-execution -e "${execution_probe}"
 run_execution_case HOST_PATHS_DIRECTORY 0 'true' --allow-host-paths -e 'print(hostPaths.locate("/").value().path == Path.relative())'
 run_execution_case HOST_PATHS_ENTRY 0 'true' --allow-host-paths -e 'print(hostPaths.locate("/tmp/../absent").value().path == Path.relative().child("absent"))'
+run_execution_case HOST_PATHS_RESOLVE 0 $'/\n/absent-protos/x' --allow-host-paths -e 'print(hostPaths.resolve("/tmp/..").value())
+print(hostPaths.resolve("/tmp/../absent-protos/x").value())'
+host_files_root="${tmp_dir}/host-files"
+mkdir -p "${host_files_root}"
+ln -s missing "${host_files_root}/broken"
+run_execution_case HOST_FILES 0 $'true\nio-error' --allow-host-paths -e 'HostFiles: import("std:io/host_files")
+base: process.args()[0]
+HostFiles.createDirectories(hostPaths, base + "/one/two").value()
+HostFiles.writeText(hostPaths, base + "/one/two/note.txt", "native", Encoding.UTF8).value()
+print(HostFiles.readText(hostPaths, base + "/one/two/note.txt", Encoding.UTF8).value() == "native")
+print(IOError.handle(() => { HostFiles.createDirectories(hostPaths, base + "/broken/x").value(); "created" }, (error) => { "io-error" }))' "${host_files_root}"
 run_execution_case SPAWNED_NOT_INHERITED 0 'false' --allow-execution "${execution_spawn}"
 # BUG073: the initial module of a direct SOURCE service receives print, also after READY.
 service_print="${tmp_dir}/service-print.protos"
@@ -646,7 +657,7 @@ repeated: (chunk, count) => {
 }
 cat: Commands.command("/bin/cat", [], Map(), null)
 '
-run_execution_case COMMANDS_IMPORT_DENIED 0 $'false\n2' --restricted -e "${execution_commands_helpers}
+run_execution_case COMMANDS_IMPORT_DENIED 0 $'false\n4' --restricted -e "${execution_commands_helpers}
 print(context.hasSlot(\"execution\"))
 print(Commands.slotNames().size())"
 if [[ -x /bin/echo ]]; then
@@ -654,6 +665,13 @@ if [[ -x /bin/echo ]]; then
 one: sink()
 result: Commands.run(execution, [Commands.command("/bin/echo", ["one"], Map(), null)], null, one.endpoint, [null]).wait().value()
 print(result.success && (Encoding.UTF8.decode(joined(one.state)) == "one\n") && (one.state.closes == 0))'
+fi
+if [[ -x /bin/sh && -x /bin/cat ]]; then
+    run_execution_case COMMANDS_CAPTURE 0 'true' --allow-execution -e "${execution_commands_helpers}"'
+command: Commands.command("/bin/sh", ["-c", "cat; printf err >&2; exit 3"], Commands.environment(process.environment()), null)
+result: Commands.capture(execution, command, input: octets(200000)).value()
+print((result.status.exitCode() == 3) && (result.output.size() == 200000) &&
+    (Encoding.UTF8.decode(result.errors) == "err"))'
 fi
 if [[ -x /bin/cat ]]; then
     run_execution_case COMMANDS_BINARY_PIPELINE 0 'true' --allow-execution -e "${execution_commands_helpers}"'

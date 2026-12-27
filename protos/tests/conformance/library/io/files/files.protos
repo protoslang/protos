@@ -58,19 +58,19 @@ publicNames: Array(
     "createDirectory", "createDirectories", "metadata", "exists", "isFile",
     "isDirectory", "isLink", "writeNewBytes", "writeNewText", "copy",
     "copyTree", "removeTree", "walk", "glob", "createTemporaryFile",
-    "createTemporaryDirectory", "setTimes", "publishBytes"
+    "createTemporaryDirectory", "setTimes", "publishBytes", "setPermissions", "moveNew"
 )
 
 tests: [
-    Test("the module surface is exactly twenty-three operations", () => {
-        Assertions.require(Files.slotNames().size() == 23)
+    Test("the module surface is exactly twenty-five operations", () => {
+        Assertions.require(Files.slotNames().size() == 25)
         for(name in publicNames) {
             Assertions.require(Files.hasSlot(name))
         }
         null
     }),
     Test("the private bridge and helpers are not reachable", () => {
-        for(hidden in Array("_filesystemLibraryBridge", "bridge", "Traversal", "Glob", "TemporaryNames", "Paths", "Publication", "publicationOperations", "publicationRead", "metadataOf", "copyFileOf", "createDirectoryOf", "temporaryFileOf", "timespecOf", "requireEntropy", "isEntropy", "isFileCapability", "failed", "invalid")) {
+        for(hidden in Array("_filesystemLibraryBridge", "bridge", "Traversal", "Glob", "TemporaryNames", "Paths", "Publication", "publicationOperations", "publicationRead", "metadataOf", "copyFileOf", "copyOf", "moveNewOf", "permissionsOf", "setPermissionsOf", "createDirectoryOf", "temporaryFileOf", "timespecOf", "requireEntropy", "isEntropy", "isFileCapability", "failed", "invalid")) {
             Assertions.require(!Files.hasSlot(hidden))
         }
         null
@@ -90,6 +90,8 @@ tests: [
             requireInvalid(Files.writeNewText(candidate, path, "x", Encoding.UTF8))
             requireInvalid(Files.copy(candidate, path, candidate, pathOf("b")))
             requireInvalid(Files.copyTree(candidate, path, candidate, pathOf("b")))
+            requireInvalid(Files.setPermissions(candidate, path, 0o600))
+            requireInvalid(Files.moveNew(candidate, path, pathOf("b")))
             requireInvalid(Files.removeTree(candidate, path))
             requireInvalid(Files.walk(candidate, path, (p, k) => { true }))
             requireInvalid(Files.glob(candidate, path, "*"))

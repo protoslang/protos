@@ -17,6 +17,61 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.14
+
+- **PERF097.** Compress each SHA-256 block in its own function, so compiled code is used within the first digest of a long message. The first digest of 424 KB takes about 175 ms instead of 800 ms on Native, and repeated ones about 12 ms instead of 33 ms.
+
+## 0.5.13
+
+- **PERF097.** Wait for the end of an external program in a blocking system call instead of checking every 20 ms, so a short program no longer costs up to 20 ms more than it takes.
+
+## 0.5.12
+
+- PERF096: Array literals and `Array(...)` calls answer the new Array directly
+  to the expression that uses it instead of passing it through a temporary
+  local, and values read from or written to an Array are no longer checked
+  again by every use. No observable behavior changes.
+
+- PERF096: The result of a call or message send goes directly to the
+  expression that uses it instead of passing through a temporary local. No
+  observable behavior changes.
+
+- PERF096: Indexed reads, indexed writes and `size()` answer their result
+  directly to the expression that uses it instead of passing it through a
+  temporary local. Numbers read from an Array of Integers or Floats reach
+  arithmetic and comparisons without being boxed. No observable behavior
+  changes.
+
+## 0.5.11
+
+- `std:io/files` reads and changes file permissions. `Files.metadata` has the new slot `permissions`, and `Files.setPermissions(fs, path, 0o644)` sets the nine permission bits of a file or directory without following links.
+- `Files.moveNew(fs, source, target)` moves a file or directory to a name that must not exist. It never replaces an existing entry.
+- `Files.copy` and `Files.copyTree` accept `keepPermissions: true`.
+- **Behavior change:** on systems with POSIX permissions, temporary files and directories are now created accessible to their owner only. A temporary file keeps `0o600` when it is moved into place; call `Files.setPermissions` first if other users must read it.
+- `Files.metadata` records now have five slots instead of four, which matters only to code that enumerates them.
+
+## 0.5.10
+
+- Source modules are entered with the same argument header as functions, so
+  the first compilation of a loop at the top level of a file is no longer
+  discarded.
+- Compiled code that reads or assigns module variables no longer includes the
+  general lookup for a missing variable until a program needs it.
+
+## 0.5.9
+
+- Implement D322-C. `std:text` adds `decimal`, `integer` and `precedes`: the decimal text of an Integer, the Integer of a decimal text and the Unicode scalar order of two Strings.
+- `std:io/commands` adds `capture(execution, command, input: null)`, which answers the exit status and the complete output of one program, and `environment(process.environment())`, an open Map to change and pass on.
+- `hostPaths.resolve(text)` answers the absolute path of an entry with its links resolved, also when the entry is missing.
+- New module `std:io/host_files` reads and writes whole files and creates directories named by ordinary host paths.
+- Logging, the Terminal editor, the Package Tool and the Test Tool use the new `std:text` functions instead of private copies.
+
+## 0.5.8
+
+- `I230`: updated the released Protos in the development image to 0.5.7, so
+  repository automation can use its libraries and its cache of prepared code, and
+  added `zip`, so that automation can write archives.
+
 ## 0.5.7
 
 - Assignments to module variables use a cached property write instead of a

@@ -193,10 +193,27 @@ public final class ProtosStandardFilesystemProtocol {
             return () -> {};
         }
 
-        /** Exclusive creation of one directory for the {@code std:io/files} library. */
+        /**
+         * Exclusive creation of one directory for the {@code std:io/files} library. With {@code
+         * ownerOnly}, a provider with POSIX permissions grants none to other users from the
+         * creation itself.
+         */
         default ProtosFilesystemNamespaceMutationFlow.Cancellation createDirectory(
                 ProtosPathComponents path,
+                boolean ownerOnly,
                 ProtosFilesystemNamespaceMutationFlow.DirectoryCreationCompletion completion) {
+            completion.failed();
+            return () -> {};
+        }
+
+        /**
+         * Sets exactly the nine POSIX permission bits of one existing regular file or directory,
+         * without following a link, for the {@code std:io/files} library.
+         */
+        default ProtosFilesystemNamespaceMutationFlow.Cancellation setPermissions(
+                ProtosPathComponents path,
+                int permissions,
+                ProtosFilesystemNamespaceMutationFlow.MutationCompletion completion) {
             completion.failed();
             return () -> {};
         }
@@ -287,7 +304,7 @@ public final class ProtosStandardFilesystemProtocol {
                                                 options, completion)),
                         (binding, source, completion) -> backend.openPrivateFile(
                                 binding, source, openCompletion(bytesPrototype, constructionActivation,
-                                        ProtosFilesystemOpenOptions.capture(exclusiveWriteOptions()), completion)));
+                                        ProtosFilesystemOpenOptions.exclusiveCreation(true), completion)));
 
         ProtosFilesystemNamespaceMutationFlow namespaceMutationFlow =
                 new ProtosFilesystemNamespaceMutationFlow(
@@ -306,7 +323,8 @@ public final class ProtosStandardFilesystemProtocol {
                             return value.freeze();
                         },
                         backend::commitPublication,
-                        backend::removeOwned);
+                        backend::removeOwned,
+                        backend::setPermissions);
 
         ProtosFilesystemTreeObservationFlow treeObservationFlow =
                 new ProtosFilesystemTreeObservationFlow(
@@ -452,12 +470,13 @@ public final class ProtosStandardFilesystemProtocol {
         METADATA(2, ProtosBuiltinDeclaration.FILESYSTEM_LIBRARY_METADATA),
         ENTRIES(2, ProtosBuiltinDeclaration.FILESYSTEM_LIBRARY_ENTRIES),
         OPEN_EXISTING(2, ProtosBuiltinDeclaration.FILESYSTEM_LIBRARY_OPEN_EXISTING),
-        CREATE_DIRECTORY(2, ProtosBuiltinDeclaration.FILESYSTEM_LIBRARY_CREATE_DIRECTORY),
-        OPEN_NEW(2, ProtosBuiltinDeclaration.FILESYSTEM_LIBRARY_OPEN_NEW),
+        CREATE_DIRECTORY(3, ProtosBuiltinDeclaration.FILESYSTEM_LIBRARY_CREATE_DIRECTORY),
+        OPEN_NEW(3, ProtosBuiltinDeclaration.FILESYSTEM_LIBRARY_OPEN_NEW),
         REMOVE(2, ProtosBuiltinDeclaration.FILESYSTEM_LIBRARY_REMOVE),
         IS_ENTROPY(1, ProtosBuiltinDeclaration.FILESYSTEM_LIBRARY_IS_ENTROPY),
         IS_FILE_CAPABILITY(1, ProtosBuiltinDeclaration.FILESYSTEM_LIBRARY_IS_FILE_CAPABILITY),
         SET_TIMES(5, ProtosBuiltinDeclaration.FILESYSTEM_LIBRARY_SET_TIMES),
+        SET_PERMISSIONS(3, ProtosBuiltinDeclaration.FILESYSTEM_LIBRARY_SET_PERMISSIONS),
         IS_WRITABLE_FILESYSTEM(1, ProtosBuiltinDeclaration.FILESYSTEM_LIBRARY_IS_WRITABLE_FILESYSTEM),
         SUPPORTS_PUBLICATION(1, ProtosBuiltinDeclaration.FILESYSTEM_LIBRARY_SUPPORTS_PUBLICATION),
         PATH_PROFILE(2, ProtosBuiltinDeclaration.FILESYSTEM_LIBRARY_PATH_PROFILE),
@@ -495,7 +514,9 @@ public final class ProtosStandardFilesystemProtocol {
      *       mutations;
      *   <li>{@code isPath(value)}: whether {@code value} is a genuine Path;
      *   <li>{@code metadata}, {@code entries}, {@code openExisting} (strict reads);
-     *   <li>{@code createDirectory}, {@code openNew}, {@code remove} (mutations);
+     *   <li>{@code createDirectory(filesystem, path, ownerOnly)}, {@code openNew(filesystem, path,
+     *       ownerOnly)}, {@code remove}, {@code setPermissions(filesystem, path, permissions)}
+     *       (mutations);
      *   <li>{@code isEntropy(value)}: whether {@code value} is an authentic Entropy grant of the
      *       current Process and RootActor; it acquires no entropy and confers no authority;
      *   <li>{@code isFileCapability(value)}: whether {@code value} is a genuine File with its
@@ -536,6 +557,7 @@ public final class ProtosStandardFilesystemProtocol {
             case IS_ENTROPY -> "isEntropy";
             case IS_FILE_CAPABILITY -> "isFileCapability";
             case SET_TIMES -> "setTimes";
+            case SET_PERMISSIONS -> "setPermissions";
             case IS_WRITABLE_FILESYSTEM -> "isWritableFilesystem";
             case SUPPORTS_PUBLICATION -> "supportsPublication";
             case PATH_PROFILE -> "pathProfile";
@@ -624,7 +646,8 @@ public final class ProtosStandardFilesystemProtocol {
         boolean mutation =
                 operation == LibraryOperation.CREATE_DIRECTORY
                         || operation == LibraryOperation.OPEN_NEW
-                        || operation == LibraryOperation.REMOVE;
+                        || operation == LibraryOperation.REMOVE
+                        || operation == LibraryOperation.SET_PERMISSIONS;
         if (!binding.strictReads() || (mutation && !binding.mutations())) {
             return unsupported(activation);
         }
@@ -634,8 +657,21 @@ public final class ProtosStandardFilesystemProtocol {
             case ENTRIES -> binding.observationFlow().entries(activation, path);
             // The default option tuple is exactly read, existing, no truncation.
             case OPEN_EXISTING -> openFlow.open(activation, path);
-            case CREATE_DIRECTORY -> binding.namespaceFlow().createDirectory(activation, path);
-            case OPEN_NEW -> openFlow.open(activation, path, exclusiveWriteOptions());
+            case CREATE_DIRECTORY ->
+                    arguments.get(2) instanceof Boolean ownerOnly
+                            ? binding.namespaceFlow().createDirectory(activation, path, ownerOnly)
+                            : invalid(activation);
+            case OPEN_NEW ->
+                    arguments.get(2) instanceof Boolean ownerOnly
+                            ? openFlow.openNew(activation, path, ownerOnly)
+                            : invalid(activation);
+            case SET_PERMISSIONS ->
+                    arguments.get(2) instanceof Long permissions
+                                    && permissions >= 0
+                                    && permissions <= 0777
+                            ? binding.namespaceFlow()
+                                    .setPermissions(activation, path, permissions.intValue())
+                            : invalid(activation);
             case REMOVE -> binding.namespaceFlow().remove(activation, path);
             case SUPPORT, IS_PATH, IS_ENTROPY, IS_FILE_CAPABILITY, SET_TIMES ->
                     throw new AssertionError(operation);
@@ -654,7 +690,7 @@ public final class ProtosStandardFilesystemProtocol {
             case OPEN_WRITABLE_EXISTING -> openFlow.open(activation, path, writableExistingOptions());
             case OPEN_PRIVATE_FILE -> openFlow.openPrivateFile(activation,
                     pathArgument(arguments.get(3)), stagingBinding(arguments, 1, 2, 4, 5),
-                    ProtosFilesystemOpenOptions.capture(exclusiveWriteOptions()));
+                    ProtosFilesystemOpenOptions.exclusiveCreation(true));
             case SET_STAGED_MODE -> {
                 if (!(arguments.get(3) instanceof ProtosFileValue file)
                         || file.flowForRuntime() == null || !(arguments.get(5) instanceof Long mode)) {
@@ -754,17 +790,6 @@ public final class ProtosStandardFilesystemProtocol {
                 modifiedNanoseconds);
     }
 
-    /** The ordinary option tuple of one exclusive, write-only regular-file creation. */
-    private static ProtosObjectValue exclusiveWriteOptions() {
-        ProtosObjectValue options = new ProtosObjectValue(ProtosObjectValue.rootObject());
-        options.createLocalSlot("read", Boolean.FALSE);
-        options.createLocalSlot("write", Boolean.TRUE);
-        options.createLocalSlot("create", Boolean.FALSE);
-        options.createLocalSlot("createNew", Boolean.TRUE);
-        options.createLocalSlot("truncate", Boolean.FALSE);
-        return options.freeze();
-    }
-
     private static ProtosClosureValue operationClosure(
             ProtosObjectValue filesystem,
             ProtosFilesystemNamespaceMutationFlow namespaceMutationFlow,
@@ -818,8 +843,8 @@ public final class ProtosStandardFilesystemProtocol {
 
     /**
      * Owner-side raw metadata: an empty Array for proven absence, otherwise {@code kind, size,
-     * modifiedSeconds, modifiedNanoseconds, accessedSeconds, accessedNanoseconds} with {@code
-     * false} marking an unavailable field. The library composes the public record.
+     * modifiedSeconds, modifiedNanoseconds, accessedSeconds, accessedNanoseconds, permissions}
+     * with {@code false} marking an unavailable field. The library composes the public record.
      */
     private static ProtosObjectValue materializeMetadata(
             ProtosActivation constructionActivation,
@@ -835,7 +860,8 @@ public final class ProtosStandardFilesystemProtocol {
                         orFalse(metadata.modifiedSeconds()),
                         orFalse(metadata.modifiedNanoseconds()),
                         orFalse(metadata.accessedSeconds()),
-                        orFalse(metadata.accessedNanoseconds())));
+                        orFalse(metadata.accessedNanoseconds()),
+                        orFalse(metadata.permissions())));
     }
 
     private static Object orFalse(Long value) {

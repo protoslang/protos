@@ -68,6 +68,7 @@ this.format: (event) => {
     LogEvent: import("std:logging/log_event")
     ISO8601: import("std:datetime/iso8601")
     Arrays: import("std:collections/array")
+    Text: import("std:text")
 
     LogEvent.recognizes(event).ifFalse(() => {
         Error().signal()
@@ -279,27 +280,6 @@ this.format: (event) => {
         output.add(34)
     }
 
-    // UTF-8 octet order is Unicode scalar order, and a proper prefix of an
-    // encoding is the encoding of a proper scalar prefix.
-    precedes: (left, right) => {
-        leftSize: left.size()
-        rightSize: right.size()
-        index: 0
-        decided: false
-        result: false
-        while((decided == false) && (index < leftSize) && (index < rightSize)) {
-            (left[index] == right[index]).ifFalse(() => {
-                result = left[index] < right[index]
-                decided = true
-            })
-            index = index + 1
-        }
-        decided.ifFalse(() => {
-            result = leftSize < rightSize
-        })
-        result
-    }
-
     appendValue: null
     appendValue = (value) => {
         handled: false
@@ -344,9 +324,9 @@ this.format: (event) => {
         handled.ifFalse(() => {
             entries: []
             value.each((key, item) => {
-                entries = Array(...entries, [Encoding.UTF8.encode(key), key, item])
+                entries = Array(...entries, [key, item])
             })
-            sorted: Arrays.sort(entries, (left, right) => precedes(left[0], right[0]))
+            sorted: Arrays.sort(entries, (left, right) => Text.precedes(left[0], right[0]))
             output.add(123)
             first: true
             for(entry in sorted) {
@@ -354,9 +334,9 @@ this.format: (event) => {
                     appendAscii(", ")
                 })
                 first = false
-                appendString(entry[1])
+                appendString(entry[0])
                 output.add(61)
-                appendValue(entry[2])
+                appendValue(entry[1])
             }
             output.add(125)
         })

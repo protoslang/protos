@@ -108,6 +108,12 @@ requireCount: (value) => {
     })
 }
 
+requirePermissions: (value) => {
+    (Integer.recognizes(value) && (value >= 0) && (value <= 0o777)).ifFalse(() => {
+        invalid()
+    })
+}
+
 requireOptionalCount: (value) => {
     (value === null).ifFalse(() => {
         requireCount(value)
@@ -143,6 +149,7 @@ metadataOf: (filesystem, path) => {
             size: optional(raw[1])
             modifiedEpochNanoseconds: epochNanoseconds(raw[2], raw[3])
             accessedEpochNanoseconds: epochNanoseconds(raw[4], raw[5])
+            permissions: optional(raw[6])
         }
         result = record.freeze()
     }
@@ -166,15 +173,41 @@ removeOf: (filesystem, path) => {
     bridge.remove(filesystem, path).value()
 }
 
+setPermissionsOf: (filesystem, path, permissions) => {
+    bridge.setPermissions(filesystem, path, permissions).value()
+}
+
+// The permissions of an existing entry; an entry without them is a failure.
+permissionsOf: (filesystem, path) => {
+    metadata: metadataOf(filesystem, path)
+    if(metadata === null) {
+        failed()
+    }
+    if(metadata.permissions === null) {
+        failed()
+    }
+    metadata.permissions
+}
+
+// Refuses, before any effect, a new entry at `target` whose permissions could
+// not be set: its parent must already exist and report permissions.
+requirePermissionSupport: (filesystem, target) => {
+    parent: Paths.parent(target)
+    if(parent === null) {
+        failed()
+    }
+    permissionsOf(filesystem, parent)
+}
+
 // Exclusive creation of one directory. Only the private occupied-name result
 // of the exclusive operation, never a generic IOError, selects the existOk
 // check, which then requires a fresh observation of an actual directory.
-createDirectoryOf: (filesystem, path, existOk) => {
+createDirectoryOf: (filesystem, path, existOk, ownerOnly) => {
     if(Paths.components(path).size() == 0) {
         // The grant root is never created.
         failed()
     }
-    created: bridge.createDirectory(filesystem, path).value()
+    created: bridge.createDirectory(filesystem, path, ownerOnly).value()
     if(!created) {
         if(!existOk) {
             failed()
@@ -213,7 +246,7 @@ writeNewOf: (filesystem, path, snapshot) => {
     file: null
 
     (() => {
-        openFuture = bridge.openNew(filesystem, path)
+        openFuture = bridge.openNew(filesystem, path, false)
         file = openFuture.value()
 
         offset: 0
@@ -248,7 +281,7 @@ writeNewOf: (filesystem, path, snapshot) => {
 // created regular file and answers the exact number of bytes copied. Bytes
 // beyond `limit` are never written. Each resource has its own ensure scope,
 // so a failure closing one never skips cleanup of the other.
-copyFileOf: (sourceFilesystem, source, targetFilesystem, target, limit) => {
+copyFileOf: (sourceFilesystem, source, targetFilesystem, target, limit, ownerOnly) => {
     sourceFuture: null
     sourceFile: null
     targetFuture: null
@@ -260,7 +293,7 @@ copyFileOf: (sourceFilesystem, source, targetFilesystem, target, limit) => {
         sourceFile = sourceFuture.value()
 
         (() => {
-            targetFuture = bridge.openNew(targetFilesystem, target)
+            targetFuture = bridge.openNew(targetFilesystem, target, ownerOnly)
             targetFile = targetFuture.value()
 
             done: false
@@ -286,6 +319,126 @@ copyFileOf: (sourceFilesystem, source, targetFilesystem, target, limit) => {
     total
 }
 
+// Copies one regular file and, when asked, its permissions. The target stays
+// owner-only until its content is complete and its File is closed.
+copyOf: (sourceFilesystem, source, targetFilesystem, target, limit, keepPermissions) => {
+    permissions: null
+    if(keepPermissions) {
+        permissions = permissionsOf(sourceFilesystem, source)
+    }
+    total: copyFileOf(sourceFilesystem, source, targetFilesystem, target, limit, keepPermissions)
+    if(keepPermissions) {
+        setPermissionsOf(targetFilesystem, target, permissions)
+    }
+    total
+}
+
+// Claims the unoccupied name `target` with one exclusively created empty entry
+// and then replaces that claim atomically with `source`. A move that does not
+// commit removes its own claim, only while it is still empty, and keeps the
+// original Error. `cleanup` may run twice: a cancellation that arrives during
+// the first run leaves it, and the ensure scope then completes it.
+moveNewOf: (filesystem, source, target, directory) => {
+    claimFuture: null
+    claimSettled: false
+    claimed: false
+    claimFile: null
+    closeFuture: null
+    replaceFuture: null
+    moved: false
+    removalFuture: null
+
+    settleClaim: () => {
+        result: claimFuture.value()
+        claimSettled = true
+        if(directory) {
+            // `false` reports an occupied name, which is not our claim.
+            claimed = result
+        } else {
+            claimed = true
+            claimFile = result
+        }
+        null
+    }
+
+    closeClaim: () => {
+        if(claimFile !== null) {
+            if(closeFuture === null) {
+                closeFuture = claimFile.close()
+            }
+            closeFuture.value()
+        }
+        null
+    }
+
+    removeClaim: () => {
+        if(removalFuture === null) {
+            found: metadataOf(filesystem, target)
+            if(found !== null) {
+                // Removing a directory already requires it to be empty.
+                empty: (directory && (found.kind == "directory")) ||
+                    (!directory && (found.kind == "regular") && (found.size == 0))
+                if(empty) {
+                    removalFuture = bridge.remove(filesystem, target)
+                }
+            }
+        }
+        if(removalFuture !== null) {
+            removalFuture.value()
+        }
+        null
+    }
+
+    cleanup: () => {
+        if((replaceFuture !== null) && !moved) {
+            // The exact operation decides: a committed move is never undone.
+            replaceFuture.cancel()
+            Error.handle(() => {
+                replaceFuture.value()
+                moved = true
+            }, (ignored) => null)
+        }
+        if((claimFuture !== null) && !claimSettled) {
+            claimFuture.cancel()
+            Error.handle(settleClaim, (ignored) => null)
+        }
+        Error.handle(closeClaim, (ignored) => null)
+        if(claimed && !moved) {
+            Error.handle(removeClaim, (ignored) => null)
+            claimed = false
+        }
+        null
+    }
+
+    (() => {
+        primaryError: null
+        Error.handle(() => {
+            if(directory) {
+                claimFuture = bridge.createDirectory(filesystem, target, true)
+            } else {
+                claimFuture = bridge.openNew(filesystem, target, true)
+            }
+            settleClaim()
+            if(!claimed) {
+                failed()
+            }
+            closeClaim()
+            replaceFuture = filesystem.replace(source, target)
+            replaceFuture.value()
+            moved = true
+            null
+        }, (error) => {
+            primaryError = error
+            null
+        })
+        cleanup()
+        if(primaryError !== null) {
+            primaryError.signal()
+        }
+        filesystem
+    }).ensure(cleanup)
+}
+
 // Exclusively creates one regular file and publishes the frozen `{path, file}`
 // result. Ownership of the File transfers to the caller only after that
 // result exists: until then any abnormal exit, including cancellation while
@@ -297,7 +450,7 @@ temporaryFileOf: (filesystem, temporaryPath) => {
     transferred: false
 
     (() => {
-        openFuture = bridge.openNew(filesystem, temporaryPath)
+        openFuture = bridge.openNew(filesystem, temporaryPath, true)
         file = openFuture.value()
         created: {
             path: temporaryPath
@@ -626,7 +779,9 @@ this.writeAllText: (filesystem, path, text, encoding) => {
 /// proven absent. The record has exactly `kind` (`"regular"`, `"directory"`,
 /// `"link"` or `"other"`), `size` (a regular file's byte size, otherwise
 /// `null`), `modifiedEpochNanoseconds` and `accessedEpochNanoseconds` (exact
-/// Integers, possibly negative, or `null` when unavailable). Any failure that
+/// Integers, possibly negative, or `null` when unavailable) and `permissions`
+/// (an Integer from `0` to `0o777` for a regular file or directory, or `null`
+/// when the entry or its provider has no POSIX permissions). Any failure that
 /// does not prove absence, including confinement, permission and provider
 /// failures, fails the Future.
 this.metadata: (fs, path) => {
@@ -684,7 +839,7 @@ this.createDirectory: (fs, path, existOk: false) => {
         requirePath(path)
         requireBoolean(existOk)
         requireProvider(fs, mutations)
-        createDirectoryOf(fs, path, existOk)
+        createDirectoryOf(fs, path, existOk, false)
     }).future()
 }
 
@@ -707,7 +862,7 @@ this.createDirectories: (fs, path) => {
         prefix: Path.relative()
         for(name in components) {
             prefix = prefix.child(name)
-            createDirectoryOf(fs, prefix, true)
+            createDirectoryOf(fs, prefix, true, false)
         }
         fs
     }).future()
@@ -742,18 +897,25 @@ this.writeNewText: (fs, path, text, encoding) => {
 /// `targetFilesystem` and answers the exact Integer number of bytes copied.
 /// `maxBytes` is `null` or a nonnegative Integer; a source longer than it
 /// fails the Future and no byte beyond it is written. Both Files are always
-/// closed. Nothing is overwritten, retried, rolled back or deleted, and no
-/// metadata is copied.
-this.copy: (sourceFs, source, targetFs, target, maxBytes: null) => {
+/// closed. Nothing is overwritten, retried, rolled back or deleted. No metadata
+/// is copied, except that `keepPermissions: true` gives the target the nine
+/// permission bits of the source: the target is accessible to its owner only
+/// until its content is complete. Without POSIX permissions on both sides that
+/// option fails before any effect.
+this.copy: (sourceFs, source, targetFs, target, maxBytes: null, keepPermissions: false) => {
     (() => {
         requireFilesystem(sourceFs)
         requirePath(source)
         requireFilesystem(targetFs)
         requirePath(target)
         requireOptionalCount(maxBytes)
+        requireBoolean(keepPermissions)
         requireProvider(sourceFs, strictReads)
         requireProvider(targetFs, mutations)
-        copyFileOf(sourceFs, source, targetFs, target, maxBytes)
+        if(keepPermissions) {
+            requirePermissionSupport(targetFs, target)
+        }
+        copyOf(sourceFs, source, targetFs, target, maxBytes, keepPermissions)
     }).future()
 }
 
@@ -765,7 +927,10 @@ this.copy: (sourceFs, source, targetFs, target, maxBytes: null) => {
 /// and regular files is built; any link or other entry fails the plan. The
 /// destination root and every directory are then created exclusively, parents
 /// before children, and every regular file is copied as by `copy` against the
-/// remaining aggregate `maxBytes`. An existing destination is never merged.
+/// remaining aggregate `maxBytes`. With `keepPermissions: true` every new
+/// entry receives the permissions of its source, files as by `copy` and
+/// directories after everything below them; until then it is accessible to its
+/// owner only. An existing destination is never merged.
 /// Completed steps remain after a failure; no snapshot, alias detection across
 /// capabilities or transaction is provided.
 this.copyTree: (
@@ -775,7 +940,8 @@ this.copyTree: (
     target,
     maxDepth: 256,
     maxEntries: 1000000,
-    maxBytes: null
+    maxBytes: null,
+    keepPermissions: false
 ) => {
     (() => {
         requireFilesystem(sourceFs)
@@ -785,6 +951,7 @@ this.copyTree: (
         requireCount(maxDepth)
         requireCount(maxEntries)
         requireOptionalCount(maxBytes)
+        requireBoolean(keepPermissions)
         if((sourceFs === targetFs) && within(source, target)) {
             invalid()
         }
@@ -796,21 +963,88 @@ this.copyTree: (
         }
         plan: Traversal.plan(entriesOf, sourceFs, source, maxDepth, maxEntries)
 
-        createDirectoryOf(targetFs, target, false)
+        // Created directories whose permissions are still to be set, the
+        // newest first, so that descendants precede their directory.
+        directories: null
+        if(keepPermissions) {
+            requirePermissionSupport(targetFs, target)
+            directories = {
+                path: target
+                permissions: permissionsOf(sourceFs, source)
+                next: null
+            }
+        }
+
+        createDirectoryOf(targetFs, target, false, keepPermissions)
         remaining: maxBytes
         for(item in plan) {
             from: Paths.join(source, item.relative)
             to: Paths.join(target, item.relative)
             if(item.kind == "directory") {
-                createDirectoryOf(targetFs, to, false)
+                if(keepPermissions) {
+                    directories = {
+                        path: to
+                        permissions: permissionsOf(sourceFs, from)
+                        next: directories
+                    }
+                }
+                createDirectoryOf(targetFs, to, false, keepPermissions)
             } else {
-                copied: copyFileOf(sourceFs, from, targetFs, to, remaining)
+                copied: copyOf(sourceFs, from, targetFs, to, remaining, keepPermissions)
                 if(remaining !== null) {
                     remaining = remaining - copied
                 }
             }
         }
+        while(directories !== null) {
+            setPermissionsOf(targetFs, directories.path, directories.permissions)
+            directories = directories.next
+        }
         targetFs
+    }).future()
+}
+
+/// Answers a Future that sets exactly the nine permission bits `permissions`,
+/// an Integer from `0` to `0o777`, on the existing regular file or directory
+/// at `path` and answers `filesystem`. The process umask does not apply and
+/// special bits are cleared. A link is never followed: a link, any other kind
+/// of entry, an absent entry, or a Filesystem that is read-only or has no
+/// POSIX permissions fails with IOError. So may an entry that its owner can
+/// neither read nor write. A failure restores nothing.
+this.setPermissions: (fs, path, permissions) => {
+    (() => {
+        requireFilesystem(fs)
+        requirePath(path)
+        requirePermissions(permissions)
+        requireProvider(fs, mutations)
+        setPermissionsOf(fs, path, permissions)
+    }).future()
+}
+
+/// Answers a Future that moves the entry `source` to the unoccupied name
+/// `target` of the same Filesystem and answers `filesystem`. An entry that
+/// already exists at `target` is never replaced: it fails with IOError. The
+/// move is exclusive but is not one single step: it first claims the name with
+/// an empty entry, which other programs can see for a moment and which a forced
+/// termination can leave behind, and then replaces that claim atomically. After
+/// a failure the claim is removed if it is still empty. The empty Path, and a
+/// `target` equal to `source` or below it, fail with InvalidIOArgument. Nothing
+/// is copied when the provider cannot move the entry, for example to another
+/// device.
+this.moveNew: (fs, source, target) => {
+    (() => {
+        requireFilesystem(fs)
+        requirePath(source)
+        requirePath(target)
+        if((Paths.components(target).size() == 0) || within(source, target)) {
+            invalid()
+        }
+        requireProvider(fs, mutations)
+        kind: kindOf(fs, source)
+        if(kind === null) {
+            failed()
+        }
+        moveNewOf(fs, source, target, kind == "directory")
     }).future()
 }
 
@@ -889,8 +1123,10 @@ this.glob: (fs, root, pattern, maxDepth: 256, maxEntries: 1000000) => {
 /// `entropy` capability, then `suffix`, and must be one portable Path
 /// component. Exactly one creation is attempted: a collision fails the Future
 /// and the existing entry is never changed. The caller owns the File and its
-/// removal; nothing is deleted automatically and no private permissions are
-/// promised.
+/// removal; nothing is deleted automatically. Where the provider has POSIX
+/// permissions the file is created accessible to its owner only, at most
+/// `0o600`, and keeps them when it is moved: use `setPermissions` before
+/// publishing it to other users.
 this.createTemporaryFile: (fs, parent, entropy, prefix: "tmp-", suffix: "") => {
     (() => {
         requireFilesystem(fs)
@@ -906,7 +1142,9 @@ this.createTemporaryFile: (fs, parent, entropy, prefix: "tmp-", suffix: "") => {
 /// exclusively below `parent` in `filesystem`, named as by
 /// `createTemporaryFile`. Exactly one creation is attempted: an existing
 /// entry of any kind is a collision that fails the Future unchanged. Parents
-/// are never created and nothing is removed automatically.
+/// are never created and nothing is removed automatically. Where the provider
+/// has POSIX permissions the directory is created accessible to its owner only,
+/// at most `0o700`.
 this.createTemporaryDirectory: (fs, parent, entropy, prefix: "tmp-", suffix: "") => {
     (() => {
         requireFilesystem(fs)
@@ -915,7 +1153,7 @@ this.createTemporaryDirectory: (fs, parent, entropy, prefix: "tmp-", suffix: "")
         TemporaryNames.require(prefix, suffix)
         requireProvider(fs, mutations)
         temporaryPath: TemporaryNames.child(parent, entropy, prefix, suffix)
-        createDirectoryOf(fs, temporaryPath, false)
+        createDirectoryOf(fs, temporaryPath, false, true)
         temporaryPath
     }).future()
 }

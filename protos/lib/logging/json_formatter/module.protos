@@ -53,6 +53,7 @@ this.format: (event) => {
     LogEvent: import("std:logging/log_event")
     JSON: import("std:json/json")
     Arrays: import("std:collections/array")
+    Text: import("std:text")
 
     LogEvent.recognizes(event).ifFalse(() => {
         Error().signal()
@@ -83,37 +84,16 @@ this.format: (event) => {
         node
     }
 
-    // UTF-8 octet order is Unicode scalar order, and a proper prefix of an
-    // encoding is the encoding of a proper scalar prefix.
-    precedes: (left, right) => {
-        leftSize: left.size()
-        rightSize: right.size()
-        index: 0
-        decided: false
-        result: false
-        while((decided == false) && (index < leftSize) && (index < rightSize)) {
-            (left[index] == right[index]).ifFalse(() => {
-                result = left[index] < right[index]
-                decided = true
-            })
-            index = index + 1
-        }
-        decided.ifFalse(() => {
-            result = leftSize < rightSize
-        })
-        result
-    }
-
     project: null
     projectMap: (map) => {
         entries: []
         map.each((key, item) => {
-            entries = Array(...entries, [Encoding.UTF8.encode(key), key, item])
+            entries = Array(...entries, [key, item])
         })
-        sorted: Arrays.sort(entries, (left, right) => precedes(left[0], right[0]))
+        sorted: Arrays.sort(entries, (left, right) => Text.precedes(left[0], right[0]))
         members: []
         for(entry in sorted) {
-            members = Array(...members, entry[1], project(entry[2]))
+            members = Array(...members, entry[0], project(entry[1]))
         }
         JSON.object(...members)
     }

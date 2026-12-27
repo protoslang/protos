@@ -42,8 +42,8 @@ import org.junit.jupiter.api.Test;
  * I115: bracket reads, indexed assignment and size over the
  * Bytecode DSL operations. BinarySubscript/SetItem/GetLen own the selection:
  * standard Array/Bytes behavior executes in their standard specializations,
- * and every other selected behavior is invoked by their fallback, with the
- * result composed as a possible continuation.
+ * and every other selected behavior is invoked by their fallback. Each
+ * operation answers its result on the operand stack.
  */
 final class ProtosI115IndexedOperationTest {
     private static final Path CORE = Path.of("protos", "lib", "core");
@@ -326,15 +326,8 @@ final class ProtosI115IndexedOperationTest {
                 }
                 IndexedCensus discarded = IndexedCensus.of(root(session, "indexedDiscarded"));
                 int producer = onlyOperation(discarded, "c.BinarySubscript");
-                discarded.assertResultLocalReleased(producer, "indexedDiscarded");
-                boolean[] composition = discarded.compositionMask();
-                LocalRef outcome = discarded.resultLocalRef(producer);
-                for (int position = producer + 2; position < discarded.names.size(); position++) {
-                    if (!composition[position] && discarded.matching(position, outcome) != null) {
-                        assertTrue(!discarded.names.get(position).startsWith("c.LoadAndClearTempLocal"),
-                                "discarded indexed outcome is read: " + discarded.names);
-                    }
-                }
+                assertTrue(discarded.names.get(producer + 1).startsWith("pop"),
+                        "a discarded indexed value is not dropped: " + discarded.names);
                 assertEquals(0L, discarded.count(name -> name.startsWith("c.MaterializePrimitiveNumericCarrier")
                         || name.startsWith("c.DiscardValue")), discarded.names.toString());
             }
@@ -1251,9 +1244,7 @@ final class ProtosI115IndexedOperationTest {
 
     /*
      * Each indexed operand (by producer ordinal) reaches its numeric
-     * consumer directly: one guarded continuation per operation, one
-     * release of the indexed outcome as the consumer's operand, and no
-     * intermediate operand-local copy.
+     * consumer directly on the operand stack, with no intermediate local.
      */
     private static void assertDirectIndexedOperands(
             IndexedCensus census, String label, List<Integer> indexedOrdinals,
@@ -1461,8 +1452,8 @@ final class ProtosI115IndexedOperationTest {
         }
 
         /*
-         * Whether the operation at position stores its own result through
-         * its constant outcome LocalAccessor: a numeric or indexed producer.
+         * Whether the numeric or indexed operation at position stores its
+         * result through a constant LocalAccessor instead of answering it.
          */
         boolean ownsResult(int position) {
             String name = names.get(position);
@@ -1626,50 +1617,18 @@ final class ProtosI115IndexedOperationTest {
         }
 
         /*
-         * The indexed producer writes its own result through its outcome
-         * LocalAccessor, with no separate StoreAndTestContinuation; its
-         * answer is discarded by the following pop, the result is released exactly once
-         * outside its composition before any new write of its local, and the
-         * instruction after that release is not a further store.local copy:
-         * the release is itself the consumer's operand. Neither read nor
-         * release follows it in the linear run without a new write.
+         * The indexed producer answers its value on the operand stack: it has
+         * no result local, and the value is neither discarded nor copied into
+         * a local before its consumer.
          */
         void assertDirectlyConsumed(int producer, int consumer, String label) {
-            assertTrue(ownsResult(producer),
-                    label + " does not store its own result: " + names);
-            // I217: the result is complete; the producer's answer is discarded.
-            assertTrue(names.get(producer + 1).startsWith("pop"),
-                    label + " does not discard its answer: " + names);
-            LocalRef local = resultLocalRef(producer);
-            assertTrue(local != null, label + " has no result destination: " + names);
-            boolean[] inside = compositionMask();
-            int release = -1;
-            for (int i = producer + 2; i < consumer; i++) {
-                // The composition's own read of the outcome belongs to it.
-                if (inside[i] || names.get(i + 1).startsWith("c.IsContinuation")) {
-                    continue;
-                }
-                LocalRef hit = matching(i, local);
-                if (hit == null) {
-                    continue;
-                }
-                if (isResultWrite(i)) {
-                    break;
-                }
-                String name = names.get(i);
-                assertTrue(!name.startsWith("load.local") && !name.startsWith("clear.local"),
-                        label + " copies or clears its result separately: " + names);
-                if (name.startsWith("c.LoadAndClearTempLocal")) {
-                    assertTrue(release < 0, label + " releases its result twice: " + names);
-                    release = i;
-                    local = local.refinedBy(hit);
-                }
-            }
-            assertTrue(release > 0, label + " does not release its result before "
-                    + names.get(consumer) + ": " + names);
-            assertTrue(!names.get(release + 1).startsWith("store.local"),
-                    label + " copies its result into another local: " + names);
-            assertNotUsedInLinearRunAfter(release, local, label);
+            assertTrue(!ownsResult(producer),
+                    label + " stores its result in a local: " + names);
+            assertTrue(producer < consumer, label + " follows its consumer: " + names);
+            String next = names.get(producer + 1);
+            assertTrue(!next.startsWith("pop") && !next.startsWith("store.local")
+                            && !next.startsWith("c.LoadAndClearTempLocal"),
+                    label + " does not answer its value directly: " + names);
         }
 
         long compositionCount() {
@@ -2098,16 +2057,14 @@ final class ProtosI115IndexedOperationTest {
 
     /**
      * Every indexed selector, over every Array storage representation and
-     * over selected behaviors, stores its exact result through the
-     * operation's own outcome local: no separate StoreAndTestContinuation
-     * follows the operation, its answer is the guard of its composition,
-     * and the composition (when present) reads and writes back that same
-     * local. Results, including a suspended and resumed selection, an
+     * over selected behaviors, answers its exact result on the operand
+     * stack: the operation has no result local, and only an indexed
+     * assignment drops the answer. Results, including a suspended and resumed selection, an
      * Error from a selection and the RHS answer of indexed assignment,
      * stay exact, and each operand is evaluated once.
      */
     @Test
-    void indexedProducersStoreTheirOwnResultsAcrossSelectorsAndStorage() throws Exception {
+    void indexedProducersAnswerTheirResultsAcrossSelectorsAndStorage() throws Exception {
         String source = TRACE + """
                 longs: [1, 2, 3]
                 doubles: [1.5, 2.5]
@@ -2184,10 +2141,11 @@ final class ProtosI115IndexedOperationTest {
                         ProtosI115IndexedOperationTest::isIndexedOperation);
                 assertTrue(!operations.isEmpty(), function + ": " + census.names);
                 for (int operation : operations) {
-                    assertTrue(census.ownsResult(operation),
-                            function + " operation lacks its outcome local: " + census.names);
-                    assertTrue(census.names.get(operation + 1).startsWith("pop"),
-                            function + " operation answer is not discarded: " + census.names);
+                    assertTrue(!census.ownsResult(operation),
+                            function + " operation stores its result in a local: " + census.names);
+                    assertEquals(function.equals("assign"),
+                            census.names.get(operation + 1).startsWith("pop"),
+                            function + " consumes the wrong operation answer: " + census.names);
                     assertTrue(census.ownedCompositions(operation).size() <= 1,
                             function + " composes one operation twice: " + census.names);
                     if (operations.size() == 1) {
@@ -3062,6 +3020,51 @@ final class ProtosI115IndexedOperationTest {
                     }
                     (() => { run() }).future().value()
                     """.formatted(suspend ? "(() => { 7 }).future().value()" : "7")));
+        }
+    }
+
+    /* Elements read from primitive storage reach their consumer unboxed. */
+    @Test
+    void primitiveElementsKeepTheirConsumersPrimitive() throws Exception {
+        for (String elements : List.of("1, 5, 3, 4", "1.5, 5.5, 3.5, 4.5")) {
+            String source = """
+                    descents: (a) => {
+                        found: 0
+                        i: 0
+                        while(i + 1 < a.size()) {
+                            if(a[i] > a[i + 1]) { found = found + 1 }
+                            i = i + 1
+                        }
+                        found
+                    }
+                    swap: (a) => {
+                        temporary: a[0]
+                        a[0] = a[1]
+                        a[1] = temporary
+                        a
+                    }
+                    run: () => { descents(swap(swap([%s]))) }
+                    mixed: () => { descents([2, 1.5, 9223372036854775808, 1]) }
+                    """.formatted(elements);
+            try (ProtosStandaloneHostedSession session = open(source)) {
+                for (int round = 0; round < 20; round++) {
+                    assertEquals(1L, call(session, "run"));
+                }
+                List<String> names = names(root(session, "descents"));
+                String kind = elements.contains(".") ? "DD" : "LL";
+                assertTrue(names.stream().anyMatch(name -> name.startsWith("c.RichCompareGt$" + kind)),
+                        "the comparison of indexed elements is generic: " + names);
+                for (String function : List.of("descents", "swap")) {
+                    List<String> emitted = names(root(session, function));
+                    for (int at = 0; at + 1 < emitted.size(); at++) {
+                        assertFalse(isIndexedOperation(emitted.get(at))
+                                        && emitted.get(at + 1).startsWith("c.MaterializePrimitiveNumericCarrier"),
+                                function + " normalizes an indexed value outside its operation: " + emitted);
+                    }
+                }
+                assertEquals(2L, call(session, "mixed"));
+                assertEquals(1L, call(session, "run"));
+            }
         }
     }
 

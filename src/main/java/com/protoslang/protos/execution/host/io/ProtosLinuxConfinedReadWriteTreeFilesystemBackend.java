@@ -363,7 +363,11 @@ public final class ProtosLinuxConfinedReadWriteTreeFilesystemBackend
                                                     base
                                                             | ProtosLinuxConfinedFilesystemNative.O_CREAT
                                                             | ProtosLinuxConfinedFilesystemNative.O_EXCL,
-                                                    ProtosLinuxConfinedFilesystemNative.CREATE_MODE);
+                                                    options.ownerOnly()
+                                                            ? ProtosLinuxConfinedFilesystemNative
+                                                                    .OWNER_ONLY_CREATE_MODE
+                                                            : ProtosLinuxConfinedFilesystemNative
+                                                                    .CREATE_MODE);
                                     return true;
                                 } catch (ProtosLinuxConfinedFilesystemNative.NativeException failure) {
                                     errno[0] = failure.errno();
@@ -633,6 +637,7 @@ public final class ProtosLinuxConfinedReadWriteTreeFilesystemBackend
     @Override
     public ProtosFilesystemNamespaceMutationFlow.Cancellation createDirectory(
             ProtosPathComponents path,
+            boolean ownerOnly,
             ProtosFilesystemNamespaceMutationFlow.DirectoryCreationCompletion completion) {
         Objects.requireNonNull(path, "path");
         Objects.requireNonNull(completion, "completion");
@@ -642,12 +647,15 @@ public final class ProtosLinuxConfinedReadWriteTreeFilesystemBackend
             return NO_MUTATION_CANCELLATION;
         }
         Runnable withdraw =
-                submit(() -> createDirectoryOnWorker(components, completion), completion::failed);
+                submit(
+                        () -> createDirectoryOnWorker(components, ownerOnly, completion),
+                        completion::failed);
         return withdraw::run;
     }
 
     private void createDirectoryOnWorker(
             List<String> components,
+            boolean ownerOnly,
             ProtosFilesystemNamespaceMutationFlow.DirectoryCreationCompletion completion) {
         int parent = -1;
         try {
@@ -662,7 +670,14 @@ public final class ProtosLinuxConfinedReadWriteTreeFilesystemBackend
                     () -> {
                         requireOpen();
                         try {
-                            ProtosLinuxConfinedFilesystemNative.mkdirAt(directory, name);
+                            ProtosLinuxConfinedFilesystemNative.mkdirAt(
+                                    directory,
+                                    name,
+                                    ownerOnly
+                                            ? ProtosLinuxConfinedFilesystemNative
+                                                    .OWNER_ONLY_DIRECTORY_CREATE_MODE
+                                            : ProtosLinuxConfinedFilesystemNative
+                                                    .DIRECTORY_CREATE_MODE);
                             return true;
                         } catch (ProtosLinuxConfinedFilesystemNative.NativeException failure) {
                             if (failure.errno() == ProtosLinuxConfinedFilesystemNative.EEXIST) {
@@ -675,6 +690,75 @@ public final class ProtosLinuxConfinedReadWriteTreeFilesystemBackend
             completion.failed();
         } finally {
             closeParent(parent);
+        }
+    }
+
+    // ----- permissions -----
+
+    /**
+     * Changes the permissions of the descriptor selected by one confined {@code openat2}, never by
+     * pathname. The entry must therefore be readable or writable by this process; a link is
+     * refused by the selection, and any other special entry before the change.
+     */
+    @Override
+    public ProtosFilesystemNamespaceMutationFlow.Cancellation setPermissions(
+            ProtosPathComponents path,
+            int permissions,
+            ProtosFilesystemNamespaceMutationFlow.MutationCompletion completion) {
+        Objects.requireNonNull(path, "path");
+        Objects.requireNonNull(completion, "completion");
+        List<String> components = directoryComponents(path);
+        if (components == null) {
+            completion.failed();
+            return NO_MUTATION_CANCELLATION;
+        }
+        Runnable withdraw =
+                submit(
+                        () -> setPermissionsOnWorker(components, permissions, completion),
+                        completion::failed);
+        return withdraw::run;
+    }
+
+    private void setPermissionsOnWorker(
+            List<String> components,
+            int permissions,
+            ProtosFilesystemNamespaceMutationFlow.MutationCompletion completion) {
+        int fd = -1;
+        try {
+            requireOpen();
+            fd = openForPermissions(ProtosLinuxConfinedFilesystemNames.relativePath(components));
+            ProtosLinuxConfinedFilesystemNative.Stat stat =
+                    ProtosLinuxConfinedFilesystemNative.fstat(fd);
+            if (!stat.regular() && !stat.directory()) {
+                throw new IOException("only regular files and directories have permissions");
+            }
+            int selected = fd;
+            completion.commitPortableEffect(
+                    () -> {
+                        requireOpen();
+                        ProtosLinuxConfinedFilesystemNative.fchmod(selected, permissions);
+                    });
+        } catch (IOException | RuntimeException failure) {
+            completion.failed();
+        } finally {
+            ProtosLinuxConfinedFilesystemNative.closeQuietly(fd);
+        }
+    }
+
+    /** Opens for reading or, when only that is denied, for writing. */
+    private int openForPermissions(String relative) throws IOException {
+        int flags =
+                ProtosLinuxConfinedFilesystemNative.O_NOCTTY
+                        | ProtosLinuxConfinedFilesystemNative.O_NONBLOCK;
+        try {
+            return ProtosLinuxConfinedFilesystemNative.openBeneath(
+                    rootFd, relative, flags | ProtosLinuxConfinedFilesystemNative.O_RDONLY, 0);
+        } catch (ProtosLinuxConfinedFilesystemNative.NativeException denied) {
+            if (denied.errno() != ProtosLinuxConfinedFilesystemNative.EACCES) {
+                throw denied;
+            }
+            return ProtosLinuxConfinedFilesystemNative.openBeneath(
+                    rootFd, relative, flags | ProtosLinuxConfinedFilesystemNative.O_WRONLY, 0);
         }
     }
 
@@ -1129,7 +1213,8 @@ public final class ProtosLinuxConfinedReadWriteTreeFilesystemBackend
                 stat.accessSeconds(),
                 stat.accessNanoseconds(),
                 stat.modifiedSeconds(),
-                stat.modifiedNanoseconds());
+                stat.modifiedNanoseconds(),
+                stat.regular() || stat.directory() ? (long) (stat.mode() & 0777) : null);
     }
 
     private static boolean validFraction(long nanoseconds) {

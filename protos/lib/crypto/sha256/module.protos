@@ -15,6 +15,94 @@
 
 //! The SHA-256 message digest over standard Bytes values.
 
+// Compresses the 64-octet block of `message` at `blockOffset` into the eight
+// chaining words of `state`. It is separate from `digest` so that its compiled
+// code is ready, and used, before a long message ends.
+compress: (message, blockOffset, schedule, roundConstants, state) => {
+    // Schedule, chaining and working words are nonnegative 32-bit Integers.
+    // Retain the high bits of the sigma expressions and temporary sums
+    // until the next schedule or working-word reduction modulo 2^32.
+    // The largest left shift is 30. Compression sigma values are below
+    // 2^62 and 2^58 respectively; their combined sums fit signed 64 bits.
+    mask32: 4294967295
+
+    a: state[0]
+    b: state[1]
+    c: state[2]
+    d: state[3]
+    e: state[4]
+    f: state[5]
+    g: state[6]
+    h: state[7]
+
+    round: 0
+    while(round < 64) {
+        // Generate each schedule word immediately before consumption.
+        // Expansion depends only on previously generated words.
+        word: if(round < 16) {
+            offset: blockOffset + round * 4
+            (message[offset] << 24) |
+                (message[offset + 1] << 16) |
+                (message[offset + 2] << 8) |
+                message[offset + 3]
+        } else {
+            x: schedule[round - 15]
+            y: schedule[round - 2]
+
+            smallSigma0:
+                ((x >> 7) | (x << 25)) ~
+                ((x >> 18) | (x << 14)) ~
+                (x >> 3)
+
+            smallSigma1:
+                ((y >> 17) | (y << 15)) ~
+                ((y >> 19) | (y << 13)) ~
+                (y >> 10)
+
+            (schedule[round - 16] + smallSigma0 +
+                schedule[round - 7] + smallSigma1) & mask32
+        }
+
+        schedule[round] = word
+
+        sigma1:
+            ((e >> 6) | (e << 26)) ~
+            ((e >> 11) | (e << 21)) ~
+            ((e >> 25) | (e << 7))
+        // g ~ (e & (f ~ g)) is the standard choose without a complement.
+        choose: g ~ (e & (f ~ g))
+        temporary1:
+            h + sigma1 + choose + roundConstants[round] + word
+
+        sigma0:
+            ((a >> 2) | (a << 30)) ~
+            ((a >> 13) | (a << 19)) ~
+            ((a >> 22) | (a << 10))
+        majority: (a & b) | (c & (a | b))
+        temporary2: sigma0 + majority
+
+        h = g
+        g = f
+        f = e
+        e = (d + temporary1) & mask32
+        d = c
+        c = b
+        b = a
+        a = (temporary1 + temporary2) & mask32
+
+        round = round + 1
+    }
+
+    state[0] = (state[0] + a) & mask32
+    state[1] = (state[1] + b) & mask32
+    state[2] = (state[2] + c) & mask32
+    state[3] = (state[3] + d) & mask32
+    state[4] = (state[4] + e) & mask32
+    state[5] = (state[5] + f) & mask32
+    state[6] = (state[6] + g) & mask32
+    state[7] = (state[7] + h) & mask32
+}
+
 /// Answers a fresh 32-octet Bytes value holding the SHA-256 digest of `bytes`.
 this.digest: (bytes) => {
     maxBytes: 2305843009213693951
@@ -100,14 +188,17 @@ this.digest: (bytes) => {
     // One message schedule per digest, overwritten for every block.
     schedule: Array(...roundConstants)
 
-    h0: 1779033703
-    h1: 3144134277
-    h2: 1013904242
-    h3: 2773480762
-    h4: 1359893119
-    h5: 2600822924
-    h6: 528734635
-    h7: 1541459225
+    // The chaining words.
+    state: Array(
+        1779033703,
+        3144134277,
+        1013904242,
+        2773480762,
+        1359893119,
+        2600822924,
+        528734635,
+        1541459225
+    )
 
     message.add(128)
 
@@ -129,97 +220,16 @@ this.digest: (bytes) => {
         shift = shift - 8
     }
 
-    // Schedule, chaining and working words are nonnegative 32-bit Integers.
-    // Retain the high bits of the sigma expressions and temporary sums
-    // until the next schedule or working-word reduction modulo 2^32.
-    // The largest left shift is 30. Compression sigma values are below
-    // 2^62 and 2^58 respectively; their combined sums fit signed 64 bits.
-    mask32: 4294967295
     paddedSize: message.size()
     blockOffset: 0
 
     while(blockOffset < paddedSize) {
-        a: h0
-        b: h1
-        c: h2
-        d: h3
-        e: h4
-        f: h5
-        g: h6
-        h: h7
-
-        round: 0
-        while(round < 64) {
-            // Generate each schedule word immediately before consumption.
-            // Expansion depends only on previously generated words.
-            word: if(round < 16) {
-                offset: blockOffset + round * 4
-                (message[offset] << 24) |
-                    (message[offset + 1] << 16) |
-                    (message[offset + 2] << 8) |
-                    message[offset + 3]
-            } else {
-                x: schedule[round - 15]
-                y: schedule[round - 2]
-
-                smallSigma0:
-                    ((x >> 7) | (x << 25)) ~
-                    ((x >> 18) | (x << 14)) ~
-                    (x >> 3)
-
-                smallSigma1:
-                    ((y >> 17) | (y << 15)) ~
-                    ((y >> 19) | (y << 13)) ~
-                    (y >> 10)
-
-                (schedule[round - 16] + smallSigma0 +
-                    schedule[round - 7] + smallSigma1) & mask32
-            }
-
-            schedule[round] = word
-
-            sigma1:
-                ((e >> 6) | (e << 26)) ~
-                ((e >> 11) | (e << 21)) ~
-                ((e >> 25) | (e << 7))
-            // g ~ (e & (f ~ g)) is the standard choose without a complement.
-            choose: g ~ (e & (f ~ g))
-            temporary1:
-                h + sigma1 + choose + roundConstants[round] + word
-
-            sigma0:
-                ((a >> 2) | (a << 30)) ~
-                ((a >> 13) | (a << 19)) ~
-                ((a >> 22) | (a << 10))
-            majority: (a & b) | (c & (a | b))
-            temporary2: sigma0 + majority
-
-            h = g
-            g = f
-            f = e
-            e = (d + temporary1) & mask32
-            d = c
-            c = b
-            b = a
-            a = (temporary1 + temporary2) & mask32
-
-            round = round + 1
-        }
-
-        h0 = (h0 + a) & mask32
-        h1 = (h1 + b) & mask32
-        h2 = (h2 + c) & mask32
-        h3 = (h3 + d) & mask32
-        h4 = (h4 + e) & mask32
-        h5 = (h5 + f) & mask32
-        h6 = (h6 + g) & mask32
-        h7 = (h7 + h) & mask32
-
+        compress(message, blockOffset, schedule, roundConstants, state)
         blockOffset = blockOffset + 64
     }
 
     result: Encoding.UTF8.encode("")
-    for(value in Array(h0, h1, h2, h3, h4, h5, h6, h7)) {
+    for(value in state) {
         result.add(value >> 24)
         result.add((value >> 16) & 255)
         result.add((value >> 8) & 255)

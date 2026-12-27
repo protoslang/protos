@@ -35,6 +35,27 @@ entry text:
 - [0.1.100–0.1.199](changelog/PROTOS_SPEC_CHANGELOG-0.1.100-0.1.199.md)
 - [0.1.041–0.1.099](changelog/PROTOS_SPEC_CHANGELOG-0.1.041-0.1.099.md)
 
+## [0.1.550] - 2026-12-27
+
+### D321-B1 — File permissions, exclusive move and private temporary entries
+
+- Extend `io/FILESYSTEM.md` §20.5 from 23 to 25 `std:io/files` operations with `setPermissions` and `moveNew`.
+- Add the slot `permissions` to the record of `metadata`: the nine POSIX permission bits of a regular file or directory, otherwise `null`.
+- Define `moveNew` as one exclusive claim followed by the atomic `replace` of §20.3. The move is exclusive but is not one single transition; only its own empty claim is removed after a failure.
+- Add `keepPermissions: false` to `copy` and `copyTree`. With `true`, new entries stay owner-only until they receive the permissions of their source.
+- Temporary entries are created owner-only where the provider has POSIX permissions. This changes the earlier D276-L2-R1 statement that they promise no private permissions.
+- Add no Core selector, Error category, permission flag, authority or CLI option.
+
+## [0.1.549] - 2026-12-27
+
+### D322-C — Standard Library operations for scripts
+
+- `semantics/VALUES_AND_COLLECTIONS.md`: `std:text` adds `decimal`, `integer` and `precedes`, so it exports twelve functions. Core `String` and `Integer` do not change.
+- `io/COMMANDS.md` §§1, 2, 12 and 13: `std:io/commands` adds `capture`, which runs one command with its input and complete output in memory, and `environment`, which copies the Process environment into an open Map. `run` does not change.
+- `io/FILESYSTEM.md` §20.6: `hostPaths` adds `resolve(text)`, the absolute host text of an entry with its links resolved. It creates nothing and gives no authority.
+- `io/FILESYSTEM.md` §20.7: new module `std:io/host_files` with `readText`, `readBytes`, `writeText`, `writeBytes` and `createDirectories`.
+- **Compatibility:** additive; no existing program changes.
+
 ## [0.1.548] - 2026-12-26
 
 ### PERF092 — Reflective admission in Array range operations

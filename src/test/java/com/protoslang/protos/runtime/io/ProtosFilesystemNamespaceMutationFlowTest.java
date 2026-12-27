@@ -237,14 +237,14 @@ final class ProtosFilesystemNamespaceMutationFlowTest {
     void createDirectoryRejectsNonPathBeforeBackendAndFailsClosedWithoutBackend()
             throws Exception {
         Fixture x = fixture();
-        assertInvalid(x, x.flow.createDirectory(x.activation, new ProtosStringValue("d")));
+        assertInvalid(x, x.flow.createDirectory(x.activation, new ProtosStringValue("d"), false));
         assertTrue(x.directories.isEmpty());
 
         // The delegating constructor installs a fail-closed directory backend.
         ProtosFilesystemNamespaceMutationFlow legacy =
                 new ProtosFilesystemNamespaceMutationFlow(
                         x.filesystem, x.activation, x.backend::replace, x.backend::remove);
-        ProtosFutureValue refused = legacy.createDirectory(x.activation, path(x.prelude, "d"));
+        ProtosFutureValue refused = legacy.createDirectory(x.activation, path(x.prelude, "d"), false);
         assertEquals(ProtosFutureValue.State.FAILED, refused.state());
         assertSame(
                 x.prelude.bindings().readLocalSlot("IOError").orElseThrow(),
@@ -254,7 +254,7 @@ final class ProtosFilesystemNamespaceMutationFlowTest {
     @Test
     void createdDirectoryResolvesPrivateTrueAfterCommitment() throws Exception {
         Fixture x = fixture();
-        ProtosFutureValue future = x.flow.createDirectory(x.activation, path(x.prelude, "d"));
+        ProtosFutureValue future = x.flow.createDirectory(x.activation, path(x.prelude, "d"), false);
         DirectoryInvocation invocation = x.directories.remove();
         assertEquals(new ProtosPathComponents(List.of("d")), invocation.path);
 
@@ -267,11 +267,11 @@ final class ProtosFilesystemNamespaceMutationFlowTest {
     @Test
     void occupiedNameResolvesPrivateFalseAndOtherFailuresAreIoErrors() throws Exception {
         Fixture x = fixture();
-        ProtosFutureValue occupied = x.flow.createDirectory(x.activation, path(x.prelude, "d"));
+        ProtosFutureValue occupied = x.flow.createDirectory(x.activation, path(x.prelude, "d"), false);
         assertTrue(x.directories.remove().completion.commitDirectoryCreation(() -> false));
         assertSame(Boolean.FALSE, occupied.resolvedValue().orElseThrow());
 
-        ProtosFutureValue failed = x.flow.createDirectory(x.activation, path(x.prelude, "e"));
+        ProtosFutureValue failed = x.flow.createDirectory(x.activation, path(x.prelude, "e"), false);
         assertFalse(
                 x.directories
                         .remove()
@@ -289,7 +289,7 @@ final class ProtosFilesystemNamespaceMutationFlowTest {
     @Test
     void cancellationBeforeDirectoryEffectPreventsIt() throws Exception {
         Fixture x = fixture();
-        ProtosFutureValue future = x.flow.createDirectory(x.activation, path(x.prelude, "d"));
+        ProtosFutureValue future = x.flow.createDirectory(x.activation, path(x.prelude, "d"), false);
         DirectoryInvocation invocation = x.directories.remove();
 
         assertTrue(future.cancelRequest());
@@ -309,7 +309,7 @@ final class ProtosFilesystemNamespaceMutationFlowTest {
     void committedDirectoryCreationCannotLoseToLateCancellation() throws Exception {
         Fixture x = fixture();
         ProtosFutureValue future =
-                x.flow.createDirectory(x.activation, path(x.prelude, "d"));
+                x.flow.createDirectory(x.activation, path(x.prelude, "d"), false);
         DirectoryInvocation invocation = x.directories.remove();
 
         CountDownLatch effectEntered = new CountDownLatch(1);
@@ -395,7 +395,7 @@ final class ProtosFilesystemNamespaceMutationFlowTest {
                 com.protoslang.protos.runtime.ProtosObjectValue.rootObject());
         var flow = new ProtosFilesystemNamespaceMutationFlow(x.filesystem, x.activation,
                 x.backend::replace, x.backend::remove,
-                (path, completion) -> { completion.failed(); return () -> {}; },
+                (path, ownerOnly, completion) -> { completion.failed(); return () -> {}; },
                 (path, parent, completion) -> { completions.add(completion); return () -> {}; },
                 observed -> {
                     assertTrue(observed.created());
@@ -407,6 +407,9 @@ final class ProtosFilesystemNamespaceMutationFlowTest {
                     completion.failed(); return () -> {};
                 },
                 (path, selected, parent, parentProfile, completion) -> {
+                    completion.failed(); return () -> {};
+                },
+                (path, permissions, completion) -> {
                     completion.failed(); return () -> {};
                 });
         var parent = new ProtosFilesystemTreeObservationFlow.Profile(
@@ -438,7 +441,7 @@ final class ProtosFilesystemNamespaceMutationFlowTest {
                         activation,
                         backend::replace,
                         backend::remove,
-                        (path, completion) -> {
+                        (path, ownerOnly, completion) -> {
                             DirectoryInvocation invocation =
                                     new DirectoryInvocation(path, completion);
                             directories.add(invocation);

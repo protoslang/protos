@@ -28,12 +28,17 @@
 //     created a temporary directory
 //     wrote 13 bytes to a temporary file
 //     read back: draft content
+//     published the file for other users
 //     removed the temporary resources
 //
 // Each creation is one exclusive attempt with a fresh random name. A
 // collision fails the Future; the lesson does not retry. Temporary resources
-// are never removed automatically, and their names promise no private
-// permissions: the program owns them and removes them itself.
+// are never removed automatically: the program owns them and removes them
+// itself.
+//
+// On systems with POSIX permissions a temporary file is private from its
+// creation (0o600) and stays private when it is moved. A program that wants
+// other users to read the result changes the permissions before the move.
 //
 // The cookbook example protos/examples/filesystem/library-files.protos also
 // sets explicit timestamps on a temporary File with Files.setTimes. That
@@ -81,8 +86,22 @@ directory: Files.createTemporaryDirectory(filesystem, Path.relative(), entropy, 
         text: Files.readAllText(filesystem, temporary.path, Encoding.UTF8).value()
         Assertions.require(text == "draft content")
         say("read back: " + text)
+
+        // Permissions are `null` where the system has none, such as Windows.
+        permissions: Files.metadata(filesystem, temporary.path).value().permissions
+        if(permissions !== null) {
+            Assertions.require(permissions <= 0o600)
+            Files.setPermissions(filesystem, temporary.path, 0o644).value()
+        }
+        published: Paths.join(directory, Paths.parse("report.txt"))
+        Files.moveNew(filesystem, temporary.path, published).value()
+        Assertions.require(Files.isFile(filesystem, published).value())
+        say("published the file for other users")
     }).ensure(() => {
-        filesystem.remove(temporary.path).value()
+        // After the move the temporary name no longer exists.
+        if(Files.exists(filesystem, temporary.path).value()) {
+            filesystem.remove(temporary.path).value()
+        }
     })
 }).ensure(() => {
     // Runs even when creating the temporary file failed. This exclusively

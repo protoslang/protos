@@ -65,8 +65,8 @@ tests: Array(
     Test("strict regular-file metadata", (environment) => {
         fs: environment.filesystem
         metadata: Files.metadata(fs, p("data.txt")).value()
-        Assertions.require(metadata.slotNames().size() == 4)
-        for(slot in Array("kind", "size", "modifiedEpochNanoseconds", "accessedEpochNanoseconds")) {
+        Assertions.require(metadata.slotNames().size() == 5)
+        for(slot in Array("kind", "size", "modifiedEpochNanoseconds", "accessedEpochNanoseconds", "permissions")) {
             Assertions.require(metadata.hasSlot(slot))
         }
         Assertions.require(metadata.kind == "regular" && metadata.size == 13)

@@ -17,8 +17,9 @@
 //! capability (COMMANDS.md). Importing this module grants no authority and
 //! starts nothing. It never invokes a shell or parses command strings, never
 //! inherits an environment, never converts bytes to text and never closes the
-//! application's own byte endpoints.
+//! application's own byte endpoints. Only `capture` keeps whole output.
 
+Capture: import("./internal/Capture.protos")
 Descriptions: import("./internal/Descriptions.protos")
 Run: import("./internal/Run.protos")
 
@@ -58,4 +59,30 @@ this.run: (
     stderr: missingArgument()
 ) => {
     Run.run(execution, commands, stdin, stdout, stderr)
+}
+
+/// Runs one command description through `execution` and answers a Future of a
+/// frozen record: `status` (its verified exit status), `output` and `errors`
+/// (the complete Bytes of its stdout and stderr). `input` is the Bytes of its
+/// stdin, copied now, or `null` for no input. A nonzero exit or an end by
+/// signal is a result. A program that cannot start or a failed transfer fails
+/// the Future with the `error` of the run. Cancelling the Future stops the run.
+/// All output stays in memory: use `run` for large output. Malformed arguments
+/// signal an ordinary Error before anything starts.
+this.capture: (
+    execution: missingArgument(),
+    command: missingArgument(),
+    input: null
+) => {
+    Capture.capture(execution, command, input)
+}
+
+/// Answers a new open Map with every entry of `environment`, the answer of
+/// `process.environment()`, to change and pass to `command`.
+this.environment: (environment: missingArgument()) => {
+    entries: Map()
+    environment.each((name, value) => {
+        entries[name] = value
+    })
+    entries
 }

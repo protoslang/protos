@@ -42,21 +42,33 @@ public final class ProtosFilesystemOpenOptions {
     private final boolean write;
     private final Creation creation;
     private final boolean truncate;
+    private final boolean ownerOnly;
 
     private ProtosFilesystemOpenOptions(
             boolean read,
             boolean write,
             Creation creation,
-            boolean truncate) {
+            boolean truncate,
+            boolean ownerOnly) {
         this.read = read;
         this.write = write;
         this.creation = Objects.requireNonNull(creation, "creation");
         this.truncate = truncate;
+        this.ownerOnly = ownerOnly;
     }
 
     /** Standard one-argument open defaults: read existing content, preserve. */
     public static ProtosFilesystemOpenOptions defaults() {
-        return new ProtosFilesystemOpenOptions(true, false, Creation.EXISTING, false);
+        return new ProtosFilesystemOpenOptions(true, false, Creation.EXISTING, false, false);
+    }
+
+    /**
+     * One exclusive write-only creation. {@code ownerOnly} asks a provider with POSIX permissions
+     * to create the file accessible to its owner only; it is not part of the public option tuple.
+     */
+    public static ProtosFilesystemOpenOptions exclusiveCreation(boolean ownerOnly) {
+        return new ProtosFilesystemOpenOptions(
+                false, true, Creation.CREATE_NEW, false, ownerOnly);
     }
 
     /**
@@ -104,7 +116,7 @@ public final class ProtosFilesystemOpenOptions {
 
         Creation creation =
                 createNew ? Creation.CREATE_NEW : create ? Creation.CREATE : Creation.EXISTING;
-        return new ProtosFilesystemOpenOptions(read, write, creation, truncate);
+        return new ProtosFilesystemOpenOptions(read, write, creation, truncate, false);
     }
 
     public boolean readAccess() {
@@ -121,6 +133,11 @@ public final class ProtosFilesystemOpenOptions {
 
     public boolean truncateInitialContent() {
         return truncate;
+    }
+
+    /** Whether a file created by this open must be accessible to its owner only. */
+    public boolean ownerOnly() {
+        return ownerOnly;
     }
 
     private static boolean booleanOption(

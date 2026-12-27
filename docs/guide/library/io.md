@@ -1,8 +1,8 @@
 # I/O helpers: paths, files, Process streams, buffering and commands
 
-The Standard Library adds six modules on top of the Core I/O
+The Standard Library adds seven modules on top of the Core I/O
 capabilities. They never create authority: every operation works on a
-Path value, Filesystem, Process, execution grant or byte endpoint that your
+Path value, Filesystem, `hostPaths`, Process, execution grant or byte endpoint that your
 program already holds. The
 semantic contracts (ordering, commitment, lifecycle, borrowing versus owning)
 are explained in the [Process I/O and authority chapter](../11-process-io-filesystems-and-authority.md)
@@ -195,13 +195,15 @@ live read-only provider. Providers without the required guarantee refuse with
 | Operation | Future of |
 |---|---|
 | `Files.readBoundedBytes(fs, path, maxBytes)` | fresh Bytes containing the complete existing regular file within the explicit inclusive octet limit |
-| `Files.metadata(fs, path)` | frozen `{ kind, size, modifiedEpochNanoseconds, accessedEpochNanoseconds }`, or `null` when proven absent |
+| `Files.metadata(fs, path)` | frozen `{ kind, size, modifiedEpochNanoseconds, accessedEpochNanoseconds, permissions }`, or `null` when proven absent |
 | `Files.exists` / `isFile` / `isDirectory` / `isLink(fs, path)` | canonical Boolean from one metadata observation |
 | `Files.createDirectory(fs, path, existOk: false)` | `fs`; creates exactly one directory |
 | `Files.createDirectories(fs, path)` | `fs`; creates every missing prefix |
 | `Files.writeNewBytes(fs, path, bytes)` / `writeNewText(fs, path, text, encoding)` | `fs`; the file must not exist |
-| `Files.copy(sourceFs, source, targetFs, target, maxBytes: null)` | exact Integer bytes copied into a new file |
-| `Files.copyTree(sourceFs, source, targetFs, target, maxDepth: 256, maxEntries: 1000000, maxBytes: null)` | `targetFs`; plans first, never merges |
+| `Files.setPermissions(fs, path, permissions)` | `fs`; sets the nine permission bits, from `0` to `0o777` |
+| `Files.moveNew(fs, source, target)` | `fs`; the target must not exist |
+| `Files.copy(sourceFs, source, targetFs, target, maxBytes: null, keepPermissions: false)` | exact Integer bytes copied into a new file |
+| `Files.copyTree(sourceFs, source, targetFs, target, maxDepth: 256, maxEntries: 1000000, maxBytes: null, keepPermissions: false)` | `targetFs`; plans first, never merges |
 | `Files.removeTree(fs, path, maxDepth: 256, maxEntries: 1000000)` | `fs`; children before directories |
 | `Files.walk(fs, root, visit, maxDepth: 256, maxEntries: 1000000)` | `fs`; `visit(path, kind)` answers `true` or `false` |
 | `Files.glob(fs, root, pattern, maxDepth: 256, maxEntries: 1000000)` | fresh Array of matching descendant Paths |
@@ -209,15 +211,15 @@ live read-only provider. Providers without the required guarantee refuse with
 | `Files.createTemporaryDirectory(fs, parent, entropy, prefix: "tmp-", suffix: "")` | generated Path |
 | `Files.setTimes(file, accessedEpochNanoseconds, modifiedEpochNanoseconds)` | exact supplied writable File |
 
-The complete `std:io/files` surface has 23 operations; `std:io/paths` has eight.
+The complete `std:io/files` surface has 25 operations; `std:io/paths` has eight.
 
 - **Links are entries, not detours.** `metadata` describes a link itself;
   traversal never follows one; a link to a directory is not a directory.
 - **Absence is proven, never guessed.** `metadata` answers `null` only for a
   missing final name; a file used as a directory, a link in the Path or a
   permission refusal fail with `IOError`.
-- **Exclusive means exclusive.** `createDirectory`, `writeNew*`, `copy` and
-  `copyTree` never replace, merge or overwrite an existing entry.
+- **Exclusive means exclusive.** `createDirectory`, `writeNew*`, `copy`,
+  `copyTree` and `moveNew` never replace, merge or overwrite an existing entry.
 - **Budgets fail, they do not truncate.** Exceeding `maxDepth`, `maxEntries`
   or `maxBytes` fails the Future with `IOError`.
 - **Glob is small and literal.** `*` and `?` match Unicode scalars inside one
@@ -235,6 +237,47 @@ Files.glob(filesystem, Paths.parse("backup"), "**/*.html").value()   // [backup/
 ```
 
 Example: [`examples/filesystem/library-files.protos`](../../../protos/examples/filesystem/library-files.protos).
+
+### Permissions and moving to a new name
+
+`Files.metadata(fs, path)` reports `permissions` as an Integer, so octal
+literals read naturally. It is `null` for links and other special entries, in
+captured Filesystems, and on systems without POSIX permissions, such as Windows.
+
+```protos
+script: Paths.parse("build/run.sh")
+Files.setPermissions(filesystem, script, 0o755).value()
+Files.metadata(filesystem, script).value().permissions == 0o755   // true
+```
+
+`setPermissions` sets exactly the bits you pass: the umask does not apply, and
+set-user-ID, set-group-ID and sticky bits are cleared. It never follows a link.
+Where there are no permissions to change, it fails with `IOError`.
+
+`copy` and `copyTree` create files with the default permissions. With
+`keepPermissions: true`, the new entries get the permissions of their source.
+Until its content is complete, each new entry is accessible to its owner only.
+Times, owner and access-control lists are not copied.
+
+`moveNew` publishes a finished file or directory under a name that must not
+exist:
+
+```protos
+Files.moveNew(filesystem, Paths.parse("build"), Paths.parse("release")).value()
+```
+
+Use `filesystem.replace(source, target)` when replacing the target is what you
+want. `moveNew` never replaces an entry that already existed, but it is not one
+single step. It first claims the name with an empty entry and then replaces that
+claim atomically. Therefore:
+
+- another program can see an empty `release` for a moment, so do not treat the
+  existence of the target as "finished";
+- a forced termination can leave the empty claim;
+- text that another program writes into a claimed file is lost.
+
+A move to another device fails with `IOError`; nothing is copied instead. Moving
+a directory is expected to fail on Windows.
 
 ### Temporary resources and explicit timestamps
 
@@ -255,8 +298,22 @@ staged: Files.createTemporaryFile(filesystem, Path.relative(), entropy, suffix: 
 filesystem.remove(staged.path).value()
 ```
 
-The caller owns the returned File and explicit removal. There is no private
-permission or automatic deletion guarantee. Before publication the helper
+The caller owns the returned File and explicit removal; nothing is deleted
+automatically. On systems with POSIX permissions the entry is private from its
+creation: at most `0o600` for a file and `0o700` for a directory. A temporary
+file **keeps `0o600` when you move it into place**. If other users must read the
+result, call `Files.setPermissions` first:
+
+```protos
+staged: Files.createTemporaryFile(filesystem, Path.relative(), entropy).value()
+(() => {
+    staged.file.write(Encoding.UTF8.encode("report")).value()
+}).ensure(() => { staged.file.close().value() })
+Files.setPermissions(filesystem, staged.path, 0o644).value()
+filesystem.replace(staged.path, Paths.parse("report.txt")).value()
+```
+
+Before publication the helper
 retains and observes its exact acquisition Future, closing even a late File
 after cancellation; it never deletes the generated pathname as compensation.
 
@@ -358,6 +415,49 @@ Files.readAllText(source.filesystem, source.path, Encoding.UTF8).value()
 Do not select pseudo filesystems such as `/proc`. Paths on Windows and macOS have
 not been verified yet.
 
+`hostPaths.resolve(text)` answers the absolute path as text, with every link
+resolved. Use it for messages and for the arguments of other programs:
+
+```text
+hostPaths.resolve("../reports/june.csv").value()   // "/home/ana/reports/june.csv"
+```
+
+It creates nothing, and the entry may be missing: the missing names are added at the
+end. A `..` after a missing name fails with `InvalidIOArgument`, and a loop of links,
+with `IOError`. The answer describes that moment only, so do not use it as a check
+before opening a file.
+
+### Whole files by path: `std:io/host_files`
+
+When you only need to read or write a whole file, `std:io/host_files` does both steps
+in one call. Each function answers a Future:
+
+```text
+HostFiles: import("std:io/host_files")
+
+HostFiles.createDirectories(hostPaths, "reports/2026").value()
+HostFiles.writeText(hostPaths, "reports/2026/june.txt", "done", Encoding.UTF8).value()
+text: HostFiles.readText(hostPaths, "reports/2026/june.txt", Encoding.UTF8).value()
+```
+
+| Operation | Answers |
+|---|---|
+| `readText(hostPaths, text, encoding, followLink: false)` | The decoded contents |
+| `readBytes(hostPaths, text, followLink: false)` | The contents as Bytes |
+| `writeText(hostPaths, text, content, encoding)` | `null` |
+| `writeBytes(hostPaths, text, bytes)` | `null` |
+| `createDirectories(hostPaths, text)` | `null` |
+
+- Writing creates the file or replaces its contents in place. It is not atomic: use
+  [safe publication](#safe-byte-publication) when a reader must never see half a file.
+- Writing does not create directories. `createDirectories` creates every missing one
+  and accepts the existing ones.
+- A final link is read only with `followLink: true`, and is never written through.
+- For listing, copying, removing or other operations, use `hostPaths.locate` with
+  `std:io/files`.
+
+Lesson: [files by path](../../../protos/tutorials/12-system-resources/14-host-files.protos).
+
 Example: [`examples/filesystem/host-paths.protos`](../../../protos/examples/filesystem/host-paths.protos).
 
 ## Process text streams: `std:io/process_streams`
@@ -424,9 +524,38 @@ Commands.command(executable, arguments, environment, workingDirectory)
 Commands.run(execution, commands, stdin, stdout, stderr)
 run.wait()
 run.stop()
+Commands.capture(execution, command, input: null)
+Commands.environment(environment)
 ```
 
-Every argument is required; there are no defaults or overloads.
+Every argument is required except `input`; there are no overloads.
+
+### The short form: one program and its output
+
+```protos
+command: Commands.command(
+    "git", ["rev-parse", "HEAD"], Commands.environment(process.environment()), null
+)
+result: Commands.capture(execution, command).value()
+if(result.status.exitCode() == 0) {
+    print(Encoding.UTF8.decode(result.output))
+}
+```
+
+`capture` runs one command and answers a Future of a frozen record: `status`, and the
+complete Bytes of `output` (stdout) and `errors` (stderr). `input` gives the program
+some Bytes on its stdin.
+
+- A nonzero exit code or an end by signal is a result, so check `status`. After an end
+  by signal, `exitCode()` is `null`.
+- The Future fails when the program cannot start or when a transfer fails, for example
+  because the program ended without reading all of its `input`.
+- Cancelling the Future stops the program.
+- Bytes are never decoded for you, and all the output stays in memory. For large output,
+  use `run`.
+
+`environment` copies `process.environment()` into an open Map that you can change. The
+child receives nothing that you do not pass.
 
 ### Reusable, immutable descriptions
 
@@ -445,7 +574,7 @@ them without affecting the description. The executable is used as written:
 there is no shell, no command-string splitting, no quoting, globbing or
 `$VARIABLE` expansion. The environment Map is the **complete** environment of
 the child; an empty Map means an empty environment, and nothing is inherited.
-To pass entries through, copy them deliberately from `process.environment()`.
+To pass entries through, start from `Commands.environment(process.environment())`.
 `workingDirectory` is `null` for the grant's default directory.
 
 A description is only data. It carries no authority and can be reused by any
@@ -579,7 +708,9 @@ confinement never sandboxes an external program.
 Examples: [`external-command.protos`](../../../protos/examples/io/external-command.protos),
 [`byte-pipeline.protos`](../../../protos/examples/io/byte-pipeline.protos) and the
 [external commands lesson](../../../protos/tutorials/12-system-resources/09-external-commands.protos)
-(all need `--allow-execution`).
+(all need `--allow-execution`). The
+[`save-output` script](../../../protos/examples/scripts/save-output.protos) captures the
+output of any program and saves it in a file.
 
 ## Composing layers
 
