@@ -17,6 +17,14 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.10
+
+- Source modules are entered with the same argument header as functions, so
+  the first compilation of a loop at the top level of a file is no longer
+  discarded.
+- Compiled code that reads or assigns module variables no longer includes the
+  general lookup for a missing variable until a program needs it.
+
 ## 0.5.9
 
 - Implement D322-C. `std:text` adds `decimal`, `integer` and `precedes`: the decimal text of an Integer, the Integer of a decimal text and the Unicode scalar order of two Strings.

@@ -34,6 +34,7 @@ import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.object.DynamicObject;
+import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 
 /**
@@ -63,6 +64,9 @@ import com.oracle.truffle.api.strings.TruffleString;
  * presence is checked per execution. Published Closure activations and PIC
  * misses take {@link #selectGeneric}, a selection over the same module
  * storage.
+ *
+ * <p>The cached specializations profile the absent path, so compiled code contains no
+ * lexical selection until a site has needed it.
  *
  * <p>PLAT084-C: those identity caches retain the module context and store
  * through their location, so they are confined to single-context mode.
@@ -102,8 +106,11 @@ abstract class ProtosExperimentalWriteGlobalNode extends Node {
                     ProtosObjectValue cachedContext,
             @Cached("ownLocationOrNull(cachedContext, name)")
                     ProtosModuleBindingLocation location,
-            @Exclusive @Cached DynamicObject.GetNode getNode) {
+            @Exclusive @Cached DynamicObject.GetNode getNode,
+            @Bind Node node,
+            @Exclusive @Cached InlinedBranchProfile absentProfile) {
         if (!location.isPresent(getNode)) {
+            absentProfile.enter(node);
             return selectLexically(frame.getArguments(), name);
         }
         return location;
@@ -128,8 +135,11 @@ abstract class ProtosExperimentalWriteGlobalNode extends Node {
                     ProtosClosureValue cachedClosure,
             @Cached("locationOrNull(cachedClosure, name, lexicalDepth)")
                     ProtosModuleBindingLocation location,
-            @Exclusive @Cached DynamicObject.GetNode getNode) {
+            @Exclusive @Cached DynamicObject.GetNode getNode,
+            @Bind Node node,
+            @Exclusive @Cached InlinedBranchProfile absentProfile) {
         if (!location.isPresent(getNode)) {
+            absentProfile.enter(node);
             return selectLexically(frame.getArguments(), name);
         }
         return location;
@@ -141,10 +151,13 @@ abstract class ProtosExperimentalWriteGlobalNode extends Node {
             TruffleString name,
             int lexicalDepth,
             @Cached("internedKey(name)") String key,
-            @Exclusive @Cached DynamicObject.GetNode getNode) {
+            @Exclusive @Cached DynamicObject.GetNode getNode,
+            @Bind Node node,
+            @Exclusive @Cached InlinedBranchProfile absentProfile) {
         Object[] arguments = frame.getArguments();
         return selectInStorageOrLexically(
-                ownModuleContextOrNull(arguments), key, getNode, arguments, name);
+                ownModuleContextOrNull(arguments), key, getNode, arguments, name,
+                node, absentProfile);
     }
 
     @Specialization(excludeForUncached = true, guards = "lexicalDepth >= 1")
@@ -153,13 +166,15 @@ abstract class ProtosExperimentalWriteGlobalNode extends Node {
             TruffleString name,
             int lexicalDepth,
             @Cached("internedKey(name)") String key,
-            @Exclusive @Cached DynamicObject.GetNode getNode) {
+            @Exclusive @Cached DynamicObject.GetNode getNode,
+            @Bind Node node,
+            @Exclusive @Cached InlinedBranchProfile absentProfile) {
         Object[] arguments = frame.getArguments();
         ProtosLexicalEnvironment module =
                 ProtosExperimentalReadGlobalNode.capturedModuleOrNull(arguments, lexicalDepth);
         return selectInStorageOrLexically(
                 module == null ? null : module.materializedContextOrNullForRuntime(),
-                key, getNode, arguments, name);
+                key, getNode, arguments, name, node, absentProfile);
     }
 
     private static Object selectInStorageOrLexically(
@@ -167,7 +182,9 @@ abstract class ProtosExperimentalWriteGlobalNode extends Node {
             String key,
             DynamicObject.GetNode getNode,
             Object[] arguments,
-            TruffleString name) {
+            TruffleString name,
+            Node node,
+            InlinedBranchProfile absentProfile) {
         DynamicObject store =
                 context == null ? null : ProtosModuleBindingLocation.mapBackedStorageOrNull(context);
         ProtosModuleBindingLocation location =
@@ -176,6 +193,7 @@ abstract class ProtosExperimentalWriteGlobalNode extends Node {
                         : ProtosModuleBindingLocation.presentInStorageOrNull(
                                 context, store, key, getNode);
         if (location == null) {
+            absentProfile.enter(node);
             return selectLexically(arguments, name);
         }
         return location;

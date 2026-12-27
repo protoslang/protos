@@ -36,6 +36,7 @@ import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.object.DynamicObject;
+import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 
 /**
@@ -74,6 +75,10 @@ import com.oracle.truffle.api.strings.TruffleString;
  * {@link #readCapturedShared}, which cache only the interned name and the
  * {@code DynamicObject} access node and read the actual current module storage
  * of the invocation.
+ *
+ * <p>The cached specializations profile the absent path. While a site has always found its
+ * binding, compiled code contains no call to the general lookup, whose result and effects
+ * would otherwise merge into every following operation.
  *
  * <p>{@code candidate} is true when the site was classified {@code
  * Candidate}: the module statically declares the name but establishment is
@@ -123,9 +128,12 @@ abstract class ProtosExperimentalReadGlobalNode extends Node {
                     ProtosObjectValue cachedContext,
             @Cached("ownLocationOrNull(cachedContext, name)")
                     ProtosModuleBindingLocation location,
-            @Exclusive @Cached DynamicObject.GetNode getNode) {
+            @Exclusive @Cached DynamicObject.GetNode getNode,
+            @Bind Node node,
+            @Exclusive @Cached InlinedBranchProfile absentProfile) {
         Object value = location.readOrNull(getNode);
         if (value == null) {
+            absentProfile.enter(node);
             return readModuleBinding(frame.getArguments(), name, lexicalDepth, candidate);
         }
         return value;
@@ -152,9 +160,12 @@ abstract class ProtosExperimentalReadGlobalNode extends Node {
                     ProtosClosureValue cachedClosure,
             @Cached("locationOrNull(cachedClosure, name, lexicalDepth)")
                     ProtosModuleBindingLocation location,
-            @Exclusive @Cached DynamicObject.GetNode getNode) {
+            @Exclusive @Cached DynamicObject.GetNode getNode,
+            @Bind Node node,
+            @Exclusive @Cached InlinedBranchProfile absentProfile) {
         Object value = location.readOrNull(getNode);
         if (value == null) {
+            absentProfile.enter(node);
             return readModuleBinding(frame.getArguments(), name, lexicalDepth, candidate);
         }
         return value;
@@ -172,11 +183,13 @@ abstract class ProtosExperimentalReadGlobalNode extends Node {
             int lexicalDepth,
             boolean candidate,
             @Cached("internedKey(name)") String key,
-            @Exclusive @Cached DynamicObject.GetNode getNode) {
+            @Exclusive @Cached DynamicObject.GetNode getNode,
+            @Bind Node node,
+            @Exclusive @Cached InlinedBranchProfile absentProfile) {
         Object[] arguments = frame.getArguments();
         return readStorageOrModuleBinding(
                 ownModuleContextOrNull(arguments), key, getNode,
-                arguments, name, lexicalDepth, candidate);
+                arguments, name, lexicalDepth, candidate, node, absentProfile);
     }
 
     /*
@@ -191,12 +204,14 @@ abstract class ProtosExperimentalReadGlobalNode extends Node {
             int lexicalDepth,
             boolean candidate,
             @Cached("internedKey(name)") String key,
-            @Exclusive @Cached DynamicObject.GetNode getNode) {
+            @Exclusive @Cached DynamicObject.GetNode getNode,
+            @Bind Node node,
+            @Exclusive @Cached InlinedBranchProfile absentProfile) {
         Object[] arguments = frame.getArguments();
         ProtosLexicalEnvironment module = capturedModuleOrNull(arguments, lexicalDepth);
         return readStorageOrModuleBinding(
                 module == null ? null : module.materializedContextOrNullForRuntime(),
-                key, getNode, arguments, name, lexicalDepth, candidate);
+                key, getNode, arguments, name, lexicalDepth, candidate, node, absentProfile);
     }
 
     /*
@@ -243,7 +258,9 @@ abstract class ProtosExperimentalReadGlobalNode extends Node {
             Object[] arguments,
             TruffleString name,
             int lexicalDepth,
-            boolean candidate) {
+            boolean candidate,
+            Node node,
+            InlinedBranchProfile absentProfile) {
         DynamicObject store =
                 context == null ? null : ProtosModuleBindingLocation.mapBackedStorageOrNull(context);
         if (store != null) {
@@ -252,6 +269,7 @@ abstract class ProtosExperimentalReadGlobalNode extends Node {
                 return value;
             }
         }
+        absentProfile.enter(node);
         return readModuleBinding(arguments, name, lexicalDepth, candidate);
     }
 
