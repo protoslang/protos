@@ -17,6 +17,15 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.16
+
+- Large `while` loops no longer lose their compiled code while they run. Truffle
+  could reject the compiled loop and compile it again, which added about 3
+  seconds to many parses of a 10 MB JSON text. The interpreter now clears
+  the unused operand slots at the end of each iteration of a large loop. Small
+  loops do not change. This is a workaround until
+  [oracle/graal#15456](https://github.com/oracle/graal/issues/15456) is resolved.
+
 ## 0.5.15
 
 - **PERF097.** Split the regular expression matcher into smaller functions, so compiled code is used sooner. The first 1,000 matches of a path pattern take about 0.9 s instead of 1.35 s on Native; repeated matches take the same time.
