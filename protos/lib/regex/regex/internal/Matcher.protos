@@ -486,51 +486,142 @@ create: (sized, accumulators, unionAll, contains, isLineTerminator) => {
                 result
             }
 
+            // The thread that `follow` advances. Each phase is its own function
+            // because small functions start running compiled code sooner.
+            marker: -1
+            counters: null
+            captures: null
+
+            // Phase 0 enters a node. Every phase answers the next state, or -1
+            // when the thread stops here.
+            enterNode: (state, at) => {
+                node: nodes[at]
+                code: codes[at]
+                next: -1
+                if(code == setCode) {
+                    if((position < size) && contains(node.ranges, current)) {
+                        // Consuming input ends the freshness of every
+                        // active iteration.
+                        add(following, { state: state + 1; marker: -1; counters: counters; captures: captures })
+                    }
+                }
+                if(code == assertCode) {
+                    if(holds(kinds[at])) {
+                        next = state + 1
+                    }
+                }
+                if(code == alternateCode) {
+                    items: node.items
+                    item: items.size() - 1
+                    while(item > 0) {
+                        push(3 * items[item], marker, counters, captures)
+                        item = item - 1
+                    }
+                    next = 3 * items[0]
+                }
+                if(code == captureCode) {
+                    captures = replaced(captures, 2 * node.group, position)
+                    next = 3 * node.item
+                }
+                if(code == repeatCode) {
+                    // The single mandatory iteration of `{1}`.
+                    marker = iterationMarker(at, marker)
+                    next = 3 * node.item
+                }
+                next
+            }
+
+            // Phase 1 completes the node `at` within its parent.
+            leaveNode: (state, at) => {
+                next: -1
+                parent: parents[at]
+                owner: nodes[parent]
+                kind: codes[parent]
+                if(kind == captureCode) {
+                    captures = replaced(captures, 2 * owner.group + 1, position)
+                    next = 3 * parent + 1
+                }
+                if(kind == repeatCode) {
+                    // One iteration of `parent` is complete.
+                    empty: (marker != -1) && (depths[marker] <= depths[parent])
+                    if(marker == parent) {
+                        marker = -1
+                    }
+                    next = 3 * parent + 2
+                    slot: counterSlots[parent]
+                    if(slot == -1) {
+                        // `?` and `{1}` always exit; `*` and `+` loop
+                        // back unless the optional iteration was empty.
+                        if(((owner.max !== null) && (owner.max == 1)) || empty) {
+                            next = 3 * parent + 1
+                        }
+                    } else {
+                        count: counters[slot]
+                        if(empty && (count >= owner.min)) {
+                            counters = replaced(counters, slot, 0)
+                            next = 3 * parent + 1
+                        } else {
+                            reached: count + 1
+                            if((consumers[owner.item] == false) && (reached < owner.min)) {
+                                reached = owner.min
+                            }
+                            if((owner.max === null) && (reached > owner.min)) {
+                                reached = owner.min
+                            }
+                            counters = replaced(counters, slot, reached)
+                        }
+                    }
+                }
+                next
+            }
+
+            // Phase 2 decides whether a repeat iterates again or exits.
+            decideRepeat: (state, at) => {
+                node: nodes[at]
+                next: -1
+                // Counters are reset to 0 whenever a repeat exits.
+                slot: counterSlots[at]
+                canIterate: true
+                canExit: true
+                exitCounters: counters
+                if(slot >= 0) {
+                    count: counters[slot]
+                    canIterate = (node.max === null) || (count < node.max)
+                    canExit = count >= node.min
+                    if(canExit) {
+                        exitCounters = replaced(counters, slot, 0)
+                    }
+                }
+                if(canIterate && (node.greedy || !canExit)) {
+                    if(canExit) {
+                        push(state - 1, marker, exitCounters, captures)
+                    }
+                    marker = iterationMarker(at, marker)
+                    next = 3 * node.item
+                } else {
+                    if(canIterate) {
+                        push(3 * node.item, iterationMarker(at, marker), counters, captures)
+                    }
+                    counters = exitCounters
+                    next = state - 1
+                }
+                next
+            }
+
             // Advances one thread until it consumes the current scalar, ends,
             // or reaches a known identity. Lower-priority branches are pushed
             // in reverse order, so the preferred one is explored first.
             follow: (firstState, firstMarker, firstCounters, firstCaptures) => {
                 state: targets[firstState]
-                marker: firstMarker
-                counters: firstCounters
-                captures: firstCaptures
+                marker = firstMarker
+                counters = firstCounters
+                captures = firstCaptures
                 while((state >= 0) && firstVisit(state, marker, counters)) {
                     at: state.div(3)
                     phase: state % 3
-                    node: nodes[at]
-                    code: codes[at]
                     next: -1
                     if(phase == 0) {
-                        if(code == setCode) {
-                            if((position < size) && contains(node.ranges, current)) {
-                                // Consuming input ends the freshness of every
-                                // active iteration.
-                                add(following, { state: state + 1; marker: -1; counters: counters; captures: captures })
-                            }
-                        }
-                        if(code == assertCode) {
-                            if(holds(kinds[at])) {
-                                next = state + 1
-                            }
-                        }
-                        if(code == alternateCode) {
-                            items: node.items
-                            item: items.size() - 1
-                            while(item > 0) {
-                                push(3 * items[item], marker, counters, captures)
-                                item = item - 1
-                            }
-                            next = 3 * items[0]
-                        }
-                        if(code == captureCode) {
-                            captures = replaced(captures, 2 * node.group, position)
-                            next = 3 * node.item
-                        }
-                        if(code == repeatCode) {
-                            // The single mandatory iteration of `{1}`.
-                            marker = iterationMarker(at, marker)
-                            next = 3 * node.item
-                        }
+                        next = enterNode(state, at)
                     }
                     if((phase == 1) && (at == root)) {
                         if((toEnd == false) || (position == size)) {
@@ -540,72 +631,10 @@ create: (sized, accumulators, unionAll, contains, isLineTerminator) => {
                         }
                     }
                     if((phase == 1) && (at != root)) {
-                        parent: parents[at]
-                        owner: nodes[parent]
-                        kind: codes[parent]
-                        if(kind == captureCode) {
-                            captures = replaced(captures, 2 * owner.group + 1, position)
-                            next = 3 * parent + 1
-                        }
-                        if(kind == repeatCode) {
-                            // One iteration of `parent` is complete.
-                            empty: (marker != -1) && (depths[marker] <= depths[parent])
-                            if(marker == parent) {
-                                marker = -1
-                            }
-                            next = 3 * parent + 2
-                            slot: counterSlots[parent]
-                            if(slot == -1) {
-                                // `?` and `{1}` always exit; `*` and `+` loop
-                                // back unless the optional iteration was empty.
-                                if(((owner.max !== null) && (owner.max == 1)) || empty) {
-                                    next = 3 * parent + 1
-                                }
-                            } else {
-                                count: counters[slot]
-                                if(empty && (count >= owner.min)) {
-                                    counters = replaced(counters, slot, 0)
-                                    next = 3 * parent + 1
-                                } else {
-                                    reached: count + 1
-                                    if((consumers[owner.item] == false) && (reached < owner.min)) {
-                                        reached = owner.min
-                                    }
-                                    if((owner.max === null) && (reached > owner.min)) {
-                                        reached = owner.min
-                                    }
-                                    counters = replaced(counters, slot, reached)
-                                }
-                            }
-                        }
+                        next = leaveNode(state, at)
                     }
                     if(phase == 2) {
-                        // Counters are reset to 0 whenever a repeat exits.
-                        slot: counterSlots[at]
-                        canIterate: true
-                        canExit: true
-                        exitCounters: counters
-                        if(slot >= 0) {
-                            count: counters[slot]
-                            canIterate = (node.max === null) || (count < node.max)
-                            canExit = count >= node.min
-                            if(canExit) {
-                                exitCounters = replaced(counters, slot, 0)
-                            }
-                        }
-                        if(canIterate && (node.greedy || !canExit)) {
-                            if(canExit) {
-                                push(state - 1, marker, exitCounters, captures)
-                            }
-                            marker = iterationMarker(at, marker)
-                            next = 3 * node.item
-                        } else {
-                            if(canIterate) {
-                                push(3 * node.item, iterationMarker(at, marker), counters, captures)
-                            }
-                            counters = exitCounters
-                            next = state - 1
-                        }
+                        next = decideRepeat(state, at)
                     }
                     state = next
                     if(next >= 0) {
@@ -626,7 +655,8 @@ create: (sized, accumulators, unionAll, contains, isLineTerminator) => {
             }
 
             running: true
-            while(running) {
+            // Runs every thread at one position and moves to the next one.
+            advance: () => {
                 if((startRanges !== null) && !anchored && (best === null) && (countOf(pending) == 0)) {
                     while((position < size) && !contains(startRanges, scalars[position])) {
                         position = position + 1
@@ -663,6 +693,9 @@ create: (sized, accumulators, unionAll, contains, isLineTerminator) => {
                 pending = consumed
                 position = position + 1
                 running = (countOf(pending) > 0) || ((best === null) && !anchored && (position <= size))
+            }
+            while(running) {
+                advance()
             }
             clear(pending)
             workspace.generation = generation
