@@ -17,6 +17,15 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.27
+
+- `Bytes` has the new message `addRange(source, start, end)`. It appends the
+  octets of `source` at `[start, end)` and answers the receiver.
+- `slice`, `split`, `splitFirst`, `lines` and `trim` of `std:text` copy each
+  range of text in one operation. Their results do not change.
+- The Standard Library uses `addRange` in place of its own loops that copied
+  octets one by one, including the reads of whole files in `std:io/files`.
+
 ## 0.5.26
 
 - `I230`: the directory file limit and the generators of the TOML and Markdown
