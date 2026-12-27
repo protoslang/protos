@@ -52,9 +52,21 @@ files: CommandLine.positional(
 
 `key` is a non-empty String. An option takes either no value
 (`minValues: 0, maxValues: 0`) or exactly one (`minValues: 1, maxValues: 1`);
-`minOccurrences` is `0` or `1`, and a bounded `maxOccurrences` is `1`. Invalid
-values signal an `Error`. A misspelled or unknown label also signals an
-`Error`, before the call runs.
+`minOccurrences` is `0` or `1`, and a bounded `maxOccurrences` is `1`.
+
+These names are admitted, without the leading dashes:
+
+| Name | Rule |
+|---|---|
+| `long`, and the `name` of a command | An ASCII letter followed by any number of ASCII letters, digits or `-` |
+| `short` | One ASCII letter or digit |
+
+So `dry-run` is a valid long name, but `dry_run`, `2nd` and `--jobs` are not.
+
+An invalid value signals an `Error` whose `message` gives the reason, for example
+`option jobs: short "jj" must be one ASCII letter or digit`. The text is for people
+and can change. A misspelled or unknown label also signals an `Error`, before the
+call runs, without that message.
 
 Each call answers a fresh, frozen canonical record: an option has the slots
 `kind` (`"option"`), `key`, `long`, `short`, `minValues`, `maxValues`,
@@ -94,7 +106,8 @@ The same descriptor may appear in different branches; that is not a cycle,
 and each appearance is normalized independently, so the canonical results are
 not guaranteed to share identity. Cycle detection follows only the active
 traversal path: a descriptor that reappears inside its own subtree signals an
-`Error`. Very deep trees are traversed without growing the execution stack. Later
+`Error`. As with `option`, the `message` of the `Error` gives the reason. Very deep
+trees are traversed without growing the execution stack. Later
 changes to your descriptor objects do not affect the result.
 
 ## Migrating from single-descriptor calls

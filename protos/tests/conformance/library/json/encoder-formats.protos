@@ -1,0 +1,124 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! Name order and indentation of JSON.encode (D323-B).
+Assertions: import("std:test/assertions")
+Test: import("std:test/test")
+JSON: import("std:json/json")
+
+rejects: (body) => {
+    error: Assertions.signals(Error, body)
+    Assertions.require(error.parent() === Error)
+}
+
+document: () => {
+    JSON.object(
+        "b", JSON.array(JSON.number(1, 0), JSON.object("d", JSON.nullValue(), "c", JSON.boolean(true))),
+        "a", JSON.string("é\n")
+    )
+}
+
+compact: "{\"b\":[1,{\"d\":null,\"c\":true}],\"a\":\"é\\u000a\"}"
+sorted: "{\"a\":\"é\\u000a\",\"b\":[1,{\"c\":true,\"d\":null}]}"
+
+tests: [
+    Test("the defaults are the compact form", () => {
+        Assertions.require(JSON.encode(document()) == compact)
+        Assertions.require(JSON.encode(document(), sortNames: false, indent: null) == compact)
+        Assertions.require(JSON.encode(document(), sortNames: false) == compact)
+        Assertions.require(JSON.encode(document(), indent: null) == compact)
+    }),
+    Test("names are sorted at every level and the tree does not change", () => {
+        tree: document()
+        Assertions.require(JSON.encode(tree, sortNames: true) == sorted)
+        Assertions.require(JSON.encode(tree) == compact)
+    }),
+    Test("names are sorted by Unicode scalar", () => {
+        // In UTF-16 order U+1F600 would come before U+FFFD.
+        tree: JSON.object(
+            "\u{1F600}", JSON.number(6, 0),
+            "\u{FFFD}", JSON.number(5, 0),
+            "é", JSON.number(4, 0),
+            "ab", JSON.number(3, 0),
+            "a", JSON.number(2, 0),
+            "B", JSON.number(1, 0),
+            "", JSON.number(0, 0)
+        )
+        Assertions.require(JSON.encode(tree, sortNames: true) ==
+            "{\"\":0,\"B\":1,\"a\":2,\"ab\":3,\"é\":4,\"\u{FFFD}\":5,\"\u{1F600}\":6}")
+    }),
+    Test("arrays keep their order", () => {
+        tree: JSON.array(JSON.string("b"), JSON.string("a"))
+        Assertions.require(JSON.encode(tree, sortNames: true) == "[\"b\",\"a\"]")
+    }),
+    Test("each member and element has its own indented line", () => {
+        Assertions.require(JSON.encode(document(), indent: 2) ==
+            "{\n" +
+            "  \"b\": [\n" +
+            "    1,\n" +
+            "    {\n" +
+            "      \"d\": null,\n" +
+            "      \"c\": true\n" +
+            "    }\n" +
+            "  ],\n" +
+            "  \"a\": \"é\\u000a\"\n" +
+            "}")
+    }),
+    Test("the width applies to each level", () => {
+        tree: JSON.array(JSON.array(JSON.number(1, 0)))
+        Assertions.require(JSON.encode(tree, indent: 1) == "[\n [\n  1\n ]\n]")
+        Assertions.require(JSON.encode(tree, indent: 3) == "[\n   [\n      1\n   ]\n]")
+    }),
+    Test("both options combine", () => {
+        tree: JSON.object("b", JSON.nullValue(), "a", JSON.number(15, -1))
+        Assertions.require(JSON.encode(tree, sortNames: true, indent: 2) ==
+            "{\n  \"a\": 15e-1,\n  \"b\": null\n}")
+    }),
+    Test("empty arrays, empty objects and scalars take no lines", () => {
+        Assertions.require(JSON.encode(JSON.array(), indent: 2) == "[]")
+        Assertions.require(JSON.encode(JSON.object(), sortNames: true, indent: 2) == "{}")
+        Assertions.require(JSON.encode(JSON.string("x"), indent: 2) == "\"x\"")
+        tree: JSON.object("a", JSON.array(), "b", JSON.object())
+        Assertions.require(JSON.encode(tree, indent: 2) == "{\n  \"a\": [],\n  \"b\": {}\n}")
+    }),
+    Test("formatted text parses to the same tree", () => {
+        text: JSON.encode(document(), sortNames: true, indent: 2)
+        Assertions.require(JSON.encode(JSON.parse(text)) == sorted)
+    }),
+    Test("invalid options are rejected", () => {
+        node: JSON.nullValue()
+        for(value in [null, 0, 1, "true", [], {}]) {
+            rejects(() => { JSON.encode(node, sortNames: value) })
+        }
+        for(value in [0, -1, 2.0, "  ", true, false, [], {}]) {
+            rejects(() => { JSON.encode(node, indent: value) })
+        }
+        null
+    }),
+    Test("invalid and cyclic nodes are rejected in every form", () => {
+        cyclic: JSON.object("a", JSON.nullValue())
+        cyclic.value["self"] = cyclic
+        wrongName: JSON.object("a", JSON.nullValue())
+        wrongName.value[1] = JSON.nullValue()
+        onlyWrongName: JSON.object()
+        onlyWrongName.value[1] = JSON.nullValue()
+        for(node in [cyclic, wrongName, onlyWrongName, { kind: "other"; value: null }]) {
+            rejects(() => { JSON.encode(node, sortNames: true) })
+            rejects(() => { JSON.encode(node, indent: 2) })
+        }
+        null
+    })
+]
+tests.freeze()

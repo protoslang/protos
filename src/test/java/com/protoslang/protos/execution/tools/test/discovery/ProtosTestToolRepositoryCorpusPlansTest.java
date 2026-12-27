@@ -41,7 +41,7 @@ final class ProtosTestToolRepositoryCorpusPlansTest {
     @Test
     void ordinaryLibraryPlansHaveExactExplicitMembership() throws Exception {
         assertPlan("protos/corpus/library/ffi", 1, "ffi/declarations-and-denial.protos", "ffi/declarations-and-denial.protos");
-        assertPlan("protos/corpus/library/uri", 3, "uri/parse.protos", "uri/resolve.protos");
+        assertPlan("protos/corpus/library/uri", 4, "uri/parse.protos", "uri/form.protos");
         assertPlan("protos/corpus/library/csv", 5, "csv/parse.protos", "csv/integration-and-scale.protos");
         assertPlan("protos/corpus/library/cli", 5, "cli/specification-and-result.protos", "cli/closure.protos");
         assertPlan("protos/corpus/library/math/integer", 4, "math/integer/gcd-lcm.protos", "math/integer/integrated-closure.protos");

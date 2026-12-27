@@ -60,7 +60,8 @@ load: (corpusId) => {
             Array(
             Array("parse.protos", "suite-native", "-"),
             Array("format.protos", "suite-native", "-"),
-            Array("resolve.protos", "suite-native", "-")
+            Array("resolve.protos", "suite-native", "-"),
+            Array("form.protos", "suite-native", "-")
             )
         )
         matched = true

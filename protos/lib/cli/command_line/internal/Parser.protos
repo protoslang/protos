@@ -16,6 +16,7 @@
 //! Private command-line parser implementation.
 
 Arrays: import("std:collections/array")
+Checks: import("./Checks.protos")
 
 parse: (specification, suppliedArguments) => {
     validateArray: (value) => {
@@ -32,12 +33,7 @@ parse: (specification, suppliedArguments) => {
         value
     }
 
-    specification.hasSlot("kind").ifFalse(() => {
-        fail()
-    })
-    (specification.slotValue("kind") == "command").ifFalse(() => {
-        fail()
-    })
+    Checks.command(specification)
 
     spec: specification
 

@@ -415,7 +415,8 @@ class ValidationImpactTest(unittest.TestCase):
             self.assertEqual(["source"], selected["library_validation"])
             self.assertEqual(["core", "library:source"], IMPACT.required_scopes(selected))
         self.assertEqual(["source"], IMPACT.library_closure(["source"]))
-        self.assertIn("source", IMPACT.library_closure(["text/base64url"]))
+        self.assertEqual(["auth/jwt", "source", "text", "text/base64url"],
+                         IMPACT.library_closure(["text/base64url"]))
         self.assertIn("source", IMPACT.LIBRARY_DEPENDENTS["collections"])
         self.assertIn("collections", IMPACT.SHARED_LIBRARIES)
         self.assertIsNone(IMPACT.library_owner("protos/lib/source-extra/module.protos"))

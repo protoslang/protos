@@ -19,6 +19,7 @@
 // URI is still untrusted data. HTML and HTTP apply their own admission rules.
 
 Uri: import("std:uri")
+Form: import("std:uri/form")
 Arrays: import("std:collections/array")
 
 base: Uri.parse("https://shop.example.com/catalog/pens/index.html?page=2")
@@ -46,6 +47,11 @@ for(target in resolved) {
 // https://shop.example.com/catalog/pens/index.html?page=3
 // https://cdn.example.com/logo.png
 // mailto:orders@example.com
+
+// Build the query of a search link from names and values.
+search: "/search?" + Form.encode([["q", "blue & red"], ["page", "1"]])
+print(Uri.format(Uri.resolve(base, Uri.parse(search))))
+// https://shop.example.com/search?q=blue+%26+red&page=1
 
 // Classify the results by their parsed components rather than by text.
 sameHost: Arrays.filter(resolved, (target) => {

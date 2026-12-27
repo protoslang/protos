@@ -1251,6 +1251,23 @@ public final class ProtosStandaloneHostedExecution {
                 public boolean matchesQuery(String captured, String query) {
                     return nativeEnvironmentNameMatches(captured, query);
                 }
+
+                /** One native map holds every name: creating it copies the host environment. */
+                @Override
+                public boolean hasDuplicateCapturedName(List<String> names) {
+                    Map<String, String> probe = new ProcessBuilder().environment();
+                    probe.clear();
+                    for (String name : names) {
+                        try {
+                            if (probe.put(name, "") != null) {
+                                return true;
+                            }
+                        } catch (IllegalArgumentException invalid) {
+                            // An invalid native name is the same as no other name.
+                        }
+                    }
+                    return false;
+                }
             };
 
     private static boolean nativeEnvironmentNameMatches(String captured, String query) {

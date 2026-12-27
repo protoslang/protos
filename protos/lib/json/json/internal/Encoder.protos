@@ -15,8 +15,56 @@
 
 //! Private JSON encoder implementation.
 
-encode: (root) => {
+// Answers a function that lists the names of an object in Unicode scalar
+// order. The modules are imported here because most programs never sort.
+nameOrder: () => {
+    Arrays: import("std:collections/array")
+    Text: import("std:text")
+
+    (members) => {
+        // The buffer doubles, because appending one item copies the Array.
+        names: [null]
+        count: 0
+        members.each((name, child) => {
+            if(count == names.size()) {
+                names = Array(...names, ...names)
+            }
+            names[count] = name
+            count = count + 1
+        })
+        Arrays.sort(Arrays.take(names, count), (left, right) => Text.precedes(left, right))
+    }
+}
+
+encode: (root, sortNames: false, indent: null) => {
+    ((sortNames === true) || (sortNames === false)).ifFalse(() => {
+        Error().signal()
+    })
+    if(indent !== null) {
+        (Integer.recognizes(indent) && (indent > 0)).ifFalse(() => {
+            Error().signal()
+        })
+    }
+
+    orderedNames: null
+    if(sortNames) {
+        orderedNames = nameOrder()
+    }
+
     output: Encoding.UTF8.encode("")
+    depth: 0
+
+    // Starts a line at the current depth. The compact form has no lines.
+    breakLine: () => {
+        if(indent !== null) {
+            output.add(10)
+            spaces: depth * indent
+            while(spaces > 0) {
+                output.add(32)
+                spaces = spaces - 1
+            }
+        }
+    }
 
     emitAsciiText: (text) => {
         for(octet in Encoding.UTF8.encode(text)) {
@@ -104,6 +152,22 @@ encode: (root) => {
         })
     }
 
+    emitName: (name, first) => {
+        String.recognizes(name).ifFalse(() => {
+            Error().signal()
+        })
+
+        if(!first) {
+            output.add(44)
+        }
+        breakLine()
+        emitString(name)
+        output.add(58)
+        if(indent !== null) {
+            output.add(32)
+        }
+    }
+
     active: IdentityMap()
     visit: null
 
@@ -165,13 +229,19 @@ encode: (root) => {
             active[node] = true
 
             output.add(91)
+            depth = depth + 1
             first: true
             for(child in value) {
                 first.ifFalse(() => {
                     output.add(44)
                 })
+                breakLine()
                 visit(child)
                 first = false
+            }
+            depth = depth - 1
+            if(!first) {
+                breakLine()
             }
             output.add(93)
 
@@ -186,20 +256,25 @@ encode: (root) => {
             active[node] = true
 
             output.add(123)
+            depth = depth + 1
             first: true
-            value.each((name, child) => {
-                String.recognizes(name).ifFalse(() => {
-                    Error().signal()
+            if(sortNames) {
+                for(name in orderedNames(value)) {
+                    emitName(name, first)
+                    visit(value[name])
+                    first = false
+                }
+            } else {
+                value.each((name, child) => {
+                    emitName(name, first)
+                    visit(child)
+                    first = false
                 })
-
-                first.ifFalse(() => {
-                    output.add(44)
-                })
-                emitString(name)
-                output.add(58)
-                visit(child)
-                first = false
-            })
+            }
+            depth = depth - 1
+            if(!first) {
+                breakLine()
+            }
             output.add(125)
 
             active.remove(node)

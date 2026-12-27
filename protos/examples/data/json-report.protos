@@ -58,6 +58,14 @@ report: JSON.object(
 text: JSON.encode(report)
 print(text)
 
+// For people, or for a file under version control: sorted names, two spaces for
+// each level.
+print(JSON.encode(report.value["totals"], sortNames: true, indent: 2))
+// {
+//   "orders": 86,
+//   "revenue": 254049e-2
+// }
+
 // The encoded text parses back to an equal semantic tree.
 parsed: JSON.parse(text)
 revenue: parsed.value["totals"].value["revenue"].value

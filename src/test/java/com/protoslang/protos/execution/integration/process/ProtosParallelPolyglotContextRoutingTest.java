@@ -31,6 +31,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -68,6 +70,79 @@ final class ProtosParallelPolyglotContextRoutingTest {
             assertEquals(
                     ProtosProcessRuntime.LifecycleState.TERMINATED,
                     process.lifecycleState());
+            assertTrue(hosted.isClosedForTesting());
+        }
+    }
+
+    /**
+     * BUG075: with every carrier occupied by a waiting outer P, a nested P can only run on a thread
+     * that is already entered in the Process Context.
+     */
+    @Test
+    void nestedPRunsOnACarrierThatWaitsForIt() throws Exception {
+        ProtosPrelude prelude =
+                new ProtosCoreBootstrap().bootstrap(Path.of("protos", "lib", "core"));
+        ProtosProcessRuntime process =
+                new ProtosProcessRuntime(prelude.actorRefPrototypeForRuntime());
+
+        try (ProtosPolyglotRuntimeHost host = ProtosPolyglotRuntimeHost.open()) {
+            ProtosPolyglotProcessContext hosted =
+                    host.hostProcess(
+                            process,
+                            InputStream.nullInputStream(),
+                            OutputStream.nullOutputStream(),
+                            OutputStream.nullOutputStream());
+            ProtosActor actor = process.rootActorForRuntime();
+            ProtosActivation caller =
+                    prelude.newModuleActivation(
+                            actor.moduleState(),
+                            null,
+                            prelude.newExecutionContext(),
+                            actor.executionDomain());
+            int carriers = ProtosParallelRuntime.configuredCarrierLimit();
+            CountDownLatch occupied = new CountDownLatch(carriers);
+            CountDownLatch release = new CountDownLatch(1);
+            caller.context()
+                    .createLocalSlot(
+                            "occupyCarrier",
+                            ProtosClosureValue.externalClosure(
+                                    (activation, arguments) -> {
+                                        occupied.countDown();
+                                        await(release);
+                                        return ProtosNullValue.INSTANCE;
+                                    }));
+            caller.context()
+                    .createLocalSlot(
+                            "nestedWorker",
+                            ProtosClosureValue.externalClosure(
+                                    (activation, arguments) -> Long.valueOf(73)));
+
+            List<ProtosFutureValue> outers = new ArrayList<>();
+            try {
+                for (int index = 0; index < carriers; index++) {
+                    outers.add(
+                            (ProtosFutureValue)
+                                    eval(
+                                            hosted,
+                                            caller,
+                                            "((occupy, worker) => { occupy(); worker.parallel().value() })"
+                                                    + ".parallel(occupyCarrier, nestedWorker)"));
+                }
+                assertTrue(
+                        occupied.await(30, TimeUnit.SECONDS),
+                        "the outer P computations must occupy every carrier");
+            } finally {
+                release.countDown();
+            }
+            for (ProtosFutureValue outer : outers) {
+                awaitResolved(outer, caller);
+                assertEquals(
+                        "73",
+                        com.protoslang.protos.runtime.ProtosNumericValueSupport.integerDecimalText(
+                                outer.resolvedValue().orElseThrow()));
+            }
+
+            assertTrue(process.requestTerminationForRuntime());
             assertTrue(hosted.isClosedForTesting());
         }
     }

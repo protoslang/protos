@@ -93,6 +93,7 @@ library/json/parser-number-errors.protos	suite-native	-
 library/json/parser-unicode-errors.protos	suite-native	-
 library/json/encoder-positive.protos	suite-native	-
 library/json/encoder-errors.protos	suite-native	-
+library/json/encoder-formats.protos	suite-native	-
 library/json/event-parser-positive.protos	suite-native	-
 library/json/event-parser-errors.protos	suite-native	-
 library/json/event-writer-positive.protos	suite-native	-
@@ -192,6 +193,7 @@ object/local-slot-mutation.protos	suite-native	-
 object/composition.protos	suite-native	-
 object/construction-body-control.protos	suite-native	-
 library/text/TextTest.protos	suite-native	-
+library/text/base64.protos	suite-native	-
 library/text/GraphemesTest.protos	suite-native	-
 library/text/one-shot-and-wrappers.protos	suite-native	-
 library/text/encoding-errors.protos	suite-native	-
