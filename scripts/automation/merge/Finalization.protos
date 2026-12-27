@@ -1,0 +1,974 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! The metadata commit that finalizes a Pull Request, like the module
+//! tools/merge_metadata/finalize.py, which describes its contents and its use.
+//! Everything is calculated from immutable Git objects.
+
+Arrays: import("std:collections/array")
+ISO8601: import("std:datetime/iso8601")
+Instant: import("std:datetime/instant")
+Regex: import("std:regex/regex")
+Text: import("std:text")
+
+Candidate: import("../release/ReleaseCandidate.protos")
+Changelog: import("../release/Changelog.protos")
+Command: import("../common/Command.protos")
+Failures: import("../common/Failures.protos")
+Projection: import("../common/Projection.protos")
+ReleaseIdentity: import("../release/ReleaseIdentity.protos")
+Texts: import("../common/Texts.protos")
+Versions: import("../common/Versions.protos")
+
+pomPath: "pom.xml"
+implementation: Changelog.layouts["implementation"]
+specification: Changelog.layouts["specification"]
+/// The directories of the pending fragments and of the archives.
+pendingDirectories: [implementation.pending, specification.pending]
+archiveDirectory: "spec/changelog"
+archiveDirectories: ["changelog", archiveDirectory]
+
+implementationArchiveLink: Regex.compileWithFlags(
+    "^- \\[[0-9]+\\.[0-9]+\\.x\\]\\(changelog/CHANGELOG-[0-9]+\\.[0-9]+\\.md\\)$",
+    "m"
+)
+specificationArchiveLink: Regex.compileWithFlags(
+    "^- \\[[^\\]]+\\]\\(changelog/PROTOS_SPEC_CHANGELOG-[^)]+\\.md\\)$",
+    "m"
+)
+
+// The request for a new minor series and its approval by the owner. Each file has
+// one line with the first version of the series.
+seriesRequest: implementation.pending + "/NEXT_SERIES"
+seriesApproval: "tools/merge_metadata/approved_series.txt"
+seriesPattern: Regex.compile("((?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.0)\\n")
+
+snapshotSuffix: "-SNAPSHOT"
+archiveBlock: 100
+regularMode: "100644"
+
+// The identity of the prospective commits, which are never published. Their dates
+// are that of the substantive head, so that they depend only on their inputs.
+prospectiveName: "Protos integration validation"
+prospectiveEmail: "integration-validation@protos.invalid"
+
+// Obsolete introductions, which are replaced once.
+implementationMigration: {
+    old: "Since GITHUB028, changes record their entries as independent fragments in\n" +
+        "[`changelog/pending/`](changelog/pending/README.md). Fragments are consolidated\n" +
+        "into a section of this file by an explicit release-maintenance step, normally\n" +
+        "during release preparation, so the newest changes may still be pending there.\n"
+    new: "Changes record their entries as independent fragments in\n" +
+        "[`changelog/pending/`](changelog/pending/README.md). Since GITHUB034, every\n" +
+        "integrated Pull Request is finalized immediately before integration: the\n" +
+        "root Maven PATCH version is incremented once and the Pull Request's fragments\n" +
+        "are consolidated into exactly one new section of this file named after that\n" +
+        "version. Versions opened under the earlier release-cycle policy may have no\n" +
+        "section of their own.\n"
+}
+specificationMigration: {
+    old: "Since GITHUB028, a normative change records its entry as an independent\n" +
+        "fragment in [`changelog/pending/`](changelog/pending/README.md), in the same\n" +
+        "commit as the normative edits. A consolidated revision collects all such\n" +
+        "changes since the preceding one and is normally assigned during release\n" +
+        "preparation. "
+    new: "A normative change records its entry as an independent fragment in\n" +
+        "[`changelog/pending/`](changelog/pending/README.md), in the same commit as\n" +
+        "the normative edits. Since GITHUB034, the pending normative fragments of a\n" +
+        "Pull Request are consolidated into exactly one new revision when that Pull\n" +
+        "Request is finalized immediately before integration; a Pull Request without\n" +
+        "normative fragments does not advance the revision. Completed\n" +
+        "hundred-revision blocks are archived by the same finalization.\n"
+}
+
+require: Failures.checker("")
+
+// Answers the numbers of a version.
+versionKey: (version) => {
+    numbers: version
+    if(Text.endsWith(version, snapshotSuffix)) {
+        numbers = Text.slice(version, 0, version.size() - snapshotSuffix.size())
+    }
+    Arrays.map(Text.split(numbers, "."), Command.integer)
+}
+precedes: (left, right) => { Versions.numbersPrecede(left, right, 0) }
+sameNumbers: (left, right) => { !precedes(left, right) && !precedes(right, left) }
+
+/// Answers the public version of a snapshot.
+publicVersion: (snapshot) => { Text.slice(snapshot, 0, snapshot.size() - snapshotSuffix.size()) }
+
+/// Answers the first heading of the implementation changelog, or null.
+newestSection: (changelog) => {
+    match: Changelog.implementationHeading.search(changelog)
+    result: null
+    if(match !== null) {
+        result = match.group(1)
+    }
+    result
+}
+
+keysOf: (map) => {
+    keys: []
+    map.each((key, value) => { keys = [...keys, key] })
+    keys
+}
+// Answers the sorted keys that do not have the same value in both Maps.
+differences: (left, right) => {
+    keys: Map()
+    left.each((key, value) => { keys[key] = true })
+    right.each((key, value) => { keys[key] = true })
+    Command.sorted(Arrays.filter(keysOf(keys), (key) => {
+        Texts.valueOf(left, key) != Texts.valueOf(right, key)
+    }))
+}
+
+migrated: (path, text, migration) => {
+    parts: Text.split(text, migration.old)
+    require(parts.size() <= 2, path + ": obsolete introduction occurs more than once")
+    Text.join(parts, migration.new)
+}
+
+// Answers the sections of the specification changelog with `revision`, an Array of
+// numbers, the texts `name` and `series`, `start`, `end`, `index` and `width`, the
+// digits of the last number. A section ends at any heading of level 2.
+specificationSections: (changelog) => {
+    starts: Projection.collector()
+    if(Text.startsWith(changelog, "## ")) {
+        starts.add(0)
+    }
+    found: Text.indexOf(changelog, "\n## ")
+    while(found !== null) {
+        starts.add(found + 1)
+        found = Text.indexOf(changelog, "\n## ", from: found + 1)
+    }
+    headings: [...starts.toArray(), changelog.size()]
+    sections: Projection.collector()
+    index: 0
+    while(index < (headings.size() - 1)) {
+        start: headings[index]
+        end: headings[index + 1]
+        lineEnd: Text.indexOf(changelog, "\n", from: start)
+        if(lineEnd === null) {
+            lineEnd = end
+        }
+        heading: Text.slice(changelog, start, lineEnd)
+        match: Changelog.specificationHeading.search(heading)
+        if(match !== null) {
+            numbers: [
+                Command.integer(match.group(1)),
+                Command.integer(match.group(2)),
+                Command.integer(match.group(3))
+            ]
+            sections.add({
+                revision: numbers
+                name: Text.join(Arrays.map(numbers, Text.decimal), ".")
+                series: Text.join(Arrays.map(Arrays.take(numbers, 2), Text.decimal), ".")
+                start: start
+                end: end
+                width: match.group(3).size()
+                index: sections.size()
+            })
+        }
+        index = index + 1
+    }
+    sections.toArray()
+}
+
+padded: (value, width) => {
+    text: Text.decimal(value)
+    while(text.size() < width) {
+        text = "0" + text
+    }
+    text
+}
+
+// Answers the archive of the complete block that starts at the patch `low`, with
+// `path`, `title`, `text` and the range `start` and `end` that it replaces.
+blockArchive: (changelog, sections, series, low, existing) => {
+    high: low + archiveBlock - 1
+    members: Arrays.filter(sections, (section) => {
+        patch: section.revision[2]
+        (section.series == series) && (patch >= low) && (patch <= high)
+    })
+    isComplete: members.size() == archiveBlock
+    isContiguous: true
+    isUniform: true
+    index: 0
+    for(member in members) {
+        isComplete = isComplete && (member.revision[2] == (high - index))
+        isContiguous = isContiguous && (member.index == (members[0].index + index))
+        isUniform = isUniform && (member.width == members[0].width)
+        index = index + 1
+    }
+    require(
+        isComplete,
+        "specification block " + series + "." + Text.decimal(low) + "–" +
+            Text.decimal(high) +
+            " is incomplete, duplicated or malformed; refusing to archive it"
+    )
+    require(isContiguous, "completed specification block is not contiguous")
+    require(isUniform, "inconsistent revision number widths in a completed block")
+
+    width: members[0].width
+    first: series + "." + padded(low, width)
+    last: series + "." + padded(high, width)
+    path: archiveDirectory + "/PROTOS_SPEC_CHANGELOG-" + first + "-" + last + ".md"
+    require(
+        !existing.containsKey(path),
+        "archive " + path + " already exists while its revisions remain live"
+    )
+    start: members[0].start
+    end: members[members.size() - 1].end
+    title: first + "–" + last
+    {
+        path: path
+        title: title
+        start: start
+        end: end
+        text: "# Protos Language Specification Changelog — " + title + "\n\n" +
+            "Archived from [`../PROTOS_SPEC_CHANGELOG.md`](../PROTOS_SPEC_CHANGELOG.md).\n\n" +
+            Changelog.withoutTrailingNewlines(Text.slice(changelog, start, end)) + "\n"
+    }
+}
+
+// Answers `changelog` with a link to `archive` before the first one.
+linked: (changelog, archive) => {
+    link: "- [" + archive.title + "](" + Text.slice(archive.path, 5, archive.path.size()) + ")"
+    count: Text.split(changelog, link + "\n").size() - 1
+    require(count <= 1, "archive link " + link + " occurs more than once")
+    result: changelog
+    if(count == 0) {
+        first: specificationArchiveLink.search(changelog)
+        require(first !== null, "no historical specification changelog index found")
+        position: first.start(0)
+        result = Text.slice(changelog, 0, position) + link + "\n" +
+            Text.slice(changelog, position, changelog.size())
+    }
+    result
+}
+
+// Moves the complete blocks of a hundred revisions to new archives. Answers the
+// remaining `text` and the Map `additions`. `existing` has the present archives.
+archiveBlocks: (changelog, existing) => {
+    sections: specificationSections(changelog)
+    require(sections.size() > 0, "no specification revision section found")
+    names: Texts.setOf(Arrays.map(sections, (section) => { section.name }))
+    require(names.size() == sections.size(), "duplicate specification revision sections")
+
+    series: sections[0].series
+    active: sections[0].revision[2].div(archiveBlock)
+    previous: null
+    blocks: []
+    for(section in sections) {
+        if(section.series == series) {
+            patch: section.revision[2]
+            if(previous !== null) {
+                require(
+                    patch < previous,
+                    "specification revision sections are not in descending order"
+                )
+            }
+            previous = patch
+            block: patch.div(archiveBlock)
+            if((block < active) && !Arrays.contains(blocks, block)) {
+                blocks = [...blocks, block]
+            }
+        }
+    }
+
+    // The sections descend, so the first block is also the first one in the text.
+    archives: Arrays.map(blocks, (block) => {
+        blockArchive(changelog, sections, series, block * archiveBlock, existing)
+    })
+    text: changelog
+    additions: Map()
+    index: archives.size() - 1
+    while(index >= 0) {
+        archive: archives[index]
+        additions[archive.path] = archive.text
+        before: Text.slice(text, 0, archive.start)
+        if(archive.end < text.size()) {
+            text = before + Text.slice(text, archive.end, text.size())
+        } else {
+            text = Changelog.withoutTrailingNewlines(before) + "\n"
+        }
+        index = index - 1
+    }
+    ordered: Arrays.sort(archives, (left, right) => { Text.precedes(left.path, right.path) })
+    for(archive in ordered) {
+        text = linked(text, archive)
+    }
+    { text: text; additions: additions }
+}
+
+// Moves all sections of the series of the version `closed` to a new archive.
+// Answers the introduction, which links it, and the Map `additions`.
+archiveSeries: (changelog, closed, existing) => {
+    key: versionKey(closed)
+    name: Text.decimal(key[0]) + "." + Text.decimal(key[1])
+    path: "changelog/CHANGELOG-" + name + ".md"
+    require(
+        !existing.containsKey(path),
+        "archive " + path + " already exists while its series remains live"
+    )
+    headings: Changelog.implementationHeading.findAll(changelog)
+    versions: Arrays.map(headings, (heading) => { heading.group(1) })
+    foreign: Arrays.filter(versions, (version) => {
+        !sameNumbers(Arrays.take(versionKey(version), 2), Arrays.take(key, 2))
+    })
+    detail: Text.join(foreign, ", ")
+    if(detail == "") {
+        detail = "no section found"
+    }
+    require(
+        (headings.size() > 0) && (foreign.size() == 0),
+        implementation.changelog + " must contain only sections of the closed " + name +
+            ".x series: " + detail
+    )
+    start: headings[0].start(0)
+    introduction: Text.slice(changelog, 0, start)
+    first: implementationArchiveLink.search(introduction)
+    require(first !== null, "no historical implementation changelog index found")
+    require(
+        Text.indexOf(introduction, "(" + path + ")") === null,
+        implementation.changelog + " already links " + path
+    )
+    position: first.start(0)
+    archives: Map()
+    archives[path] = "# Protos Implementation Changelog — " + name + ".x\n\n" +
+        "Archived from [`../CHANGELOG.md`](../CHANGELOG.md).\n\n" +
+        Text.slice(changelog, start, changelog.size())
+    {
+        introduction: Text.slice(introduction, 0, position) + "- [" + name + ".x](" + path +
+            ")\n" + Text.slice(introduction, position, introduction.size())
+        additions: archives
+    }
+}
+
+/// Answers the lines that describe a transformation.
+report: (change) => {
+    revision: change.revision
+    if(revision === null) {
+        revision = "unchanged"
+    }
+    named: (label, paths) => { Arrays.map(paths, (path) => { label + "=" + path }) }
+    [
+        "BASE=" + change.base,
+        "UNFINALIZED_HEAD=" + change.head,
+        "PREVIOUS_VERSION=" + change.previousVersion,
+        "VERSION=" + change.version,
+        "SPECIFICATION_REVISION=" + revision,
+        ...named("MODIFIED", Command.sorted(keysOf(change.files))),
+        ...named("ADDED", Command.sorted(keysOf(change.additions))),
+        ...named("DELETED", change.deletions),
+        "COMMIT_HEADLINE=" + headline(change)
+    ]
+}
+headline: (change) => {
+    "Finalize integration metadata for " + publicVersion(change.version)
+}
+
+/// Answers the operations on the Git repository `root`, an absolute path or null
+/// for the launch directory. Every problem signals a Failure. Revisions are complete
+/// commit names, so what Git answers about them is kept and not asked again.
+///
+/// - `git(arguments)` answers the result of any Git command, and `line(arguments)`
+///   its trimmed output, or fails.
+/// - `requireCommit(revision, label)` fails unless the commit is available.
+/// - `parents(revision)`, `tree(revision)`, `commitSeconds(revision)`,
+///   `isAncestor(ancestor, descendant)`, `entries(revision, directory)` and
+///   `textAt(revision, path)` answer facts about commits.
+/// - `rootVersion(pom, label)` answers the only project version of a `pom.xml`.
+/// - `calculate(base, head)` answers the transformation that finalizes `head`:
+///   `base`, `head`, `previousVersion`, `version`, `revision`, the Maps `files` and
+///   `additions` from paths to texts, and `deletions`.
+/// - `verifyFinalization(base, head)` and `verifyPullRequest(base, head, candidate)`
+///   answer it after checking a published finalization.
+/// - `prospectiveCommit(base, head)` writes the commit object and answers `change`,
+///   `commit` and `tree`.
+/// - `classify(event, base, head, candidate)` answers a Map with the kind of a CI
+///   candidate and its validated commit.
+open: (programs, files, entropy, root) => {
+    git: (arguments) => { programs.run("git", arguments, root) }
+    requireGit: (arguments, result) => {
+        require(
+            result.code == 0,
+            "git " + Text.join(arguments, " ") + " failed: " + Text.trim(result.errors.text())
+        )
+        result
+    }
+    line: (arguments) => { Text.trim(requireGit(arguments, git(arguments)).output.text()) }
+
+    known: Map()
+    // Answers the result of a command about immutable objects.
+    ask: (arguments) => {
+        key: Text.join(arguments, "\u{0}")
+        if(known.containsKey(key)) {
+            known[key]
+        } else {
+            result: git(arguments)
+            if(result.code == 0) {
+                known[key] = result
+            }
+            result
+        }
+    }
+    askLine: (arguments) => {
+        Text.trim(requireGit(arguments, ask(arguments)).output.text())
+    }
+
+    requireCommit: (revision, label) => {
+        require(
+            Versions.commitName.fullMatch(revision) !== null,
+            label + " must be an exact 40-hex commit SHA: " + Texts.quoted(revision)
+        )
+        kind: ask(["cat-file", "-t", revision])
+        isCommit: false
+        if(kind.code == 0) {
+            isCommit = Text.trim(kind.output.text()) == "commit"
+        }
+        require(isCommit, label + " " + revision + " is not an available commit object")
+    }
+    parents: (revision) => {
+        names: Text.split(askLine(["rev-list", "--parents", "-n", "1", revision]), " ")
+        Arrays.drop(names, 1)
+    }
+    tree: (revision) => { askLine(["rev-parse", revision + "^{tree}"]) }
+    commitSeconds: (revision) => { askLine(["show", "-s", "--format=%ct", revision]) }
+    isAncestor: (ancestor, descendant) => {
+        result: ask(["merge-base", "--is-ancestor", ancestor, descendant])
+        require(
+            (result.code == 0) || (result.code == 1),
+            "cannot establish ancestry: " + Text.trim(result.errors.text())
+        )
+        result.code == 0
+    }
+
+    // Answers a Map from each path to the text `mode type identity`.
+    listTree: (revision, path) => {
+        arguments: ["ls-tree", "-z", "--full-tree", revision, "--", path]
+        found: Map()
+        listing: requireGit(arguments, ask(arguments)).output.text()
+        for(record in Text.split(listing, "\u{0}")) {
+            if(record != "") {
+                parts: Text.splitFirst(record, "\t")
+                found[parts[1]] = parts[0]
+            }
+        }
+        found
+    }
+    entries: (revision, directory) => { listTree(revision, directory + "/") }
+    // Answers the text of a blob, or null when it is not valid UTF-8.
+    blobText: (identity) => {
+        arguments: ["cat-file", "blob", identity]
+        Projection.decoded(requireGit(arguments, ask(arguments)).output.bytes())
+    }
+    textAt: (revision, path) => {
+        found: listTree(revision, path)
+        require(found.size() == 1, path + " is missing at " + revision)
+        prefix: regularMode + " blob "
+        entry: Texts.valueOf(found, path)
+        isRegular: false
+        if(entry !== null) {
+            isRegular = Text.startsWith(entry, prefix)
+        }
+        require(isRegular, path + " is not a regular file at " + revision)
+        text: blobText(Text.slice(entry, prefix.size(), entry.size()))
+        require(text !== null, path + " at " + revision + " is not valid UTF-8")
+        text
+    }
+
+    versions: Map()
+    rootVersion: (pom, label) => {
+        if(!versions.containsKey(pom)) {
+            version: Candidate.pomVersion(
+                pom, Failures.checker(label + ": "), "baseline pom.xml"
+            )
+            matches: Candidate.projectVersion.findAll(pom)
+            isUnique: matches.size() == 1
+            if(isUnique) {
+                isUnique = matches[0].group(1) == version
+            }
+            require(
+                isUnique,
+                label + ": ambiguous or inconsistent root project version representation"
+            )
+            versions[pom] = version
+        }
+        versions[pom]
+    }
+    withVersion: (pom, version, label) => {
+        match: Candidate.projectVersion.search(pom)
+        updated: Text.slice(pom, 0, match.start(1)) + version +
+            Text.slice(pom, match.end(1), pom.size())
+        require(
+            rootVersion(updated, label) == version,
+            label + ": version transition did not produce " + version
+        )
+        updated
+    }
+
+    seriesVersion: (revision, path) => {
+        match: seriesPattern.fullMatch(textAt(revision, path))
+        require(
+            match !== null,
+            path + " at " + revision + " must contain exactly one line MAJOR.MINOR.0"
+        )
+        match.group(1)
+    }
+    // Answers the first snapshot of the series that `head` opens, or null.
+    requestedVersion: (base, head, baseVersion) => {
+        result: null
+        if(entries(head, implementation.pending).containsKey(seriesRequest)) {
+            require(
+                !entries(base, implementation.pending).containsKey(seriesRequest),
+                seriesRequest + " is already present in the base; only the Pull Request that " +
+                    "opens the series may add it"
+            )
+            requested: seriesVersion(head, seriesRequest)
+            current: versionKey(baseVersion)
+            subject: seriesRequest + " requests " + requested + ", but "
+            require(
+                precedes([current[0], current[1], 0], versionKey(requested)),
+                subject + "main is already at " + baseVersion + "; remove the request"
+            )
+            require(
+                sameNumbers(versionKey(requested), [current[0], current[1] + 1, 0]),
+                subject + "the next minor series after " + baseVersion + " starts at " +
+                    Text.decimal(current[0]) + "." + Text.decimal(current[1] + 1) + ".0"
+            )
+            approved: seriesVersion(base, seriesApproval)
+            require(
+                approved == requested,
+                subject + "the owner approval in " + seriesApproval + " of the base is " +
+                    approved
+            )
+            result = requested + snapshotSuffix
+        }
+        result
+    }
+    nextPatchVersion: (snapshot) => {
+        key: versionKey(snapshot)
+        Text.decimal(key[0]) + "." + Text.decimal(key[1]) + "." +
+            Text.decimal(key[2] + 1) + snapshotSuffix
+    }
+
+    // Answers the fragments of `head`, with `path` and `text`, in order.
+    pendingFragments: (base, head, directory) => {
+        before: entries(base, directory)
+        after: entries(head, directory)
+        readme: directory + "/" + Changelog.readme
+        isKept: false
+        if(after.containsKey(readme)) {
+            isKept = Text.startsWith(after[readme], regularMode + " blob ")
+        }
+        require(isKept, readme + " must be preserved as a regular file")
+        before.each((path, entry) => {
+            require(
+                (path == readme) || (Texts.valueOf(after, path) == entry),
+                "inherited pending fragment changed or removed: " + path
+            )
+        })
+        paths: Arrays.filter(Command.sorted(keysOf(after)), (path) => {
+            (path != readme) && (path != seriesRequest)
+        })
+        Arrays.map(paths, (path) => {
+            parts: Text.split(after[path], " ")
+            require(
+                (parts[0] == regularMode) && (parts[1] == "blob"),
+                "pending entry is not a regular file: " + path + " (" + parts[0] + " " +
+                    parts[1] + ")"
+            )
+            require(Text.endsWith(path, ".md"), "pending fragment must be a .md file: " + path)
+            text: blobText(parts[2])
+            require(text !== null, "pending fragment is not valid UTF-8: " + path)
+            require(
+                !Text.startsWith(text, "\u{feff}"),
+                "pending fragment starts with a byte-order mark: " + path
+            )
+            require(Text.trim(text) != "", "empty changelog fragment: " + path)
+            require(
+                Changelog.forbiddenHeading.search(text) === null,
+                "fragment uses a level-1 or level-2 heading: " + path
+            )
+            { path: path; text: text }
+        })
+    }
+    requireUnchangedArchives: (base, head) => {
+        for(directory in archiveDirectories) {
+            archivesAt: (revision) => {
+                found: Map()
+                entries(revision, directory).each((path, entry) => {
+                    if(path != (directory + "/pending")) {
+                        found[path] = entry
+                    }
+                })
+                found
+            }
+            changed: differences(archivesAt(base), archivesAt(head))
+            require(
+                changed.size() == 0,
+                "changelog archives may change only through finalization: " +
+                    Text.join(changed, ", ")
+            )
+        }
+    }
+
+    calculateNew: (base, head) => {
+        requireCommit(base, "base")
+        requireCommit(head, "unfinalized head")
+        require(
+            isAncestor(base, head),
+            "base " + base + " is not an ancestor of unfinalized head " + head +
+                "; update the Pull Request with current main first"
+        )
+        baseVersion: rootVersion(textAt(base, pomPath), "base pom.xml")
+        ReleaseIdentity.requireSnapshot(baseVersion, Failures.checker("base: "))
+        pom: textAt(head, pomPath)
+        headVersion: rootVersion(pom, "unfinalized pom.xml")
+        require(
+            headVersion == baseVersion,
+            "unfinalized head project version " + headVersion + " differs from base " +
+                baseVersion + ": the head already carries a version change or stale " +
+                "finalization; follow the recovery procedure in CONTRIBUTING.md"
+        )
+        seriesStart: requestedVersion(base, head, baseVersion)
+        version: seriesStart
+        if(version === null) {
+            version = nextPatchVersion(baseVersion)
+        }
+
+        liveChangelog: (path, migration) => {
+            text: textAt(base, path)
+            require(
+                textAt(head, path) == text,
+                path + " was edited directly; record changes as pending fragments"
+            )
+            migrated(path, text, migration)
+        }
+        changelog: liveChangelog(implementation.changelog, implementationMigration)
+        revisions: liveChangelog(specification.changelog, specificationMigration)
+        requireUnchangedArchives(base, head)
+
+        fragments: pendingFragments(base, head, implementation.pending)
+        normative: pendingFragments(base, head, specification.pending)
+        inherited: entries(base, implementation.pending)
+        require(
+            Arrays.any(fragments, (fragment) => { !inherited.containsKey(fragment.path) }),
+            "the Pull Request adds no implementation changelog fragment under " +
+                implementation.pending + "/; every ordinary Pull Request requires one"
+        )
+
+        label: publicVersion(version)
+        headings: Changelog.implementationHeading.findAll(changelog)
+        require(
+            !Arrays.any(headings, (heading) => {
+                (heading.group(1) == label) || (heading.group(1) == version)
+            }),
+            implementation.changelog + " already has a section " + label
+        )
+        newest: newestSection(changelog)
+        isOlder: false
+        if(newest !== null) {
+            isOlder = precedes(versionKey(newest), versionKey(label))
+        }
+        shownNewest: newest
+        if(newest === null) {
+            shownNewest = "None"
+        }
+        require(
+            isOlder,
+            "newest " + implementation.changelog + " section " + shownNewest +
+                " is not older than " + label
+        )
+
+        changedFiles: Map()
+        added: Map()
+        changedPom: withVersion(pom, version, "finalized pom.xml")
+        bodyOf: (members) => {
+            Changelog.renderBody(Arrays.map(members, (fragment) => { fragment.text }))
+        }
+        if(seriesStart !== null) {
+            closed: archiveSeries(changelog, baseVersion, entries(head, "changelog"))
+            added = closed.additions
+            changedFiles[implementation.changelog] = closed.introduction + "## " + label +
+                "\n\n" + bodyOf(fragments) + "\n"
+        } else {
+            changedFiles[implementation.changelog] =
+                Changelog.consolidateImplementation(changelog, bodyOf(fragments), label).text
+        }
+        revision: null
+        if(normative.size() > 0) {
+            seconds: Command.integer(commitSeconds(head))
+            date: Text.slice(ISO8601.formatInstant(Instant(seconds * 1000000000)), 0, 10)
+            consolidated: Changelog.consolidateSpecification(revisions, bodyOf(normative), date)
+            revisions = consolidated.text
+            revision = consolidated.label
+        }
+        archived: archiveBlocks(revisions, entries(head, archiveDirectory))
+        archived.additions.each((path, text) => { added[path] = text })
+        if(archived.text != textAt(head, specification.changelog)) {
+            changedFiles[specification.changelog] = archived.text
+        }
+        changedFiles[pomPath] = changedPom
+        removed: Arrays.map([...fragments, ...normative], (fragment) => { fragment.path })
+        if(seriesStart !== null) {
+            removed = [...removed, seriesRequest]
+        }
+        {
+            base: base
+            head: head
+            previousVersion: baseVersion
+            version: version
+            revision: revision
+            files: changedFiles
+            additions: added
+            deletions: removed
+        }
+    }
+    transformations: Map()
+    calculate: (base, head) => {
+        key: base + head
+        if(!transformations.containsKey(key)) {
+            transformations[key] = calculateNew(base, head)
+        }
+        transformations[key]
+    }
+
+    // Answers a Map from each changed path to the text `status mode`.
+    changesOf: (parent, head) => {
+        arguments: [
+            "diff-tree", "-r", "-z", "--no-renames", "--no-commit-id", "--raw", parent, head
+        ]
+        fields: Text.split(requireGit(arguments, ask(arguments)).output.text(), "\u{0}")
+        changes: Map()
+        index: 0
+        while((index + 1) < fields.size()) {
+            meta: Text.split(fields[index], " ")
+            changes[fields[index + 1]] = meta[4] + " " + meta[1]
+            index = index + 2
+        }
+        changes
+    }
+    verifyFinalization: (base, head) => {
+        requireCommit(head, "finalized head")
+        requireCommit(base, "base")
+        headParents: parents(head)
+        require(
+            headParents.size() == 1,
+            "finalized head " + head + " must have exactly one parent; " +
+                "append one separate metadata finalization commit"
+        )
+        parent: headParents[0]
+        expected: Failures.Failure.handle(
+            () => { calculate(base, parent) },
+            (failure) => {
+                Failures.fail(
+                    "head " + head + " is not a valid finalization of its parent " + parent +
+                        ": " + failure.message +
+                        ". Missing finalization, a substantive commit after finalization, or " +
+                        "stale metadata all require a fresh finalization against current main"
+                )
+            }
+        )
+        wanted: Map()
+        expected.files.each((path, text) => { wanted[path] = "M " + regularMode })
+        expected.additions.each((path, text) => { wanted[path] = "A " + regularMode })
+        for(path in expected.deletions) {
+            wanted[path] = "D 000000"
+        }
+        unexpected: differences(changesOf(parent, head), wanted)
+        require(
+            unexpected.size() == 0,
+            "finalization commit changes differ from the calculated transformation: " +
+                Text.join(unexpected, ", ")
+        )
+        requireSame: (path, text) => {
+            identity: Text.split(listTree(head, path)[path], " ")[2]
+            require(
+                blobText(identity) == text,
+                "finalized " + path + " differs from the calculated bytes"
+            )
+        }
+        // The version, the newest section and the consumed fragments follow from this.
+        expected.files.each(requireSame)
+        expected.additions.each(requireSame)
+        expected
+    }
+    verifyPullRequest: (base, head, candidate) => {
+        expected: verifyFinalization(base, head)
+        requireCommit(candidate, "candidate")
+        require(
+            Text.join(parents(candidate), " ") == (base + " " + head),
+            "candidate " + candidate + " parents are not exactly base " + base + " and head " +
+                head
+        )
+        require(
+            tree(candidate) == tree(head),
+            "candidate tree differs from the finalized head tree; " +
+                "the Pull Request is not current with its base"
+        )
+        expected
+    }
+
+    // Uses a separate index in a temporary directory: no reference, working tree,
+    // hook or signature takes part.
+    prospectiveCommit: (base, head) => {
+        change: calculate(base, head)
+        seconds: commitSeconds(head)
+        require(
+            Command.integer(seconds) !== null, "invalid committer timestamp of " + head
+        )
+        directory: files.createTemporaryDirectory(programs.temporaryParent(), entropy)
+        (() => {
+            date: "@" + seconds + " +0000"
+            variables: Map()
+            variables["GIT_INDEX_FILE"] = directory + "/index"
+            variables["LC_ALL"] = "C"
+            variables["TZ"] = "UTC"
+            for(role in ["AUTHOR", "COMMITTER"]) {
+                variables["GIT_" + role + "_NAME"] = prospectiveName
+                variables["GIT_" + role + "_EMAIL"] = prospectiveEmail
+                variables["GIT_" + role + "_DATE"] = date
+            }
+            isolated: (arguments) => {
+                result: programs.runWith("git", arguments, root, variables)
+                Text.trim(requireGit(arguments, result).output.text())
+            }
+
+            paths: [...keysOf(change.files), ...keysOf(change.additions)]
+            contents: Arrays.map(paths, (path) => {
+                text: Texts.valueOf(change.files, path)
+                if(text === null) {
+                    text = change.additions[path]
+                }
+                name: directory + "/" + Text.join(Text.split(path, "/"), "_")
+                files.write(name, text)
+                name
+            })
+            isolated(["read-tree", head])
+            identities: Text.lines(
+                isolated(["hash-object", "-w", "--no-filters", "--", ...contents])
+            )
+            index: 0
+            additions: Arrays.flatMap(paths, (path) => {
+                index = index + 1
+                ["--cacheinfo", regularMode + "," + identities[index - 1] + "," + path]
+            })
+            isolated(["update-index", "--add", ...additions])
+            isolated(["update-index", "--force-remove", "--", ...change.deletions])
+            built: isolated(["write-tree"])
+            message: directory + "/message"
+            files.write(
+                message,
+                headline(change) + "\n\nProspective validation candidate; never published.\n" +
+                    "Base: " + base + "\nSubstantive-Head: " + head + "\n"
+            )
+            created: isolated([
+                "-c", "commit.gpgSign=false", "-c", "i18n.commitEncoding=UTF-8",
+                "commit-tree", built, "-p", head, "-F", message
+            ])
+            require(
+                tree(created) == built,
+                "prospective commit construction produced an invalid object"
+            )
+            verifyFinalization(base, created)
+            { change: change; commit: created; tree: built }
+        }).ensure(() => { files.removeTree(directory) })
+    }
+
+    requireSyntheticCandidate: (base, head, candidate) => {
+        requireCommit(base, "base")
+        requireCommit(head, "head")
+        requireCommit(candidate, "event candidate")
+        require(
+            Text.join(parents(candidate), " ") == (base + " " + head),
+            "event candidate " + candidate + " parents are not exactly base " + base +
+                " and head " + head
+        )
+        require(
+            isAncestor(base, head),
+            "base " + base + " is not an ancestor of head " + head + "; update the Pull Request"
+        )
+        require(
+            tree(candidate) == tree(head),
+            "event candidate tree differs from the head tree; the Pull Request is not current"
+        )
+    }
+    classify: (event, base, head, candidate) => {
+        identityOf: (mode, isFull, commit, builtTree, version) => {
+            identity: Map()
+            identity["mode"] = mode
+            identity["full"] = isFull
+            identity["base"] = base
+            identity["head"] = head
+            identity["candidate"] = candidate
+            identity["validatedCommit"] = commit
+            identity["validatedTree"] = builtTree
+            identity["version"] = version
+            identity
+        }
+        result: null
+        if(event != "pull_request") {
+            requireCommit(candidate, "selected revision")
+            version: rootVersion(textAt(candidate, pomPath), "pom.xml")
+            result = identityOf("revision", true, candidate, tree(candidate), version)
+            result["base"] = ""
+            result["head"] = ""
+        } else {
+            requireSyntheticCandidate(base, head, candidate)
+            result = Failures.Failure.handle(
+                () => {
+                    identityOf("finalized", false, "", "", verifyFinalization(base, head).version)
+                },
+                (notFinalized) => {
+                    prospective: Failures.Failure.handle(
+                        () => { prospectiveCommit(base, head) },
+                        (notFinalizable) => {
+                            Failures.fail(
+                                "invalid candidate: not a valid finalization (" +
+                                    notFinalized.message + "); not finalizable (" +
+                                    notFinalizable.message + ")"
+                            )
+                        }
+                    )
+                    identityOf(
+                        "prospective", true, prospective.commit, prospective.tree,
+                        prospective.change.version
+                    )
+                }
+            )
+        }
+        result
+    }
+
+    {
+        git: git
+        line: line
+        requireCommit: requireCommit
+        parents: parents
+        tree: tree
+        commitSeconds: commitSeconds
+        isAncestor: isAncestor
+        entries: entries
+        textAt: textAt
+        rootVersion: rootVersion
+        calculate: calculate
+        verifyFinalization: verifyFinalization
+        verifyPullRequest: verifyPullRequest
+        prospectiveCommit: prospectiveCommit
+        classify: classify
+    }
+}

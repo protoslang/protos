@@ -1,0 +1,872 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+
+// Advances the queue of Pull Requests with Auto-merge by at most one change, like
+// `tools/merge_metadata/coordinate.py`, which describes the rules. Run it from a
+// checkout of the present `main`:
+//
+//     protos scripts/automation/coordinate.protos
+//
+// **It changes branches on GitHub.** It needs the programs `gh`, `git` and `unzip`,
+// and the tokens in GH_TOKEN and EVIDENCE_TOKEN. The Python script stays in use.
+// Output, exit statuses, requests and changes must stay equal, except for the wording
+// of errors about malformed answers and the order of the names in the JSON text of an
+// error of GitHub.
+
+Arrays: import("std:collections/array")
+Base64: import("std:text/base64")
+JSON: import("std:json/json")
+Regex: import("std:regex/regex")
+Text: import("std:text")
+
+Archives: import("./release/ReleaseArchives.protos")
+Command: import("./common/Command.protos")
+Evidence: import("./merge/Evidence.protos")
+Failures: import("./common/Failures.protos")
+Finalization: import("./merge/Finalization.protos")
+HostFiles: import("./common/HostFiles.protos")
+Json: import("./common/Json.protos")
+Programs: import("./common/Programs.protos")
+
+remoteUrl: "https://github.com/protoslang/protos.git"
+maintainer: "guillermomolina"
+mainBranch: "main"
+second: 1000000000
+mergeabilityAttempts: 13
+mergeabilityDelay: 5 * second
+runDelay: 10 * second
+// Longer than one complete validation can take.
+waitLimit: 10800 * second
+waitLimitText: "3:00:00"
+
+pullRequestsQuery: "\n" +
+    "query($endCursor: String) {\n" +
+    "  repository(owner: \"protoslang\", name: \"protos\") {\n" +
+    "    pullRequests(first: 100, after: $endCursor, states: [OPEN], baseRefName: \"main\") {\n" +
+    "      nodes {\n" +
+    "        id number state isDraft isCrossRepository\n" +
+    "        author { login }\n" +
+    "        authorAssociation baseRefName headRefName headRefOid\n" +
+    "        headRepository { nameWithOwner }\n" +
+    "        mergeable viewerCanUpdateBranch\n" +
+    "        autoMergeRequest { enabledAt enabledBy { login } }\n" +
+    "      }\n" +
+    "      pageInfo { hasNextPage endCursor }\n" +
+    "    }\n" +
+    "  }\n" +
+    "}\n"
+
+updateMutation: "\n" +
+    "mutation($id: ID!, $head: GitObjectID!, $method: PullRequestBranchUpdateMethod!) {\n" +
+    "  updatePullRequestBranch(\n" +
+    "    input: { pullRequestId: $id, expectedHeadOid: $head, updateMethod: $method }\n" +
+    "  ) {\n" +
+    "    pullRequest { number headRefOid baseRefOid }\n" +
+    "  }\n" +
+    "}\n"
+
+commitMutation: "\n" +
+    "mutation($input: CreateCommitOnBranchInput!) {\n" +
+    "  createCommitOnBranch(input: $input) {\n" +
+    "    commit { oid }\n" +
+    "  }\n" +
+    "}\n"
+
+recovery: "Human recovery (no reset, no force-push): disable Auto-merge; verify that the " +
+    "head commit is genuinely the deterministic finalization with `python3 " +
+    "tools/merge_metadata/finalize.py verify-finalization --base <base> --head " +
+    "<commit>`; revert exactly that generated commit with an ordinary `git revert`, " +
+    "which restores the previous version and the consumed fragments without losing " +
+    "substantive changes; push; update the branch against current main through the " +
+    "coordinator or an ordinary history-preserving update; fresh prospective FULL " +
+    "validation must pass before metadata is published again. Unknown commits are " +
+    "never reverted automatically."
+
+// The answers of GitHub that mean that it cannot rebase the branch. After any other
+// failure of a rebase, the effect on the branch is unknown.
+unrebasableReasons: ["base changed", "PullRequest::RebaseConflictError"]
+httpFailure: Regex.compile("\\(HTTP [0-9]+\\)")
+spaces: Regex.compile("[ \\t\\r\\n]+")
+specificationArchive: Regex.compile(
+    "spec/changelog/PROTOS_SPEC_CHANGELOG-[0-9]+\\.[0-9]+\\.[0-9]+" +
+        "-[0-9]+\\.[0-9]+\\.[0-9]+\\.md"
+)
+implementationArchive: Regex.compile("changelog/CHANGELOG-[0-9]+\\.[0-9]+\\.md")
+
+/// The Failure of a mutation, with its `reason`. `isRejected` tells whether GitHub
+/// answered it.
+MutationFailure: Failures.Failure {}
+
+require: Failures.checker("")
+textAt: Evidence.textAt
+
+bounded: (text) => {
+    trimmed: Text.trim(text)
+    if(trimmed.size() > 300) {
+        trimmed = Text.slice(trimmed, 0, 300)
+    }
+    trimmed
+}
+
+numberOf: (node) => { Evidence.integerAt(node, "number") }
+shownNumber: (node) => { "PR #" + Text.decimal(numberOf(node)) }
+headOf: (node) => { textAt(node, ["headRefOid"]) }
+isConflicting: (node) => { textAt(node, ["mergeable"]) == "CONFLICTING" }
+
+// Answers whether a Pull Request belongs to the queue. GitHub shows a private
+// membership as CONTRIBUTOR, so only the logins identify the maintainer.
+isEligible: (node) => {
+    hasText: (names) => {
+        text: textAt(node, names)
+        (text !== null) && (text != "")
+    }
+    hasText(["id"]) && hasText(["headRefName"]) && hasText(["autoMergeRequest", "enabledAt"]) &&
+        (textAt(node, ["state"]) == "OPEN") &&
+        Evidence.isBoolean(Json.memberOf(node, "isDraft"), false) &&
+        Evidence.isBoolean(Json.memberOf(node, "isCrossRepository"), false) &&
+        (textAt(node, ["baseRefName"]) == mainBranch) &&
+        (textAt(node, ["headRefName"]) != mainBranch) &&
+        (textAt(node, ["headRepository", "nameWithOwner"]) == Evidence.repository) &&
+        (textAt(node, ["author", "login"]) == maintainer) &&
+        (textAt(node, ["autoMergeRequest", "enabledBy", "login"]) == maintainer) &&
+        (numberOf(node) !== null) && Evidence.isCommitName(headOf(node))
+}
+precedesInQueue: (left, right) => {
+    first: textAt(left, ["autoMergeRequest", "enabledAt"])
+    other: textAt(right, ["autoMergeRequest", "enabledAt"])
+    if(first == other) {
+        numberOf(left) < numberOf(right)
+    } else {
+        Text.precedes(first, other)
+    }
+}
+// Answers the text of the facts that must not change after the selection.
+identityOf: (node) => {
+    members: []
+    node.value.each((name, value) => {
+        if((name != "mergeable") && (name != "viewerCanUpdateBranch")) {
+            members = [...members, name, value]
+        }
+    })
+    Json.compact(JSON.object(...members))
+}
+sameSelection: (left, right) => {
+    proofText: (selection) => {
+        text: ""
+        if(selection.proof !== null) {
+            text = Json.compact(selection.proof)
+        }
+        text
+    }
+    // The transformation depends only on `main` and the head.
+    (left.main == right.main) && (left.operation == right.operation) &&
+        (identityOf(left.node) == identityOf(right.node)) &&
+        (proofText(left) == proofText(right))
+}
+
+// Answers the requests that need write permission, which `gh` takes from GH_TOKEN.
+openGitHub: (programs) => {
+    parse: (text) => {
+        node: Json.parsed(text)
+        require(node !== null, "gh api answered invalid JSON")
+        node
+    }
+    hasErrors: (node) => {
+        errors: Json.memberOf(node, "errors")
+        result: !Evidence.isAbsent(errors)
+        if(result) {
+            if(errors.kind == "array") {
+                result = errors.value.size() > 0
+            }
+        }
+        result
+    }
+    ask: (arguments) => {
+        result: programs.run("gh", ["api", ...arguments], null)
+        require(result.code == 0, "gh api failed: " + bounded(result.errors.text()))
+        parse(result.output.text())
+    }
+    pullRequests: () => {
+        pages: ask(["graphql", "--paginate", "--slurp", "-f", "query=" + pullRequestsQuery])
+        require(pages.kind == "array", "malformed listing of PRs")
+        Arrays.flatMap(pages.value, (page) => {
+            require(
+                !hasErrors(page),
+                "GraphQL errors while listing PRs: " +
+                    bounded(Json.spaced(Evidence.orNull(Json.memberOf(page, "errors"))))
+            )
+            found: Evidence.member(page, ["data", "repository", "pullRequests", "nodes"])
+            isList: false
+            if(found !== null) {
+                isList = found.kind == "array"
+            }
+            require(isList, "malformed listing of PRs")
+            found.value
+        })
+    }
+    mainHead: () => {
+        answer: ask([Evidence.api + "/git/ref/heads/" + mainBranch])
+        node: Evidence.member(answer, ["object", "sha"])
+        require(Evidence.isCommitName(textAt(node, [])), "invalid main OID " + Json.shown(node))
+        node.value
+    }
+    behind: (base, head) => {
+        count: Evidence.integerAt(
+            ask([Evidence.api + "/compare/" + base + "..." + head]), "behind_by"
+        )
+        isValid: false
+        if(count !== null) {
+            isValid = count >= 0
+        }
+        require(isValid, "invalid comparison result")
+        count
+    }
+    mutate: (mutation, variables) => {
+        payload: JSON.object("query", JSON.string(mutation), "variables", variables)
+        result: programs.runWith(
+            "gh", ["api", "graphql", "--input", "-"], null, Map(), input: Json.compact(payload)
+        )
+        if(result.code != 0) {
+            errors: result.errors.text()
+            text: Text.trim(errors)
+            answer: text
+            // This starts an answer of GitHub, unless it has an HTTP status.
+            isAnswer: Text.startsWith(text, "gh: ")
+            if(isAnswer) {
+                answer = Text.slice(text, 4, text.size())
+            }
+            failure: MutationFailure {
+                message: "GraphQL mutation failed: " + bounded(errors)
+                reason: answer
+                isRejected: isAnswer && (httpFailure.search(answer) === null)
+            }
+            failure.signal()
+        }
+        response: parse(result.output.text())
+        require(
+            !hasErrors(response),
+            "GraphQL mutation rejected: " +
+                bounded(Json.spaced(Evidence.orNull(Json.memberOf(response, "errors"))))
+        )
+        Json.memberOf(response, "data")
+    }
+    {
+        pullRequests: pullRequests
+        mainHead: mainHead
+        behind: behind
+        mutate: mutate
+    }
+}
+
+// Answers `(commit)`, which gets a commit from GitHub unless it is available. Git
+// receives the token only through its environment, and its output is not shown.
+fetcher: (programs, finalization, token) => {
+    pair: Encoding.UTF8.encode("x-access-token:" + token)
+    variables: Map()
+    variables["GIT_TERMINAL_PROMPT"] = "0"
+    variables["GIT_CONFIG_COUNT"] = "1"
+    variables["GIT_CONFIG_KEY_0"] = "http.https://github.com/.extraheader"
+    variables["GIT_CONFIG_VALUE_0"] = "AUTHORIZATION: basic " + Base64.encode(pair)
+    available: Map()
+    (commit) => {
+        require(Evidence.isCommitName(commit), "refusing to fetch an invalid OID")
+        if(!available.containsKey(commit)) {
+            if(finalization.git(["cat-file", "-e", commit + "^{commit}"]).code != 0) {
+                code: programs.runWith(
+                    "git", ["fetch", "--no-tags", "--quiet", remoteUrl, commit], null, variables
+                ).code
+                shownCode: "None"
+                if(code !== null) {
+                    shownCode = Text.decimal(code)
+                }
+                require(
+                    code == 0,
+                    "authenticated fetch of " + commit + " from " + Evidence.repository +
+                        " failed with exit status " + shownCode
+                )
+                finalization.requireCommit(commit, "fetched object")
+            }
+            available[commit] = true
+        }
+    }
+}
+
+// Runs one execution. `log(line)` writes one line of its report.
+coordinate: (github, evidence, finalization, fetch, trusted, log) => {
+    warn: (text) => { log("::warning::" + text) }
+    sleep: (nanoseconds) => {
+        timing.atNanoseconds(timing.monotonicNanoseconds() + nanoseconds).value()
+    }
+    // The heads that could not be updated in this execution.
+    notUpdatable: Map()
+    // A new head can precede its run by some seconds; all candidates share this.
+    runAttempts: 6
+
+    snapshot: () => {
+        candidates: Arrays.filter(github.pullRequests(), isEligible)
+        blocked: Arrays.map(Arrays.filter(candidates, isConflicting), numberOf)
+        ordered: Arrays.sort(
+            Arrays.filter(candidates, (node) => { !isConflicting(node) }), precedesInQueue
+        )
+        {
+            main: github.mainHead()
+            ordered: ordered
+            blocked: Arrays.sort(blocked, (left, right) => { left < right })
+        }
+    }
+    // Answers the present head of a Pull Request as a message shows it.
+    presentHead: (number) => {
+        result: "None"
+        for(node in snapshot().ordered) {
+            if((numberOf(node) == number) && (result == "None")) {
+                result = headOf(node)
+            }
+        }
+        result
+    }
+
+    isFinalized: (main, node) => {
+        Failures.Failure.handle(
+            () => {
+                finalization.verifyFinalization(main, headOf(node))
+                true
+            },
+            (failure) => { false }
+        )
+    }
+    // Answers the record of the successful validation of `head`, or null.
+    proofOf: (main, node, head, purpose) => {
+        Failures.Failure.handle(
+            () => { evidence.findProspective(numberOf(node), main, head) },
+            (failure) => {
+                detail: failure.message
+                if(detail.size() > 300) {
+                    detail = Text.slice(detail, 0, 300)
+                }
+                warn(shownNumber(node) + ": " + purpose + " refused: " + detail)
+                null
+            }
+        )
+    }
+    // Answers `body()`; its failures become fatal ones about `subject`.
+    reading: (subject, body) => {
+        Failures.Failure.handle(body, (failure) => {
+            Failures.fail("cannot read " + subject + ": " + bounded(failure.message))
+        })
+    }
+    latestRun: (head, canWait) => {
+        latest: () => { reading("CI runs", () => { evidence.latestRun(head) }) }
+        run: latest()
+        while((run === null) && canWait && (runAttempts > 0)) {
+            runAttempts = runAttempts - 1
+            sleep(runDelay)
+            run = latest()
+        }
+        run
+    }
+    isCompleted: (run) => { textAt(run, ["status"]) == "completed" }
+    // Answers whether a run of this head can still finish in time.
+    isValidating: (node) => {
+        run: latestRun(headOf(node), true)
+        result: false
+        if(run !== null) {
+            if(!isCompleted(run)) {
+                started: Json.memberOf(run, "run_started_at")
+                if(Evidence.isAbsent(started)) {
+                    started = Json.memberOf(run, "created_at")
+                }
+                age: clock.epochNanoseconds() - Evidence.nanosecondsOf(started, "run start")
+                result = age < waitLimit
+                if(!result) {
+                    warn(
+                        shownNumber(node) + ": CI run " +
+                            Evidence.displayed(Json.memberOf(run, "id")) +
+                            " has not finished after " + waitLimitText +
+                            "; it no longer holds back other candidates. Cancel it if it " +
+                            "is stuck."
+                    )
+                }
+            }
+        }
+        result
+    }
+    // Answers whether a finalized head can still be accepted and merged.
+    isIntegrating: (node) => {
+        run: latestRun(headOf(node), false)
+        hasFailed: false
+        if(run !== null) {
+            hasFailed = isCompleted(run) && (textAt(run, ["conclusion"]) != "success")
+        }
+        result: false
+        if(hasFailed) {
+            warn(
+                shownNumber(node) + ": acceptance run " +
+                    Evidence.displayed(Json.memberOf(run, "id")) +
+                    " of the finalized head ended as " +
+                    Evidence.displayed(Json.memberOf(run, "conclusion")) +
+                    "; skipping. Re-running it can still integrate the PR while main has " +
+                    "not moved."
+            )
+        } else {
+            result = (clock.epochNanoseconds() - evidence.committedAt(headOf(node))) < waitLimit
+            if(!result) {
+                warn(
+                    shownNumber(node) + " was finalized more than " + waitLimitText +
+                        " ago and is not merged; skipping."
+                )
+            }
+        }
+        result
+    }
+    wasRejected: (node) => {
+        run: latestRun(headOf(node), false)
+        result: false
+        if(run !== null) {
+            result = reading("CI jobs", () => { evidence.validationFailed(run) })
+        }
+        result
+    }
+    carriesVersionChange: (main, node) => {
+        versionAt: (commit, label) => {
+            finalization.rootVersion(finalization.textAt(commit, Finalization.pomPath), label)
+        }
+        fork: finalization.line(["merge-base", main, headOf(node)])
+        versionAt(headOf(node), "head") != versionAt(fork, "fork")
+    }
+    // A rebase would lose these commits and repeat the conflicts that they solved.
+    containsMerges: (main, head) => {
+        finalization.line(["rev-list", "--merges", "--max-count=1", main + ".." + head]) != ""
+    }
+
+    // Answers the only decision about the queue, or null: `main`, `node`,
+    // `operation`, the transformation `change` and the record `proof`.
+    select: (main, ordered) => {
+        chosen: null
+        choose: (node, operation, change, proof) => {
+            chosen = {
+                main: main
+                node: node
+                operation: operation
+                change: change
+                proof: proof
+            }
+        }
+        fetch(main)
+        current: Map()
+        for(node in ordered) {
+            if(chosen === null) {
+                head: headOf(node)
+                isCurrent: github.behind(main, head) == 0
+                current[numberOf(node)] = isCurrent
+                if(isCurrent) {
+                    fetch(head)
+                    if(isFinalized(main, node)) {
+                        parent: finalization.parents(head)[0]
+                        proof: proofOf(main, node, parent, "acceptance of the finalized head")
+                        if(proof !== null) {
+                            if(isIntegrating(node)) {
+                                choose(node, "wait", null, proof)
+                            }
+                        } else {
+                            warn(
+                                shownNumber(node) + " carries a finalization without " +
+                                    "verified prospective FULL evidence for current main " +
+                                    "(premature or stale finalization); skipping. " + recovery
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        stale: []
+        unvalidated: []
+        for(node in ordered) {
+            if(chosen === null) {
+                head: headOf(node)
+                fetch(head)
+                if(carriesVersionChange(main, node)) {
+                    warn(
+                        shownNumber(node) + " carries stale finalization metadata or a " +
+                            "direct version change; skipping. " + recovery
+                    )
+                } else {
+                    if(!current[numberOf(node)]) {
+                        if(!notUpdatable.containsKey(shownNumber(node) + " " + head)) {
+                            stale = [...stale, node]
+                        }
+                    } else {
+                        change: Failures.Failure.handle(
+                            () => { finalization.calculate(main, head) },
+                            (failure) => {
+                                warn(
+                                    shownNumber(node) + " cannot be finalized: " +
+                                        failure.message
+                                )
+                                null
+                            }
+                        )
+                        if(change !== null) {
+                            proof: proofOf(main, node, head, "finalization")
+                            if(proof !== null) {
+                                choose(node, "finalize", change, proof)
+                            } else {
+                                log(
+                                    shownNumber(node) + " is waiting for successful " +
+                                        "prospective FULL validation; nothing is published " +
+                                        "and later validated candidates may proceed."
+                                )
+                                unvalidated = [...unvalidated, node]
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if((chosen === null) && (stale.size() > 0)) {
+            for(node in unvalidated) {
+                if(chosen === null) {
+                    if(isValidating(node)) {
+                        choose(node, "validate", null, null)
+                    }
+                }
+            }
+            // A rejected candidate is validated again only when no other is left.
+            for(node in stale) {
+                if(chosen === null) {
+                    if(!wasRejected(node)) {
+                        choose(node, "update", null, null)
+                    }
+                }
+            }
+            if(chosen === null) {
+                choose(stale[0], "update", null, null)
+            }
+        }
+        chosen
+    }
+    // Reads everything again and answers the same selection, or null.
+    recheck: (selected) => {
+        present: snapshot()
+        result: null
+        if(present.main != selected.main) {
+            log("Main changed since selection; stopping without mutation.")
+        } else {
+            result = select(present.main, present.ordered)
+            isSame: false
+            if(result !== null) {
+                isSame = sameSelection(selected, result)
+            }
+            if(!isSame) {
+                log(
+                    "Selection of " + shownNumber(selected.node) +
+                        " changed; stopping without mutation."
+                )
+                result = null
+            }
+        }
+        result
+    }
+
+    // Both operations answer the outcome of the execution; `rejected` means that
+    // another candidate can be updated.
+    updateBranch: (selected) => {
+        shown: shownNumber(selected.node)
+        number: numberOf(selected.node)
+        outcome: null
+        candidate: null
+        exclude: (node, text) => {
+            warn(text)
+            notUpdatable[shown + " " + headOf(node)] = true
+            outcome = "rejected"
+        }
+        attempt: 1
+        while((candidate === null) && (outcome === null)) {
+            fresh: recheck(selected)
+            if(fresh === null) {
+                outcome = "stopped"
+            } else {
+                node: fresh.node
+                state: textAt(node, ["mergeable"])
+                if(!Evidence.isBoolean(Json.memberOf(node, "viewerCanUpdateBranch"), true)) {
+                    exclude(node, shown + " cannot be updated; skipping.")
+                } else {
+                    if(state == "MERGEABLE") {
+                        candidate = node
+                    } else {
+                        require(
+                            state == "UNKNOWN",
+                            "unexpected mergeability: " +
+                                Evidence.displayed(Json.memberOf(node, "mergeable"))
+                        )
+                        if(attempt == mergeabilityAttempts) {
+                            exclude(node, shown + " mergeability remains UNKNOWN; skipping.")
+                        } else {
+                            log(shown + " mergeability UNKNOWN; retrying.")
+                            sleep(mergeabilityDelay)
+                            attempt = attempt + 1
+                        }
+                    }
+                }
+            }
+        }
+        if(outcome === null) {
+            head: headOf(candidate)
+            methods: ["REBASE", "MERGE"]
+            if(containsMerges(selected.main, head)) {
+                methods = ["MERGE"]
+            }
+            data: null
+            used: null
+            rejections: []
+            for(method in methods) {
+                if((data === null) && (outcome === null)) {
+                    used = method
+                    variables: JSON.object(
+                        "id", Json.memberOf(candidate, "id"),
+                        "head", JSON.string(head),
+                        "method", JSON.string(method)
+                    )
+                    data = MutationFailure.handle(
+                        () => { Evidence.orNull(github.mutate(updateMutation, variables)) },
+                        (failure) => {
+                            // The reasons to reject a merge are not documented, so any
+                            // answer only excludes this Pull Request.
+                            isExpected: failure.isRejected
+                            if(method == "REBASE") {
+                                isExpected = Arrays.contains(unrebasableReasons, failure.reason)
+                            }
+                            if(!isExpected) {
+                                failure.signal()
+                            }
+                            reason: Text.trim(spaces.replaceAll(failure.reason, " "))
+                            rejections = [...rejections, method + ": " + bounded(reason)]
+                            null
+                        }
+                    )
+                    // A concurrent change can also cause a rejection.
+                    if(data === null) {
+                        if(recheck(selected) === null) {
+                            outcome = "stopped"
+                        }
+                    }
+                }
+            }
+            if(outcome === null) {
+                if(data === null) {
+                    exclude(
+                        candidate,
+                        shown + " cannot be updated by GitHub (" + Text.join(rejections, "; ") +
+                            "); skipping. Its branch and Auto-merge settings are unchanged. " +
+                            "Human recovery: bring the branch up to date with current main, " +
+                            "for example with an ordinary merge of main."
+                    )
+                } else {
+                    pull: Evidence.member(data, ["updatePullRequestBranch", "pullRequest"])
+                    reported: textAt(pull, ["headRefOid"])
+                    require(
+                        (numberOf(pull) == number) && Evidence.isCommitName(reported),
+                        "invalid updatePullRequestBranch result for " + shown
+                    )
+                    log(
+                        "Requested native " + used + " update of " + shown +
+                            ": previous head " + head + ", reported head " + reported +
+                            ", current head " + presentHead(number) +
+                            " (may still be converging). The synchronize event resumes " +
+                            "coordination; nothing is claimed here."
+                    )
+                    outcome = "updated"
+                }
+            }
+        }
+        outcome
+    }
+    requireExpectedPaths: (change, head) => {
+        change.files.each((path, text) => {
+            isKnown: (path == Finalization.pomPath) ||
+                (path == Finalization.implementation.changelog) ||
+                (path == Finalization.specification.changelog)
+            require(isKnown, "refusing to modify unexpected path " + path)
+        })
+        change.additions.each((path, text) => {
+            isArchive: (specificationArchive.fullMatch(path) !== null) ||
+                (implementationArchive.fullMatch(path) !== null)
+            require(isArchive, "refusing to create unexpected path " + path)
+            require(
+                finalization.git(["cat-file", "-e", head + ":" + path]).code != 0,
+                "refusing to overwrite existing archive " + path
+            )
+        })
+        for(path in change.deletions) {
+            parts: Text.split(path, "/")
+            directory: Text.join(Arrays.take(parts, parts.size() - 1), "/")
+            require(
+                Arrays.contains(Finalization.pendingDirectories, directory),
+                "refusing to delete unexpected path " + path
+            )
+        }
+    }
+    finalize: (selected) => {
+        fresh: recheck(selected)
+        outcome: "stopped"
+        if(fresh !== null) {
+            change: fresh.change
+            shown: shownNumber(fresh.node)
+            head: headOf(fresh.node)
+            branch: textAt(fresh.node, ["headRefName"])
+            require(branch != mainBranch, "refusing to commit to main")
+            requireExpectedPaths(change, head)
+            contents: Map()
+            change.files.each((path, text) => { contents[path] = text })
+            change.additions.each((path, text) => { contents[path] = text })
+            additions: Arrays.map(Command.sorted(Finalization.keysOf(contents)), (path) => {
+                JSON.object(
+                    "path", JSON.string(path),
+                    "contents",
+                    JSON.string(Base64.encode(Encoding.UTF8.encode(contents[path])))
+                )
+            })
+            deletions: Arrays.map(change.deletions, (path) => {
+                JSON.object("path", JSON.string(path))
+            })
+            input: JSON.object(
+                "branch", JSON.object(
+                    "repositoryNameWithOwner", JSON.string(Evidence.repository),
+                    "branchName", JSON.string(branch)
+                ),
+                "expectedHeadOid", JSON.string(head),
+                "message", JSON.object(
+                    "headline", JSON.string(Finalization.headline(change))
+                ),
+                "fileChanges", JSON.object(
+                    "additions", JSON.array(...additions),
+                    "deletions", JSON.array(...deletions)
+                )
+            )
+            data: github.mutate(commitMutation, JSON.object("input", input))
+            commit: textAt(data, ["createCommitOnBranch", "commit", "oid"])
+            require(
+                Evidence.isCommitName(commit), "missing createCommitOnBranch result for " + shown
+            )
+            fetch(commit)
+            finalization.verifyFinalization(selected.main, commit)
+            // With the same parent, the calculated transformation is also the same.
+            require(
+                (Text.join(finalization.parents(commit), " ") == head) &&
+                    (finalization.tree(commit) == textAt(fresh.proof, ["validatedTree"])),
+                "published commit " + commit + " of " + shown +
+                    " is not the validated prospective transformation"
+            )
+            log(
+                "Finalized " + shown + " as " + change.version + " with commit " + commit +
+                    "; current PR head " + presentHead(numberOf(fresh.node)) +
+                    ". Native Auto-merge and the required check decide."
+            )
+            outcome = "finalized"
+        }
+        outcome
+    }
+
+    present: snapshot()
+    isReady: false
+    if(present.main != trusted) {
+        log(
+            "Trusted checkout " + trusted + " is no longer main " + present.main +
+                "; stopping without mutation. A fresh event or manual dispatch recovers."
+        )
+    } else {
+        if(present.blocked.size() > 0) {
+            warn(
+                "Skipping conflicting PRs: " +
+                    Text.join(Arrays.map(present.blocked, Text.decimal), ", ")
+            )
+        }
+        isReady = present.ordered.size() > 0
+        if(!isReady) {
+            if(present.blocked.size() > 0) {
+                warn("All eligible Auto-merge PRs have conflicts.")
+            } else {
+                log("No eligible Auto-merge PR; nothing to do.")
+            }
+        }
+    }
+    // Each rejection excludes one more candidate, so this ends.
+    while(isReady) {
+        isReady = false
+        selected: select(present.main, present.ordered)
+        if(selected === null) {
+            warn("No eligible PR can be updated or finalized.")
+        } else {
+            shown: shownNumber(selected.node)
+            if(selected.operation == "wait") {
+                log(
+                    shown + " is finalized and current; waiting for the required check and " +
+                        "native Auto-merge."
+                )
+            }
+            if(selected.operation == "validate") {
+                log(
+                    shown + " is current and its CI run is waiting or running; no other PR " +
+                        "is updated until that run ends."
+                )
+            }
+            if(selected.operation == "finalize") {
+                finalize(selected)
+            }
+            if(selected.operation == "update") {
+                isReady = updateBranch(selected) == "rejected"
+            }
+        }
+    }
+}
+
+Command.run(
+    process,
+    name: "coordinate",
+    help: "Advance the queue of Pull Requests with Auto-merge",
+    options: [],
+    positionals: [],
+    body: (command, values) => {
+        Failures.Failure.handle(
+            () => {
+                files: HostFiles.open(hostPaths)
+                programs: Programs.open(execution, process)
+                finalization: Finalization.open(programs, files, entropy, null)
+                trusted: finalization.line(["rev-parse", "HEAD"])
+                environment: process.environment()
+                evidenceToken: environment.get("EVIDENCE_TOKEN")
+                token: environment.get("GH_TOKEN")
+                require(
+                    (evidenceToken !== null) && (token !== null),
+                    "GH_TOKEN or EVIDENCE_TOKEN is not set"
+                )
+                evidence: Evidence.open(
+                    programs, files, Archives.open(programs, files), timing, entropy,
+                    finalization, evidenceToken, command.error
+                )
+                coordinate(
+                    openGitHub(programs), evidence, finalization,
+                    fetcher(programs, finalization, token), trusted, command.print
+                )
+            },
+            (failure) => {
+                command.print(
+                    "::error::integration coordination failed: " + failure.message
+                )
+                command.exit(1)
+            }
+        )
+    }
+)

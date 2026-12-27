@@ -1,0 +1,499 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// Plans the Java test shards of CI and checks the Surefire reports of one lane,
+// like tools/ci_java_test_shards.py. Run it from the repository root:
+//
+//     protos scripts/automation/ci_java_test_shards.protos prepare --count 4
+//     protos scripts/automation/ci_java_test_shards.protos outputs
+//
+// This is not JUnit discovery. Candidates without a test case in the reports stay
+// unresolved; no exemption by file name may turn selection into execution.
+//
+// The Python script stays in use. Plans, results and exit statuses must stay
+// equal, except for the wording of usage, input and XML errors. Class names must
+// be ASCII, and exclusion patterns may use only the wildcard `*`.
+
+Arrays: import("std:collections/array")
+JSON: import("std:json/json")
+Text: import("std:text")
+XML: import("std:xml/xml")
+
+Command: import("./common/Command.protos")
+Evidence: import("./checks/ShardEvidence.protos")
+Failures: import("./common/Failures.protos")
+HostFiles: import("./common/HostFiles.protos")
+Json: import("./common/Json.protos")
+Wildcards: import("./common/Wildcards.protos")
+
+planSchema: "protos.ci.java-test-plan/v1"
+resultSchema: "protos.ci.java-test-result/v1"
+commands: ["prepare", "validate", "begin", "report", "outputs"]
+lanes: ["parallel", "serial"]
+inventoryNames: ["candidateInventory", "parallelInventory", "serialInventory"]
+
+files: HostFiles.open(hostPaths)
+
+require: (condition, message) => { Evidence.require(condition, message) }
+setOf: (values) => { Evidence.setOf(values) }
+
+// Arrays have no structural equality. A class name has no comma.
+sameNames: (left, right) => { Text.join(left, ",") == Text.join(right, ",") }
+
+keysOf: (map) => {
+    keys: []
+    map.each((key, value) => { keys = [...keys, key] })
+    keys
+}
+
+digits: setOf("0123456789")
+nameScalars: setOf("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_0123456789")
+isName: (text) => { Evidence.consistsOf(text, nameScalars) && !digits.containsKey(text[0]) }
+
+// A class name, whose parts may also contain `$` when `nested` is true.
+isIdentity: (text, nested) => {
+    Arrays.all(Text.split(text, "."), (part) => {
+        name: part
+        if(nested) {
+            name = Text.join(Text.split(part, "$"), "_")
+        }
+        isName(name)
+    })
+}
+
+simpleName: (identity) => {
+    parts: Text.split(identity, ".")
+    parts[parts.size() - 1]
+}
+
+// Answers the sorted names of the compiled test classes below `root`.
+inventory: (root) => {
+    require(files.kind(root) == "directory", "compiled test-class root is missing")
+    identities: []
+    for(components in files.find(root, "**/*.class")) {
+        last: components.size() - 1
+        file: components[last]
+        name: Text.slice(file, 0, file.size() - 6)
+        candidate: Text.startsWith(name, "Test") || Text.endsWith(name, "Test") ||
+            Text.endsWith(name, "Tests") || Text.endsWith(name, "TestCase")
+        if(candidate && (Text.indexOf(name, "$") === null)) {
+            parts: [...Arrays.take(components, last), name]
+            require(
+                Arrays.all(parts, (part) => { isName(part) }),
+                "malformed compiled class path: " + Text.join(components, "/")
+            )
+            identities = [...identities, Text.join(parts, ".")]
+        }
+    }
+    require(identities.size() > 0, "empty compiled candidate inventory")
+    Command.sorted(identities)
+}
+
+// Answers the compiled exclusion patterns. `**/` may also match nothing.
+exclusionPatterns: (excludes) => {
+    patterns: []
+    for(pattern in namesIn(excludes)) {
+        if((Text.indexOf(pattern, "?") !== null) || (Text.indexOf(pattern, "[") !== null)) {
+            Failures.fail("unsupported exclusion pattern: " + pattern)
+        }
+        patterns = [...patterns, Wildcards.compile(pattern)]
+        if(Text.startsWith(pattern, "**/")) {
+            patterns = [...patterns, Wildcards.compile(Text.slice(pattern, 3, pattern.size()))]
+        }
+    }
+    patterns
+}
+
+namesIn: (list) => {
+    names: []
+    if(list != "") {
+        names = Text.split(list, ",")
+    }
+    names
+}
+
+shardNodes: (parallel, count) => {
+    shards: []
+    index: 1
+    while(index <= count) {
+        classes: Json.texts(Evidence.everyNth(parallel, index, count))
+        shards = [...shards, JSON.object("index", Json.integer(index), "classes", classes)]
+        index = index + 1
+    }
+    JSON.array(...shards)
+}
+
+requireClasses: (shards) => {
+    for(shard in shards.value) {
+        require(shard.value["classes"].value.size() > 0, "empty shard")
+    }
+}
+
+makePlan: (options) => {
+    require(options.count > 0, "shard count must be positive")
+    candidates: inventory(options.root)
+    names: namesIn(options.serial)
+    require(setOf(names).size() == names.size(), "duplicate serial class")
+    serial: Arrays.map(names, (name) => {
+        found: Arrays.filter(candidates, (item) => { (item == name) || (simpleName(item) == name) })
+        require(found.size() == 1, "missing or ambiguous serial class: " + name)
+        found[0]
+    })
+    serialSet: setOf(serial)
+    require(serialSet.size() == serial.size(), "duplicate serial identity")
+    patterns: exclusionPatterns(options.excludes)
+    for(item in candidates) {
+        path: Text.join(Text.split(item, "."), "/") + ".java"
+        excluded: Arrays.any(patterns, (literals) => { Wildcards.matches(path, literals) })
+        require(
+            serialSet.containsKey(item) == excluded,
+            "serial classification and parallel exclusions disagree"
+        )
+    }
+    parallel: Arrays.filter(candidates, (item) => { !serialSet.containsKey(item) })
+    shards: shardNodes(parallel, options.count)
+    requireClasses(shards)
+    Evidence.withDigest([
+        "schema", JSON.string(planSchema),
+        "revision", JSON.string(Evidence.revisionOf(process, options.revision)),
+        "shardCount", Json.integer(options.count),
+        "candidateInventory", Json.texts(candidates),
+        "parallelInventory", Json.texts(parallel),
+        "serialInventory", Json.texts(Command.sorted(serial)),
+        "shards", shards
+    ])
+}
+
+checkPlan: (plan) => {
+    schema: Json.member(plan, "schema", "string", "invalid plan schema")
+    require(schema == planSchema, "invalid plan schema")
+    digest: Json.member(plan, "digest", "string", "plan digest mismatch")
+    require(digest == Evidence.digestOf(plan), "plan digest mismatch")
+    count: Json.integerMember(plan, "shardCount", "invalid shard count")
+    require(count > 0, "invalid shard count")
+    inventories: Map()
+    for(name in inventoryNames) {
+        values: Json.textsMember(plan, name, "invalid identities")
+        require(Arrays.all(values, (value) => { isIdentity(value, false) }), "invalid identities")
+        ordered: Command.sorted(keysOf(setOf(values)))
+        require(sameNames(values, ordered), "unordered or duplicate inventory")
+        inventories[name] = values
+    }
+    serial: inventories["serialInventory"]
+    parallel: inventories["parallelInventory"]
+    serialSet: setOf(serial)
+    overlap: Arrays.any(parallel, (item) => { serialSet.containsKey(item) })
+    require(!overlap, "serial/parallel overlap")
+    selected: Command.sorted([...serial, ...parallel])
+    require(sameNames(selected, inventories["candidateInventory"]), "incomplete selection")
+    shards: shardNodes(parallel, count)
+    require(plan.value.containsKey("shards"), "invalid partition assignment")
+    require(Json.same(plan.value["shards"], shards), "invalid partition assignment")
+    requireClasses(shards)
+}
+
+planText: (plan, name) => { Json.member(plan, name, "string", "missing " + name) }
+
+selection: (plan, index) => {
+    shards: plan.value["shards"].value
+    require((index >= 1) && (index <= shards.size()), "invalid shard index")
+    Json.textsMember(shards[index - 1], "classes", "invalid identities")
+}
+
+includesText: (classes) => {
+    Text.join(Arrays.map(classes, (item) => {
+        Text.join(Text.split(item, "."), "/") + ".class\n"
+    }), "")
+}
+
+// Calls `use(path, text)` for the inclusion file of each shard.
+eachIncludes: (plan, directory, use) => {
+    index: 1
+    while(index <= plan.value["shards"].value.size()) {
+        path: directory + "/shard-" + Text.decimal(index) + ".includes"
+        use(path, includesText(selection(plan, index)))
+        index = index + 1
+    }
+}
+
+writeJson: (path, node) => { files.write(path, Json.indented(node) + "\n") }
+
+savePlan: (plan, directory) => {
+    writeJson(directory + "/plan.json", plan)
+    eachIncludes(plan, directory, (path, text) => { files.write(path, text) })
+}
+
+validateWorker: (plan, options) => {
+    selection(plan, options.index)
+    require(Json.same(plan, makePlan(options)), "stale plan, inventory or revision mismatch")
+    eachIncludes(plan, options.directory, (path, text) => {
+        require(files.read(path) == text, "inclusion-file mismatch")
+    })
+}
+
+invocation: (plan, options) => {
+    JSON.object(
+        "planDigest", JSON.string(planText(plan, "digest")),
+        "revision", JSON.string(planText(plan, "revision")),
+        "lane", JSON.string(options.lane),
+        "shardIndex", Json.integer(options.index)
+    )
+}
+
+// Refuses old output instead of deleting the evidence of an earlier run.
+beginReports: (plan, options) => {
+    if(files.kind(options.reports) !== null) {
+        require(
+            files.entries(options.reports).size() == 0,
+            "report directory must initially be empty"
+        )
+    }
+    writeJson(options.reports + "/invocation.json", invocation(plan, options))
+}
+
+attributeOf: (element, name, absent) => {
+    value: XML.attribute(element, null, name)
+    if(value === null) {
+        value = absent
+    }
+    value
+}
+
+hasChild: (element, name) => { XML.firstElement(element, null, name) !== null }
+
+// Answers the test cases of a report whose counts agree with them.
+readSuite: (path, suites) => {
+    text: files.read(path)
+    suite: Error.handle(() => { XML.parse(text).root }, (error) => { null })
+    require(suite !== null, "cannot parse " + path)
+    name: attributeOf(suite, "name", "")
+    isSuite: (suite.name.localName == "testsuite") && (suite.name.namespaceURI === null)
+    require(isSuite && (name != ""), "malformed report suite")
+    require(!suites.containsKey(name), "duplicate report identity")
+    suites[name] = true
+
+    cases: XML.elements(suite, null, "testcase")
+    countWith: (child) => {
+        Arrays.filter(cases, (case) => { hasChild(case, child) }).size()
+    }
+    requireCount: (attribute, actual) => {
+        require(
+            attributeOf(suite, attribute, "-1") == Text.decimal(actual),
+            "inconsistent XML counts"
+        )
+    }
+    requireCount("tests", cases.size())
+    requireCount("failures", countWith("failure"))
+    requireCount("errors", countWith("error"))
+    requireCount("skipped", countWith("skipped"))
+    cases
+}
+
+// Answers the result node of one lane.
+evidence: (plan, options) => {
+    require(options.mavenStatus >= 0, "invalid Maven exit code")
+    assigned: selection(plan, options.index)
+    if(options.lane == "serial") {
+        assigned = Json.textsMember(plan, "serialInventory", "invalid identities")
+    }
+    markerPath: options.reports + "/invocation.json"
+    marker: Evidence.parse(files.read(markerPath), markerPath)
+    require(Json.same(marker, invocation(plan, options)), "invocation marker mismatch")
+    started: files.metadata(markerPath).modifiedEpochNanoseconds
+
+    reports: Arrays.filter(
+        Arrays.map(files.entries(options.reports), (entry) => { entry.name }),
+        (name) => { Text.startsWith(name, "TEST-") && Text.endsWith(name, ".xml") }
+    )
+    require(reports.size() > 0, "missing Surefire XML")
+
+    suites: Map()
+    methods: Map()
+    observed: Map()
+    reported: Map()
+    nested: Map()
+    executed: Map()
+    skipped: Map()
+    for(item in assigned) {
+        executed[item] = 0
+        skipped[item] = 0
+    }
+    tests: 0
+    failures: 0
+    errors: 0
+    skips: 0
+    for(file in Command.sorted(reports)) {
+        path: options.reports + "/" + file
+        require(files.metadata(path).modifiedEpochNanoseconds >= started, "stale XML report")
+        for(case in readSuite(path, suites)) {
+            class: attributeOf(case, "classname", "")
+            name: attributeOf(case, "name", "")
+            require((name != "") && isIdentity(class, true), "malformed testcase")
+            owner: Text.split(class, "$")[0]
+            require(executed.containsKey(owner), "unexpected executed class: " + class)
+            // A class name has no space.
+            method: class + " " + name
+            require(!methods.containsKey(method), "duplicate testcase identity")
+            methods[method] = true
+            reported[owner] = true
+            if(class != owner) {
+                nested[class] = true
+            }
+            if(hasChild(case, "failure")) {
+                failures = failures + 1
+            }
+            if(hasChild(case, "error")) {
+                errors = errors + 1
+            }
+            if(hasChild(case, "skipped")) {
+                skips = skips + 1
+                skipped[owner] = skipped[owner] + 1
+            } else {
+                tests = tests + 1
+                executed[owner] = executed[owner] + 1
+                observed[class] = true
+            }
+        }
+    }
+
+    unresolved: Command.sorted(Arrays.filter(assigned, (item) => { !reported.containsKey(item) }))
+    status: "fail"
+    if((options.mavenStatus == 0) && (tests > 0) && (unresolved.size() == 0) &&
+            (failures == 0) && (errors == 0)) {
+        status = "pass"
+    }
+    candidateCounts: Arrays.flatMap(assigned, (item) => {
+        counts: JSON.object(
+            "executed", Json.integer(executed[item]),
+            "skipped", Json.integer(skipped[item])
+        )
+        [item, counts]
+    })
+    JSON.object(
+        "schema", JSON.string(resultSchema),
+        "revision", JSON.string(planText(plan, "revision")),
+        "planDigest", JSON.string(planText(plan, "digest")),
+        "lane", JSON.string(options.lane),
+        "shardIndex", Json.integer(options.index),
+        "assignedClasses", Json.texts(assigned),
+        "observedClasses", Json.texts(Command.sorted(keysOf(observed))),
+        "reportedCandidates", Json.texts(Command.sorted(keysOf(reported))),
+        "nestedClasses", Json.texts(Command.sorted(keysOf(nested))),
+        "candidateCounts", JSON.object(...candidateCounts),
+        "unresolvedCandidates", Json.texts(unresolved),
+        "mavenExitCode", Json.integer(options.mavenStatus),
+        "status", JSON.string(status),
+        "testCount", Json.integer(tests),
+        "failureCount", Json.integer(failures),
+        "errorCount", Json.integer(errors),
+        "skippedCount", Json.integer(skips)
+    )
+}
+
+readPlan: (options) => {
+    path: options.directory + "/plan.json"
+    plan: Evidence.parse(files.read(path), path)
+    checkPlan(plan)
+    revision: Evidence.revisionOf(process, options.revision)
+    require(planText(plan, "revision") == revision, "revision mismatch")
+    plan
+}
+
+perform: (command, name, options) => {
+    if(name == "prepare") {
+        savePlan(makePlan(options), options.directory)
+    } else {
+        plan: readPlan(options)
+        if(((name == "begin") || (name == "report")) && (options.reports == "")) {
+            Failures.fail("--reports is required")
+        }
+        if(name == "validate") {
+            validateWorker(plan, options)
+        }
+        if(name == "begin") {
+            beginReports(plan, options)
+        }
+        if(name == "report") {
+            result: evidence(plan, options)
+            writeJson(options.reports + "/result.json", result)
+            if(result.value["status"].value != "pass") {
+                command.exit(1)
+            }
+        }
+        if(name == "outputs") {
+            count: plan.value["shards"].value.size()
+            indices: []
+            while(indices.size() < count) {
+                indices = [...indices, Text.decimal(indices.size() + 1)]
+            }
+            command.print("count=" + Text.decimal(count))
+            command.print("indices=[" + Text.join(indices, ", ") + "]")
+        }
+    }
+}
+
+Command.run(
+    process,
+    name: "ci-java-test-shards",
+    help: "Plan the Java test shards and check their reports",
+    options: [
+        Command.valueOption("root", false, "Compiled test classes; target/test-classes by default"),
+        Command.valueOption("directory", false, "Plan; target/java-test-shards by default"),
+        Command.valueOption("serial", false, "Comma-separated classes of the serial lane"),
+        Command.valueOption("excludes", false, "Comma-separated exclusions of the parallel lane"),
+        Command.valueOption("count", false, "Number of shards; 1 by default"),
+        Command.valueOption("index", false, "One-based shard; 1 by default"),
+        Command.valueOption("revision", false, "Validated commit; from the environment by default"),
+        Command.valueOption("lane", false, "parallel, the default, or serial"),
+        Command.valueOption("reports", false, "Surefire report directory"),
+        Command.valueOption("maven-status", false, "Exit status of Maven; 0 by default")
+    ],
+    positionals: [Command.positional("command", Text.join(commands, ", "))],
+    body: (command, values) => {
+        valueOr: (name, default) => {
+            result: default
+            if(values.containsKey(name)) {
+                result = values[name]
+            }
+            result
+        }
+        options: {
+            root: valueOr("root", "target/test-classes")
+            directory: valueOr("directory", "target/java-test-shards")
+            serial: valueOr("serial", "")
+            excludes: valueOr("excludes", "")
+            count: Command.integer(valueOr("count", "1"))
+            index: Command.integer(valueOr("index", "1"))
+            revision: valueOr("revision", "")
+            lane: valueOr("lane", "parallel")
+            reports: valueOr("reports", "")
+            mavenStatus: Command.integer(valueOr("maven-status", "0"))
+        }
+        valid: Arrays.contains(commands, values["command"]) &&
+            Arrays.contains(lanes, options.lane) && (options.count !== null) &&
+            (options.index !== null) && (options.mavenStatus !== null)
+        if(!valid) {
+            command.usageError()
+        } else {
+            Failures.Failure.handle(
+                () => { perform(command, values["command"], options) },
+                (failure) => {
+                    command.error("Java partition validation failed: " + failure.message)
+                    command.exit(1)
+                }
+            )
+        }
+    }
+)

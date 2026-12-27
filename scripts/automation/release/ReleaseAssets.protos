@@ -1,0 +1,647 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! The release notes, manifest and checksums of one portable archive and at least
+//! one Native archive (DIST005-D1).
+
+Arrays: import("std:collections/array")
+Regex: import("std:regex/regex")
+Text: import("std:text")
+
+Archives: import("./ReleaseArchives.protos")
+Command: import("../common/Command.protos")
+Envelope: import("./ReleaseEnvelope.protos")
+Failures: import("../common/Failures.protos")
+Texts: import("../common/Texts.protos")
+Versions: import("../common/Versions.protos")
+
+require: Failures.checker("multi-asset release envelope failed: ")
+
+recommendedRole: "recommended-first-run"
+fallbackRole: "compatibility-fallback"
+portableKey: "portable-jvm"
+model: "JVM_PLUS_NATIVE"
+notFound: Regex.compile("[Nn][Oo][Tt] [Ff][Oo][Uu][Nn][Dd]")
+
+/// The keys and the required values that identify the public Native platform.
+nativePlatform: [
+    ["target_os", "linux"],
+    ["target_arch", "x86_64"],
+    ["libc_family", "glibc"],
+    ["libc_abi_min", "2.39"],
+    ["linkage", "dynamic"],
+    ["cpu_isa_assumption", "compatibility"]
+]
+platformValues: Arrays.map(nativePlatform, (pair) => { pair[1] })
+nativeKey: "native-" + Text.join(platformValues, "-")
+
+/// The name of the Native archive of a version, without the extension.
+nativeName: (version) => { "protos-" + version + "-native-linux-x86_64" }
+
+// The fields of RUNTIME.txt that the metadata of a Native archive shows, with
+// their labels, before and after the build host.
+nativeFields: [
+    ["native_runtime_kind", "Native runtime kind"],
+    ["graalvm_release", "GraalVM release"],
+    ["native_image_version", "Native Image version"],
+    ["jdk_version", "JDK version"],
+    ["target_os", "Target OS"],
+    ["target_arch", "Target architecture"],
+    ["libc_family", "libc family"],
+    ["libc_abi_min", "libc ABI minimum"],
+    ["libc_abi_observed_max", "Observed maximum GLIBC requirement"],
+    ["glibc_symbol_versions", "Observed GLIBC symbol versions"],
+    ["elf_interpreter", "ELF interpreter"],
+    ["dt_needed", "DT_NEEDED"],
+    ["shared_library_closure", "Dynamic-library closure"],
+    ["linkage", "Linkage"],
+    ["cpu_isa_assumption", "CPU ISA assumption"],
+    ["native_build_march", "Native Image build argument"],
+    ["post_link_cpu_isa_evidence", "Post-link CPU ISA evidence"]
+]
+portableFields: [
+    ["java_distribution", "Java distribution"],
+    ["java_feature", "Java feature"],
+    ["truffle_runtime_version", "Truffle runtime"],
+    ["optimizing_runtime", "Expected optimizing runtime"]
+]
+
+// Answers the numbers of a version of the C library.
+numbersOf: (version) => {
+    numbers: Arrays.map(Text.split(version, "."), Command.integer)
+    require(
+        (numbers.size() >= 2) && !Arrays.contains(numbers, null),
+        "Native GLIBC empirical evidence is malformed: malformed numeric ABI version: " +
+            Texts.quoted(version)
+    )
+    numbers
+}
+
+// Answers whether each element precedes the next one.
+ascending: (values, precedes) => {
+    result: true
+    index: 1
+    while(index < values.size()) {
+        result = result && precedes(values[index - 1], values[index])
+        index = index + 1
+    }
+    result
+}
+
+commaSeparated: (text, label) => {
+    parts: Arrays.map(Text.split(text, ","), Text.trim)
+    require(!Arrays.contains(parts, ""), label + " contains an empty value")
+    parts
+}
+
+requireLibraryVersions: (runtime) => {
+    versions: commaSeparated(runtime["glibc_symbol_versions"], "Native glibc_symbol_versions")
+    numbers: Arrays.map(versions, numbersOf)
+    require(
+        ascending(numbers, (left, right) => { Versions.numbersPrecede(left, right, -1) }),
+        "Native glibc_symbol_versions is not deterministic numeric order without duplicates"
+    )
+    observed: runtime["libc_abi_observed_max"]
+    observedNumbers: numbersOf(observed)
+    last: versions[versions.size() - 1]
+    require(
+        observed == last,
+        "Native libc_abi_observed_max does not match glibc_symbol_versions maximum: " +
+            Texts.mismatch(observed, last)
+    )
+    minimum: runtime["libc_abi_min"]
+    require(
+        !Versions.numbersPrecede(numbersOf(minimum), observedNumbers, 0),
+        "Native observed GLIBC requirement exceeds public ABI policy: " + observed + " > " +
+            minimum
+    )
+}
+
+requireLibraries: (runtime) => {
+    needed: commaSeparated(runtime["dt_needed"], "Native dt_needed")
+    closure: commaSeparated(runtime["shared_library_closure"], "Native shared_library_closure")
+    require(ascending(needed, Text.precedes), "Native dt_needed is not deterministic")
+    require(
+        ascending(closure, Text.precedes),
+        "Native shared_library_closure is not deterministic"
+    )
+    require(
+        !Arrays.any(closure, (library) => { notFound.search(library) !== null }),
+        "Native dynamic-library closure contains an unresolved library"
+    )
+    require(
+        Text.join(closure, ",") == Text.join(needed, ","),
+        "Native dynamic-library closure does not exactly resolve DT_NEEDED"
+    )
+    require(
+        Arrays.contains(needed, "libc.so.6"),
+        "Native DT_NEEDED does not contain glibc libc.so.6"
+    )
+}
+
+requireBuildHost: (runtime) => {
+    march: runtime["native_build_march"]
+    require(
+        march == "-march=compatibility",
+        "Native build -march does not match selected compatibility policy: " + Texts.quoted(march)
+    )
+    require(
+        runtime["native_build_container_role"] == "canonical-authority",
+        "Native build-container role does not identify canonical authority"
+    )
+    require(
+        runtime["native_build_host_os_id"] == "ol",
+        "Native build host does not identify Oracle Linux"
+    )
+    version: runtime["native_build_host_os_version"]
+    require(
+        (version == "10") || Text.startsWith(version, "10."),
+        "Native build host does not identify Oracle Linux 10: " + Texts.quoted(version)
+    )
+    library: runtime["native_build_host_glibc"]
+    require(
+        library == "2.39",
+        "Native build host glibc does not match selected OL10 build baseline: " +
+            Texts.quoted(library)
+    )
+    require(
+        Text.trim(runtime["post_link_cpu_isa_evidence"]) != "",
+        "Native post-link CPU ISA evidence is empty"
+    )
+}
+
+requireNativeRuntime: (runtime) => {
+    missing: Archives.absent(runtime, [
+        "distribution_format", "native_runtime_kind", "external_java_required",
+        "graalvm_release", "native_image_version", "jdk_version", "target_os", "target_arch",
+        "linkage", "libc_family", "libc_abi_min", "libc_abi_observed_max",
+        "glibc_symbol_versions", "elf_interpreter", "dt_needed", "shared_library_closure",
+        "cpu_isa_assumption", "native_build_march", "post_link_cpu_isa_evidence",
+        "native_build_container", "native_build_container_role", "native_build_authority",
+        "native_build_host_os_id", "native_build_host_os_version", "native_build_host_glibc"
+    ])
+    require(
+        missing.size() == 0,
+        "Native RUNTIME.txt missing public-envelope fields: " + Text.join(missing, ", ")
+    )
+    require(
+        runtime["external_java_required"] == "false",
+        "Native public artifact must declare external_java_required=false"
+    )
+    require(
+        runtime["native_runtime_kind"] == "graalvm-native-image-truffle",
+        "Native runtime kind is not the ratified GraalVM Native Image/Truffle kind"
+    )
+    for(pair in nativePlatform) {
+        require(
+            runtime[pair[0]] == pair[1],
+            "Native public artifact " + pair[0] + " does not match the selected public " +
+                "platform identity: " + Texts.mismatch(runtime[pair[0]], pair[1])
+        )
+    }
+    requireLibraryVersions(runtime)
+    interpreter: runtime["elf_interpreter"]
+    require(
+        Text.startsWith(interpreter, "/"),
+        "Native ELF interpreter is not absolute: " + Texts.quoted(interpreter)
+    )
+    requireLibraries(runtime)
+    requireBuildHost(runtime)
+}
+
+requireNativeName: (asset) => {
+    root: nativeName(asset.source["release_version"])
+    require(
+        asset.root == root,
+        "Native candidate archive root mismatch: " + Texts.mismatch(asset.root, root)
+    )
+    require(
+        asset.name == (root + ".zip"),
+        "Native candidate archive filename mismatch: " +
+            Texts.mismatch(asset.name, root + ".zip")
+    )
+}
+
+// Answers the source that all archives share.
+commonSource: (assets) => {
+    first: assets[0].source
+    for(asset in assets) {
+        for(key in [
+            "release_version", "release_tag", "source_repository", "source_revision",
+            "release_baseline_revision", "release_baseline_version"
+        ]) {
+            actual: Texts.valueOf(asset.source, key)
+            expected: Texts.valueOf(first, key)
+            require(
+                actual == expected,
+                "candidate/source mismatch between assets for " + key + ": " +
+                    Texts.mismatch(actual, expected)
+            )
+        }
+    }
+    first
+}
+
+// Checks the Map from the key of each archive to its role.
+requireRoles: (assets, roles, message) => {
+    Texts.requireSameSet(
+        roles, Texts.setOf(Arrays.map(assets, (asset) => { asset.key })), require, message
+    )
+    recommended: []
+    roles.each((key, role) => {
+        if(role == recommendedRole) {
+            recommended = [...recommended, key]
+        }
+    })
+    require(
+        recommended.size() == 1,
+        "multi-asset release must have exactly one recommended-first-run artifact"
+    )
+    require(
+        recommended[0] != portableKey,
+        "selected " + model + " model requires Native as recommended-first-run"
+    )
+    // Keys are different, so there is at most one portable archive.
+    require(
+        roles.containsKey(portableKey),
+        "selected " + model + " envelope requires exactly one portable JVM asset and " +
+            "at least one Native asset"
+    )
+}
+
+requireKnownRole: (role, message) => {
+    require((role == recommendedRole) || (role == fallbackRole), message + Texts.quoted(role))
+}
+
+parseRoles: (values, assets) => {
+    roles: Map()
+    for(value in values) {
+        parts: Text.splitFirst(value, "=")
+        require(parts !== null, "--asset-role must use ARTIFACT_KEY=ROLE")
+        require(
+            (parts[0] != "") && !roles.containsKey(parts[0]),
+            "duplicate/empty --asset-role artifact key: " + Texts.quoted(parts[0])
+        )
+        requireKnownRole(parts[1], "unknown artifact role: ")
+        roles[parts[0]] = parts[1]
+    }
+    requireRoles(assets, roles, "asset-role key set mismatch")
+    roles
+}
+
+rolesOf: (manifest, assets) => {
+    count: Command.integer(Text.trim(manifestValue(manifest, "asset_count")))
+    require(count !== null, "manifest asset_count is not an integer")
+    require(
+        count == assets.size(),
+        "manifest asset_count mismatch: " + Text.decimal(count) + " != " +
+            Text.decimal(assets.size())
+    )
+    roles: Map()
+    index: 0
+    while(index < count) {
+        prefix: "asset." + Text.decimal(index)
+        key: manifestValue(manifest, prefix + ".key")
+        require(
+            (key != "") && !roles.containsKey(key),
+            "manifest contains duplicate/empty artifact identity"
+        )
+        role: manifestValue(manifest, prefix + ".role")
+        requireKnownRole(role, "manifest contains unknown artifact role: ")
+        roles[key] = role
+        index = index + 1
+    }
+    requireRoles(assets, roles, "manifest artifact identity set mismatch")
+    roles
+}
+manifestValue: (manifest, key) => {
+    value: Texts.valueOf(manifest, key)
+    if(value === null) {
+        value = ""
+    }
+    value
+}
+
+checksumOf: (asset) => { Envelope.checksumText(asset.digest, asset.name) }
+
+// Answers `[key, label, value]` for each field of the runtime.
+runtimeDetails: (asset) => {
+    runtime: asset.runtime
+    details: (fields) => {
+        Arrays.map(fields, (field) => { [field[0], field[1], runtime[field[0]]] })
+    }
+    java: (required) => { ["external_java_required", "External Java required", required] }
+    if(asset.key == portableKey) {
+        [java("true"), ...details(portableFields)]
+    } else {
+        host: runtime["native_build_host_os_id"] + "-" + runtime["native_build_host_os_version"]
+        library: runtime["native_build_host_glibc"]
+        [
+            java("false"),
+            ...details(nativeFields),
+            ["native_build_host_os", "Native build host", host],
+            ["native_build_host_glibc", "Native build host glibc", library]
+        ]
+    }
+}
+
+assetRows: (index, asset, role) => {
+    rows: [
+        ["key", asset.key],
+        ["kind", asset.kind],
+        ["role", role],
+        ["platform_identity", asset.platform],
+        ["distribution_format", asset.runtime["distribution_format"]],
+        ["archive", asset.name],
+        ["archive_sha256", asset.digest],
+        ["checksum", asset.name + ".sha256"],
+        ["checksum_sha256", Archives.digest(Encoding.UTF8.encode(checksumOf(asset)))],
+        ["license_path", "LICENSE.TXT"],
+        ["license_sha256", asset.licenseDigest],
+        ["notice_path", "DEPENDENCIES.txt"],
+        ["notice_sha256", asset.noticeDigest],
+        ...Arrays.map(runtimeDetails(asset), (detail) => { [detail[0], detail[2]] })
+    ]
+    prefix: "asset." + Text.decimal(index) + "."
+    Arrays.map(rows, (row) => { [prefix + row[0], row[1]] })
+}
+
+manifestText: (source, assets, roles, specification, notesDigest) => {
+    rows: [
+        ["release_envelope_format", "protos-public-prerelease-envelope-v2"],
+        ["distribution_model", model],
+        ...Envelope.identityRows(source),
+        ["specification_revision", specification],
+        ["asset_count", Text.decimal(assets.size())]
+    ]
+    index: 0
+    for(asset in assets) {
+        rows = [...rows, ...assetRows(index, asset, roles[asset.key])]
+        index = index + 1
+    }
+    Envelope.manifestText([
+        ...rows,
+        ["release_notes", Envelope.notesName],
+        ["release_notes_sha256", notesDigest]
+    ])
+}
+
+licenseItem: (asset) => { "- License identity: `LICENSE.TXT` / `" + asset.licenseDigest + "`" }
+noticeItem: (asset) => { "- Notice identity: `DEPENDENCIES.txt` / `" + asset.noticeDigest + "`" }
+
+assetLines: (asset, role) => {
+    item: Envelope.item
+    [
+        "### `" + asset.key + "`",
+        "",
+        item("Kind", asset.kind),
+        item("Role", role),
+        item("Platform identity", asset.platform),
+        item("Archive", asset.name),
+        item("SHA-256", asset.digest),
+        item("External checksum", asset.name + ".sha256"),
+        licenseItem(asset),
+        noticeItem(asset),
+        ...Arrays.map(runtimeDetails(asset), (detail) => { item(detail[1], detail[2]) })
+    ]
+}
+
+notesText: (source, assets, roles, specification, capabilities, limitations) => {
+    artifacts: []
+    for(asset in assets) {
+        artifacts = [...artifacts, ...assetLines(asset, roles[asset.key])]
+    }
+    Envelope.textOf([
+        ...Envelope.headingLines(source, specification),
+        Envelope.item("Distribution model", model),
+        "",
+        "All assets below belong to this one exact release identity and candidate.",
+        "",
+        "## Artifacts",
+        "",
+        ...artifacts,
+        ...Envelope.claimLines(capabilities, limitations),
+        "Each archive has its own adjacent `.sha256` file. Verify the downloaded asset",
+        "with `sha256sum -c <archive>.sha256`.",
+        "",
+        "Each archive also carries `SOURCE.txt`, `RUNTIME.txt`, `DEPENDENCIES.txt`,",
+        "`LICENSE.TXT`, and its own internal distribution integrity metadata."
+    ])
+}
+
+requiredFragments: (source, assets, roles, specification) => {
+    item: Envelope.item
+    fragments: [
+        "# Protos " + source["release_version"],
+        Envelope.preRelease,
+        item("Release version", source["release_version"]),
+        item("Git tag", source["release_tag"]),
+        item("Candidate source revision", source["source_revision"]),
+        item("Core specification revision", specification),
+        item("Distribution model", model),
+        "## Artifacts",
+        Envelope.capabilitiesTitle,
+        Envelope.limitationsTitle,
+        Envelope.downloadTitle
+    ]
+    for(asset in assets) {
+        fragments = [
+            ...fragments,
+            "### `" + asset.key + "`",
+            item("Kind", asset.kind),
+            item("Role", roles[asset.key]),
+            item("Archive", asset.name),
+            item("SHA-256", asset.digest),
+            licenseItem(asset),
+            noticeItem(asset)
+        ]
+    }
+    fragments
+}
+
+/// Answers the operations on the metadata of several archives. The arguments are
+/// those of `open` in the module ReleaseEnvelope.
+///
+/// - `prepare(paths, roles, specification, capabilities, limitations, directory)`
+///   writes the files; a role has the form `ARTIFACT_KEY=ROLE`.
+/// - `verify(paths, directory)` checks them.
+open: (programs, files, print) => {
+    archives: Archives.open(programs, files)
+
+    readAsset: (path) => {
+        archive: archives.inspect(files.resolve(path), require)
+        members: Texts.setOf(archive.members)
+        require(
+            members.size() == archive.members.size(),
+            "candidate archive contains duplicate entry names"
+        )
+        require(
+            archive.rootCount == 1,
+            "candidate archive must contain exactly one top-level root"
+        )
+        required: Arrays.map(
+            ["DEPENDENCIES.txt", "LICENSE.TXT", "RUNTIME.txt", "SOURCE.txt"],
+            (name) => { archive.root + "/" + name }
+        )
+        missing: Arrays.filter(required, (name) => { !members.containsKey(name) })
+        require(
+            missing.size() == 0,
+            "candidate archive is missing required release identity files: " +
+                Text.join(missing, ", ")
+        )
+        for(name in archive.members) {
+            require(
+                !Text.startsWith(name, "/") && !Arrays.contains(Text.split(name, "/"), ".."),
+                "unsafe archive path: " + name
+            )
+        }
+        asset: archives.read(archive)
+
+        format: manifestValue(asset.runtime, "distribution_format")
+        identity: null
+        if(format == "protos-portable-posix-jvm-v1") {
+            Archives.requirePortable(asset)
+            identity = { name: portableKey; key: portableKey; platform: "portable-posix-jvm" }
+        }
+        if(format == "protos-native-image-posix-v1") {
+            requireNativeRuntime(asset.runtime)
+            requireNativeName(asset)
+            identity = { name: "native"; key: nativeKey; platform: Text.join(platformValues, "/") }
+        }
+        require(
+            identity !== null,
+            "unknown/unhandled public artifact distribution_format: " + Texts.quoted(format)
+        )
+        {
+            name: asset.name
+            source: asset.source
+            runtime: asset.runtime
+            kind: identity.name
+            key: identity.key
+            platform: identity.platform
+            digest: programs.digest(asset.path)
+            licenseDigest: Archives.digest(archive.read(archive.root + "/LICENSE.TXT").bytes())
+            noticeDigest: Archives.digest(archive.read(archive.root + "/DEPENDENCIES.txt").bytes())
+        }
+    }
+
+    // Answers the archives in the order of their keys.
+    readAssets: (paths) => {
+        require(paths.size() >= 2, "multi-asset release envelope requires at least two archives")
+        assets: Arrays.map(paths, readAsset)
+        byKey: Map()
+        for(asset in assets) {
+            require(
+                !byKey.containsKey(asset.key),
+                "duplicate artifact identity: " + asset.key
+            )
+            byKey[asset.key] = asset
+        }
+        keys: Command.sorted(Arrays.map(assets, (asset) => { asset.key }))
+        Arrays.map(keys, (key) => { byKey[key] })
+    }
+
+    prepare: (paths, roleValues, specification, capabilityValues, limitationValues, output) => {
+        assets: readAssets(paths)
+        source: commonSource(assets)
+        require(
+            Versions.specificationRevision.fullMatch(specification) !== null,
+            "spec revision must be canonical numeric X.Y.Z"
+        )
+        capabilities: Envelope.normalizeClaims(capabilityValues, "capability")
+        limitations: Envelope.normalizeClaims(limitationValues, "limitation")
+        roles: parseRoles(roleValues, assets)
+        directory: files.resolve(output)
+        for(asset in assets) {
+            files.write(directory + "/" + asset.name + ".sha256", checksumOf(asset))
+        }
+        notes: notesText(source, assets, roles, specification, capabilities, limitations)
+        files.write(directory + "/" + Envelope.notesName, notes)
+        manifestPath: directory + "/" + Envelope.manifestName
+        notesDigest: Archives.digest(Encoding.UTF8.encode(notes))
+        files.write(manifestPath, manifestText(source, assets, roles, specification, notesDigest))
+
+        print("MULTI_ASSET_ENVELOPE_GENERATION: PASS")
+        print("COMMON_CANDIDATE_IDENTITY: PASS")
+        print("DETERMINISTIC_ASSET_ORDERING: PASS")
+        print("UNAMBIGUOUS_RECOMMENDED_FIRST_RUN: PASS")
+        print("RELEASE_ENVELOPE_MANIFEST: " + manifestPath)
+        print("RELEASE_METADATA_PREPARE: PASS")
+    }
+
+    verify: (paths, directoryPath) => {
+        assets: readAssets(paths)
+        source: commonSource(assets)
+        directory: files.resolve(directoryPath)
+        manifestPath: directory + "/" + Envelope.manifestName
+        notesPath: directory + "/" + Envelope.notesName
+        require(
+            (files.kind(manifestPath) == "regular") && (files.kind(notesPath) == "regular"),
+            "release envelope is missing manifest or notes"
+        )
+        text: files.read(manifestPath)
+        manifest: Archives.parseKeyValues(text, Envelope.manifestName)
+        require(
+            manifestValue(manifest, "release_envelope_format") ==
+                "protos-public-prerelease-envelope-v2",
+            "manifest release_envelope_format mismatch"
+        )
+        require(
+            manifestValue(manifest, "distribution_model") == model,
+            "manifest distribution_model mismatch"
+        )
+        Envelope.requireRows(manifest, Envelope.identityRows(source), require)
+        specification: manifestValue(manifest, "specification_revision")
+        require(
+            Versions.specificationRevision.fullMatch(specification) !== null,
+            "manifest specification_revision is not canonical numeric X.Y.Z"
+        )
+        roles: rolesOf(manifest, assets)
+        checksumNames: Arrays.map(assets, (asset) => { asset.name + ".sha256" })
+        Envelope.requireFileSet(
+            files,
+            directory,
+            [Envelope.manifestName, Envelope.notesName, ...checksumNames],
+            require
+        )
+        for(asset in assets) {
+            require(
+                files.read(directory + "/" + asset.name + ".sha256") == checksumOf(asset),
+                "external checksum content mismatch: " + asset.name
+            )
+        }
+        notes: files.read(notesPath)
+        fragments: requiredFragments(source, assets, roles, specification)
+        Envelope.requireNotes(notes, fragments, require)
+        notesDigest: Archives.digest(files.readBytes(notesPath))
+        require(
+            text == manifestText(source, assets, roles, specification, notesDigest),
+            "manifest is not the exact canonical multi-asset representation"
+        )
+
+        for(check in [
+            "MULTI_ASSET_ENVELOPE_VERIFICATION", "PER_ARTIFACT_KIND_IDENTITY",
+            "PER_ARTIFACT_ROLE_IDENTITY", "PER_ARTIFACT_PLATFORM_IDENTITY",
+            "PER_ARTIFACT_RUNTIME_IDENTITY", "PER_ARTIFACT_CHECKSUM_IDENTITY",
+            "PER_ARTIFACT_LICENSE_NOTICE_IDENTITY", "COMMON_CANDIDATE_IDENTITY",
+            "UNAMBIGUOUS_RECOMMENDED_FIRST_RUN", "DETERMINISTIC_ASSET_ORDERING",
+            "DIST005_D1_MULTI_ASSET_ENVELOPE"
+        ]) {
+            print(check + ": PASS")
+        }
+    }
+
+    { prepare: prepare; verify: verify }
+}

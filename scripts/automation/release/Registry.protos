@@ -1,0 +1,316 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! A client for one package of an OCI registry, over `std:http/url_client`.
+
+Arrays: import("std:collections/array")
+Base64: import("std:text/base64")
+Form: import("std:uri/form")
+Regex: import("std:regex/regex")
+SHA256: import("std:crypto/sha256")
+Text: import("std:text")
+Trust: import("std:tls/client").Trust
+Uri: import("std:uri")
+UrlClient: import("std:http/url_client").UrlClient
+
+Failures: import("../common/Failures.protos")
+Json: import("../common/Json.protos")
+Texts: import("../common/Texts.protos")
+
+/// The registry and the package.
+host: "ghcr.io"
+package: "protoslang/protos-stdlib-documentation"
+manifestType: "application/vnd.oci.image.manifest.v1+json"
+base: "https://" + host + "/v2/" + package + "/"
+
+/// The Failure of a request with an unknown effect.
+Uncertain: Failures.Failure {}
+/// The Failure of a consumer without credentials that cannot read the package.
+Denied: Failures.Failure {}
+
+digestPattern: Regex.compile("sha256:[0-9a-f]{64}")
+parameterPattern: Regex.compile("([A-Za-z0-9_]+)=\"([^\"]*)\"")
+
+/// Answers the OCI digest of Bytes.
+digestOf: (bytes) => { "sha256:" + Json.hexadecimal(SHA256.digest(bytes)) }
+
+isOnRegistry: (url) => {
+    (url == ("https://" + host)) || Text.startsWith(url, "https://" + host + "/") ||
+        Text.startsWith(url, "https://" + host + "?")
+}
+
+// Answers the target of a redirection or of an upload.
+resolved: (url, location) => {
+    Error.handle(
+        () => { Uri.format(Uri.resolve(Uri.parse(url), Uri.parse(location))) },
+        (error) => { Failures.fail("the registry answered an invalid location") }
+    )
+}
+pathOf: (url) => {
+    Error.handle(() => { Uri.parse(url).path }, (error) => { "" })
+}
+
+lowered: (text) => {
+    upper: "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    result: ""
+    for(scalar in text) {
+        index: Text.indexOf(upper, scalar)
+        if(index === null) {
+            result = result + scalar
+        } else {
+            result = result + "abcdefghijklmnopqrstuvwxyz"[index]
+        }
+    }
+    result
+}
+
+/// Answers a client. The Object `authorities` has the grants `network` and
+/// `resolver`. `credentials` has `name` and `token`; it is null for a consumer
+/// without credentials, which only uses anonymous tokens that it asks for.
+/// `prefix` starts the messages of the failures.
+///
+/// - `resolve(tag)` answers the digest of the manifest of a tag, or null. The
+///   digest is that of the bytes, not what the registry says.
+/// - `fetch(kind, digest)` answers the Bytes of one of the `manifests` or `blobs`
+///   after checking them.
+/// - `pushBlob(bytes)` uploads a blob unless the registry has it.
+/// - `putManifest(tag, bytes)` answers the digest that the registry reports, or
+///   null.
+open: (authorities, credentials, prefix) => {
+    require: Failures.checker(prefix)
+    bearer: null
+    signalAs: (family, message) => {
+        failure: family { message: prefix + message }
+        failure.signal()
+    }
+
+    // Sends one request and answers `status`, `body` and `header(name)`.
+    request: (method, url, headers, body) => {
+        require(
+            Text.startsWith(url, "https://"),
+            method + " " + pathOf(url) + ": only https is allowed"
+        )
+        fields: [["User-Agent", Encoding.UTF8.encode("protos-publication")]]
+        headers.each((name, value) => {
+            fields = [...fields, [name, Encoding.UTF8.encode(value)]]
+        })
+        response: Error.handle(
+            () => {
+                UrlClient.requestOne(
+                    url,
+                    { method: method; headers: fields; body: body },
+                    { maxResponseBodyBytes: 2147483647 },
+                    network: authorities.network,
+                    resolver: authorities.resolver,
+                    trust: Trust.javaCacerts()
+                ).value()
+            },
+            (error) => { null }
+        )
+        if(response === null) {
+            signalAs(Uncertain, method + " " + pathOf(url) + ": the request failed")
+        }
+        values: Map()
+        for(pair in response.headers) {
+            values[lowered(pair[0])] = Encoding.Latin1.decode(pair[1])
+        }
+        {
+            status: response.status
+            body: response.body
+            header: (name) => { Texts.valueOf(values, name) }
+        }
+    }
+
+    // Asks for a token as the challenge of the registry says.
+    authenticate: (challenge) => {
+        require(
+            Text.startsWith(lowered(challenge), "bearer "),
+            "registry did not offer a Bearer challenge"
+        )
+        parameters: Map()
+        for(match in parameterPattern.findAll(challenge)) {
+            parameters[match.group(1)] = match.group(2)
+        }
+        realm: Texts.valueOf(parameters, "realm")
+        require(
+            (realm !== null) && isOnRegistry(realm),
+            "registry token realm is not https://" + host
+        )
+        service: Texts.valueOf(parameters, "service")
+        if(service === null) {
+            service = host
+        }
+        actions: "pull"
+        headers: Map()
+        if(credentials !== null) {
+            actions = "pull,push"
+            pair: credentials.name + ":" + credentials.token
+            headers["Authorization"] = "Basic " + Base64.encode(Encoding.UTF8.encode(pair))
+        }
+        query: Form.encode([
+            ["service", service], ["scope", "repository:" + package + ":" + actions]
+        ])
+        response: request("GET", realm + "?" + query, headers, null)
+        token: null
+        if(response.status == 200) {
+            payload: Json.parsed(
+                Error.handle(() => { Encoding.UTF8.decode(response.body) }, (error) => { "" })
+            )
+            token = Json.textOf(payload, "token")
+            if((token === null) || (token == "")) {
+                token = Json.textOf(payload, "access_token")
+            }
+        }
+        if((token === null) || (token == "")) {
+            status: " (HTTP " + Text.decimal(response.status) + ")"
+            if(credentials === null) {
+                signalAs(Denied, "anonymous token request failed" + status)
+            }
+            require(false, "registry authentication failed" + status)
+        }
+        bearer = token
+    }
+
+    // Sends a request and follows challenges and redirections.
+    send: (method, start, headers, body) => {
+        url: start
+        result: null
+        hops: 0
+        isAuthenticated: false
+        while((result === null) && (hops < 6)) {
+            hops = hops + 1
+            sent: Map()
+            headers.each((name, value) => { sent[name] = value })
+            // Another host never gets the token of the registry.
+            if((bearer !== null) && isOnRegistry(url)) {
+                sent["Authorization"] = "Bearer " + bearer
+            }
+            response: request(method, url, sent, body)
+            status: response.status
+            isRedirection: Arrays.contains([301, 302, 303, 307, 308], status) &&
+                ((method == "GET") || (method == "HEAD"))
+            if((status == 401) && isOnRegistry(url) && !isAuthenticated) {
+                challenge: response.header("www-authenticate")
+                if(challenge === null) {
+                    challenge = ""
+                }
+                authenticate(challenge)
+                isAuthenticated = true
+            } else {
+                if(isRedirection) {
+                    location: response.header("location")
+                    if(location === null) {
+                        location = ""
+                    }
+                    url = resolved(url, location)
+                } else {
+                    if(status >= 500) {
+                        signalAs(
+                            Uncertain,
+                            method + " " + pathOf(url) + ": HTTP " + Text.decimal(status)
+                        )
+                    }
+                    result = response
+                }
+            }
+        }
+        require(result !== null, method + " " + pathOf(url) + ": too many hops")
+        result
+    }
+
+    // Fails unless the status is the expected one.
+    requireStatus: (expected, method, url, response) => {
+        if(response.status != expected) {
+            message: method + " " + pathOf(url) + ": HTTP " + Text.decimal(response.status)
+            if((credentials === null) && Arrays.contains([401, 403, 404], response.status)) {
+                signalAs(Denied, message)
+            }
+            require(false, message)
+        }
+    }
+    header: (name, value) => {
+        headers: Map()
+        headers[name] = value
+        headers
+    }
+
+    resolve: (tag) => {
+        url: base + "manifests/" + tag
+        response: send("GET", url, header("Accept", manifestType), null)
+        result: null
+        if((response.status != 404) || (credentials === null)) {
+            requireStatus(200, "GET", url, response)
+            result = digestOf(response.body)
+            reported: response.header("docker-content-digest")
+            if(reported !== null) {
+                require(
+                    reported == result,
+                    "registry digest header " + reported + " disagrees with manifest bytes"
+                )
+            }
+        }
+        result
+    }
+
+    fetch: (kind, digest) => {
+        require(
+            digestPattern.fullMatch(digest) !== null,
+            "remote digest is not sha256: " + digest
+        )
+        url: base + kind + "/" + digest
+        headers: Map()
+        if(kind == "manifests") {
+            headers = header("Accept", manifestType)
+        }
+        response: send("GET", url, headers, null)
+        requireStatus(200, "GET", url, response)
+        require(
+            digestOf(response.body) == digest,
+            "downloaded " + kind + " bytes do not match " + digest
+        )
+        response.body
+    }
+
+    pushBlob: (bytes) => {
+        digest: digestOf(bytes)
+        if(send("HEAD", base + "blobs/" + digest, Map(), null).status != 200) {
+            start: base + "blobs/uploads/"
+            response: send("POST", start, Map(), Encoding.UTF8.encode(""))
+            requireStatus(202, "POST", start, response)
+            location: response.header("location")
+            require(
+                (location !== null) && (location != ""),
+                "POST " + pathOf(start) + ": HTTP 202"
+            )
+            url: resolved(start, location)
+            separator: "?"
+            if(Text.indexOf(url, "?") !== null) {
+                separator = "&"
+            }
+            url = url + separator + Form.encode([["digest", digest]])
+            stored: send("PUT", url, header("Content-Type", "application/octet-stream"), bytes)
+            requireStatus(201, "PUT", url, stored)
+        }
+    }
+
+    putManifest: (tag, bytes) => {
+        url: base + "manifests/" + tag
+        response: send("PUT", url, header("Content-Type", manifestType), bytes)
+        requireStatus(201, "PUT", url, response)
+        response.header("docker-content-digest")
+    }
+
+    { resolve: resolve; fetch: fetch; pushBlob: pushBlob; putManifest: putManifest }
+}

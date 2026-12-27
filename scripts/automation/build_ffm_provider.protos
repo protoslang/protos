@@ -1,0 +1,247 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// Builds the optional FFM provider as a JAR of its own, like
+// dist/build_ffm_provider.py. Run it from the repository root. It needs `javac`
+// 25, `gzip`, `unzip`, `find` and `cp`:
+//
+//     protos scripts/automation/build_ffm_provider.protos \
+//         <portable archive or installation> --output <directory>
+//
+// The Python script stays in use; it is also a module for the tests, which this
+// one is not. The JAR has the same members and contents, but the compressed data
+// is different. Output and exit statuses must stay equal, except for the wording
+// of usage and input errors.
+
+Archives: import("./release/ReleaseArchives.protos")
+Command: import("./common/Command.protos")
+Failures: import("./common/Failures.protos")
+HostFiles: import("./common/HostFiles.protos")
+Programs: import("./common/Programs.protos")
+ZipWriter: import("./release/ZipWriter.protos")
+
+Arrays: import("std:collections/array")
+Regex: import("std:regex/regex")
+Text: import("std:text")
+
+provider: "providers/ffm/src/main"
+service: "META-INF/services/com.protoslang.protos.spi.foreign.ProtosForeignProviderPlugin"
+jarName: "protos-ffm-provider.jar"
+imageInfo: "org/graalvm/nativeimage/ImageInfo.class"
+compilerIdentity: Regex.compile("javac ([0-9]+)")
+
+require: Failures.checker("error: ")
+programs: Programs.open(execution, process)
+files: HostFiles.open(hostPaths)
+archives: Archives.open(programs, files)
+writer: ZipWriter.open(programs, hostPaths)
+
+// Answers the compiler after checking its version.
+compiler: () => {
+    home: process.environment().get("JAVA_HOME")
+    program: "javac"
+    if((home !== null) && (home != "")) {
+        program = home + "/bin/javac"
+    }
+    result: Error.handle(
+        () => { programs.run(program, ["--version"], null) },
+        (error) => { null }
+    )
+    match: null
+    if(result !== null) {
+        match = compilerIdentity.search(result.output.text() + result.errors.text())
+    }
+    isExpected: false
+    if(match !== null) {
+        isExpected = match.group(1) == "25"
+    }
+    require(isExpected, "JDK 25 javac required (set JAVA_HOME)")
+    program
+}
+
+nameOf: (path) => {
+    parts: Text.split(path, "/")
+    parts[parts.size() - 1]
+}
+
+requireSingle: (found, place) => {
+    require(
+        found.size() > 0,
+        "no Native Image SDK API JAR containing " + imageInfo + " in " + place
+    )
+    require(
+        found.size() == 1,
+        "ambiguous Native Image SDK API JARs in " + place + ": " +
+            Text.join(Command.sorted(found), ", ")
+    )
+}
+hasImageInfo: (jar) => { archives.hasMember(jar, imageInfo) }
+
+// Answers the two JARs of an installation that the provider needs.
+installedJars: (installation) => {
+    protos: installation + "/lib/protos.jar"
+    require(
+        files.exists(protos) && !files.isDirectory(protos),
+        "no lib/protos.jar in installation " + installation
+    )
+    runtime: installation + "/lib/runtime"
+    require(files.isDirectory(runtime), "no lib/runtime in installation " + installation)
+    jars: Arrays.filter(
+        Arrays.map(files.entries(runtime), (entry) => { runtime + "/" + entry.name }),
+        (path) => { Text.endsWith(path, ".jar") }
+    )
+    found: Arrays.filter(Command.sorted(jars), hasImageInfo)
+    requireSingle(found, runtime)
+    [protos, found[0]]
+}
+
+// Answers the same JARs of a portable archive, extracted into `scratch`.
+archivedJars: (archive, scratch) => {
+    require(
+        archives.isArchive(archive),
+        "not a portable distribution ZIP or directory: " + archive
+    )
+    members: archives.membersOf(archive)
+    protos: Arrays.filter(members, (name) => { Text.endsWith(name, "/lib/protos.jar") })
+    require(protos.size() == 1, "expected exactly one lib/protos.jar in " + archive)
+    runtime: Arrays.filter(members, (name) => {
+        parts: Text.split(name, "/")
+        Text.endsWith(name, ".jar") && (parts.size() == 4) && (parts[0] != "") &&
+            (parts[1] == "lib") && (parts[2] == "runtime") && (parts[3] != ".jar")
+    })
+    archives.extractMembers(archive, [protos[0], ...runtime], scratch, require)
+    found: Arrays.filter(runtime, (name) => { hasImageInfo(scratch + "/" + name) })
+    requireSingle(found, archive)
+    [scratch + "/" + protos[0], scratch + "/" + found[0]]
+}
+
+// Answers the paths of the files in a directory that end with `suffix`, sorted.
+filesWith: (directory, suffix) => {
+    found: files.find(directory, "**/*" + suffix)
+    Command.sorted(Arrays.map(found, (path) => { directory + "/" + Text.join(path, "/") }))
+}
+
+compile: (javac, jars, classes) => {
+    root: files.resolve(provider)
+    sources: []
+    if(files.isDirectory(root + "/java")) {
+        sources = filesWith(root + "/java", ".java")
+    }
+    require(
+        (sources.size() > 0) && files.exists(root + "/resources/" + service),
+        "provider sources missing under " + root
+    )
+    files.createDirectories(classes)
+    result: programs.run(
+        javac,
+        [
+            "--release", "25", "-proc:none", "-classpath", Text.join(jars, ":"),
+            "-d", classes, ...sources
+        ],
+        null
+    )
+    if(result.code != 0) {
+        code: "by a signal"
+        if(result.code !== null) {
+            code = Text.decimal(result.code)
+        }
+        require(false, "javac exit " + code + "\n" + result.errors.text())
+    }
+}
+
+requireClasses: (classes, names) => {
+    require(names.size() > 0, "javac produced no classfiles")
+    require(
+        !Arrays.any(names, (name) => { Text.startsWith(name, "org/graalvm/") }),
+        "GraalVM SDK classes must not be packaged in the provider JAR"
+    )
+    for(name in names) {
+        bytes: files.readBytes(classes + "/" + name)
+        isExpected: (bytes.size() >= 8) && (bytes[0] == 202) && (bytes[1] == 254) &&
+            (bytes[2] == 186) && (bytes[3] == 190) && (bytes[6] == 0) && (bytes[7] == 69)
+        require(isExpected, nameOf(name) + ": unexpected classfile version")
+    }
+}
+
+// Answers the archive entries for `names`, with the local time of each file.
+entriesFor: (directory, names) => {
+    listing: programs.output("find", [
+        directory, "-type", "f", "-printf", "%P\\0%m %TY %Tm %Td %TH %TM %TS\\0"
+    ])
+    fields: Text.split(listing, "\u{0}")
+    found: Map()
+    index: 0
+    while((index + 1) < fields.size()) {
+        found[fields[index]] = Text.split(fields[index + 1], " ")
+        index = index + 2
+    }
+    Arrays.map(names, (name) => {
+        values: found[name]
+        {
+            path: name
+            name: name
+            mode: ZipWriter.permissions(values[0])
+            moment: ZipWriter.moment(
+                values[1], values[2], values[3], values[4], values[5], Text.slice(values[6], 0, 2)
+            )
+        }
+    })
+}
+
+build: (command, values) => {
+    javac: compiler()
+    distribution: files.resolve(values["distribution"])
+    require(files.exists(distribution), "distribution not found: " + distribution)
+    output: files.resolve(values["output"])
+    scratch: files.createTemporaryDirectory(programs.temporaryParent(), entropy)
+    (() => {
+        jars: null
+        if(files.isDirectory(distribution)) {
+            jars = installedJars(distribution)
+        } else {
+            jars = archivedJars(distribution, scratch)
+        }
+        classes: scratch + "/ffm-classes"
+        compile(javac, jars, classes)
+        names: Arrays.map(filesWith(classes, ".class"), (path) => {
+            Text.slice(path, classes.size() + 1, path.size())
+        })
+        requireClasses(classes, names)
+
+        files.createDirectories(classes + "/META-INF/services")
+        programs.copy([provider + "/resources/" + service], classes + "/" + service)
+        entries: entriesFor(classes, [...names, service])
+        writer.compress(classes, "6")
+        files.createDirectories(output)
+        partial: output + "/" + jarName + ".partial"
+        writer.write(partial, classes, entries)
+        files.replace(partial, output + "/" + jarName)
+    }).ensure(() => { files.removeTree(scratch) })
+    command.print(output + "/" + jarName)
+}
+
+Command.run(
+    process,
+    name: "build-ffm-provider",
+    help: "Build the FFM provider JAR for a portable distribution",
+    options: [Command.valueOption("output", true, "Directory for the JAR")],
+    positionals: [Command.positional("distribution", "Portable archive or installation")],
+    body: (command, values) => {
+        Failures.Failure.handle(() => { build(command, values) }, (failure) => {
+            command.error(failure.message)
+            command.exit(1)
+        })
+    }
+)

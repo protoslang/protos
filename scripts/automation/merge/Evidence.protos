@@ -1,0 +1,1191 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! Read-only checks of the evidence that a Pull Request passed the complete
+//! validation, like the module tools/merge_metadata/evidence.py, which describes the
+//! chain of proof. It reads GitHub through the program `gh` and runs no tests. Any
+//! doubt signals a Failure.
+
+Arrays: import("std:collections/array")
+ISO8601: import("std:datetime/iso8601")
+JSON: import("std:json/json")
+Regex: import("std:regex/regex")
+SHA256: import("std:crypto/sha256")
+Text: import("std:text")
+
+Changelog: import("../release/Changelog.protos")
+Command: import("../common/Command.protos")
+Failures: import("../common/Failures.protos")
+Finalization: import("./Finalization.protos")
+Json: import("../common/Json.protos")
+Programs: import("../common/Programs.protos")
+Projection: import("../common/Projection.protos")
+Texts: import("../common/Texts.protos")
+Versions: import("../common/Versions.protos")
+
+repository: "protoslang/protos"
+api: "repos/" + repository
+workflowPath: ".github/workflows/tests.yml"
+acceptanceJob: "protos-pr-exhaustive"
+validationJob: "protos-pr-validation"
+aggregateJob: "aggregate"
+// GitHub puts the name of the calling job before those of a called workflow.
+serializedPrefix: "validation / "
+// The step of validation.yml that stops a candidate superseded in the queue.
+admissionStep: "Require the current candidate"
+
+// The jobs that must succeed, as in tools/ci_validation_aggregate.py.
+lanes: [
+    "prepare", "compilerability", "java-parallel", "java-serial", "protos-plan",
+    "protos-suite", "protos-foreign", "native-image", "native-regressions",
+    "interoperability-jvm", "interoperability-native"
+]
+resultSchema: "protos.ci.validation-result/v2"
+historicalIdentity: "protos.ci.integration-identity/v1"
+currentIdentity: "protos.ci.integration-identity/v2"
+acceptanceSchema: "protos.ci.integration-acceptance/v1"
+resultLimit: 4194304
+acceptanceLimit: 65536
+pageLimit: 5
+failedConclusions: ["failure", "cancelled", "timed_out", "action_required", "stale"]
+
+digestPattern: Regex.compile("sha256:[0-9a-f]{64}")
+urlPattern: Regex.compile("[A-Za-z][A-Za-z0-9+.\\-]*://[^\\s]+")
+statusPattern: Regex.compile("\\(HTTP ([0-9]{3})\\)")
+retryableStatuses: ["408", "429", "500", "502", "503", "504"]
+transientPattern: Regex.compileWithFlags(
+    "econnreset|connection reset|connection refused|broken pipe|unexpected eof|" +
+        "i/o timeout|tls handshake timeout|timeout awaiting response headers|" +
+        "context deadline exceeded|temporary failure in name resolution",
+    "i"
+)
+// The seconds before each attempt to download an artifact.
+downloadDelays: [0, 5, 15]
+
+/// The Failure of a request that can succeed later.
+Transport: Failures.Failure {}
+/// The Failure of an answer about another commit.
+OtherCommit: Failures.Failure {}
+
+require: Failures.checker("")
+
+isTransient: (errors) => {
+    status: statusPattern.search(errors)
+    if(status !== null) {
+        Arrays.contains(retryableStatuses, status.group(1))
+    } else {
+        transientPattern.search(errors) !== null
+    }
+}
+
+/// Answers whether `text` is a complete commit name; it can be null.
+isCommitName: (text) => {
+    result: false
+    if(text !== null) {
+        result = Versions.commitName.fullMatch(text) !== null
+    }
+    result
+}
+
+/// Answers the member at the end of the Array `names`, or null.
+member: (node, names) => {
+    result: node
+    for(name in names) {
+        result = Json.memberOf(result, name)
+    }
+    result
+}
+// Answers the String there, or null.
+textAt: (node, names) => {
+    found: member(node, names)
+    result: null
+    if(found !== null) {
+        if(found.kind == "string") {
+            result = found.value
+        }
+    }
+    result
+}
+// Answers the Integer of a node, or null.
+integerOf: (node) => {
+    result: null
+    if(node !== null) {
+        if(node.kind == "number") {
+            if(node.value.exponent == 0) {
+                result = node.value.coefficient
+            }
+        }
+    }
+    result
+}
+/// Answers the Integer member `name`, or null.
+integerAt: (node, name) => { integerOf(Json.memberOf(node, name)) }
+// Answers whether a node is the Boolean `expected`.
+isBoolean: (node, expected) => {
+    result: false
+    if(node !== null) {
+        if(node.kind == "boolean") {
+            result = node.value == expected
+        }
+    }
+    result
+}
+isAbsent: (node) => {
+    result: node === null
+    if(!result) {
+        result = node.kind == "null"
+    }
+    result
+}
+// Answers whether a node is the array of the strings `texts`.
+isListOf: (node, texts) => {
+    result: false
+    if(node !== null) {
+        if(node.kind == "array") {
+            result = Json.same(node, Json.texts(texts))
+        }
+    }
+    result
+}
+/// Answers a node as a message shows it, without quotes around a string.
+displayed: (node) => {
+    result: Json.shown(node)
+    if(node !== null) {
+        if(node.kind == "string") {
+            result = node.value
+        }
+    }
+    result
+}
+orNull: (node) => {
+    result: node
+    if(node === null) {
+        result = JSON.nullValue()
+    }
+    result
+}
+
+/// Answers the nanoseconds of the time in a node.
+nanosecondsOf: (node, label) => {
+    message: "invalid " + label + " timestamp " + Json.shown(node)
+    require(!isAbsent(node), message)
+    Error.handle(
+        () => { ISO8601.parseInstant(node.value).nanoseconds },
+        (error) => { Failures.fail(message) }
+    )
+}
+
+// Answers the Array of the member `name`.
+listOf: (node, name) => {
+    found: Json.memberOf(node, name)
+    isList: false
+    if(found !== null) {
+        isList = found.kind == "array"
+    }
+    require(isList, "malformed " + name + " listing")
+    found.value
+}
+parsed: (bytes) => {
+    text: Projection.decoded(bytes)
+    result: null
+    if(text !== null) {
+        result = Json.parsed(text)
+    }
+    require(result !== null, "invalid or ambiguous JSON")
+    result
+}
+
+/// Answers the operations. `finalization` is an answer of `open` in the module
+/// Finalization, and `archives` one of ReleaseArchives. The program `gh` gets the
+/// `token`, or its own credentials when that is null. `warn(line)` shows the state
+/// of a repeated download.
+///
+/// Records are JSON object nodes. Commits are complete names, and numbers Integers.
+///
+/// - `findProspective(number, base, head)` answers the record of the successful
+///   validation of exactly this candidate, before its finalization.
+/// - `admit(number, base, head)` requires that a queued candidate is still current.
+/// - `accept(number, base, head, candidate, run, attempt)` accepts a published
+///   finalization.
+/// - `verifyPullRequest(number, run, attempt, mainRef)` checks a merged Pull Request
+///   and `verifyRecovery(number, revision, run, attempt, mainRef)` a manual or
+///   scheduled run that tested its result.
+/// - `latestRun(head)` answers the unfinished run of a head, or its newest one, or
+///   null. It is no evidence.
+/// - `validationFailed(run)` answers whether the validation itself was rejected.
+/// - `committedAt(revision)` answers nanoseconds.
+open: (programs, files, archives, timing, entropy, finalization, token, warn) => {
+    variables: Map()
+    if(token !== null) {
+        variables["GH_TOKEN"] = token
+    }
+    raw: (path, options) => {
+        result: programs.runWith(
+            "gh", ["api", "--method", "GET", ...options, path], null, variables
+        )
+        if(result.code != 0) {
+            errors: result.errors.text()
+            // A signed URL is a credential.
+            detail: Text.trim(urlPattern.replaceAll(errors, "<redacted-url>"))
+            if(detail.size() > 300) {
+                detail = Text.slice(detail, 0, 300)
+            }
+            message: "GET " + path + " failed: " + detail
+            if(isTransient(errors)) {
+                failure: Transport { message: message }
+                failure.signal()
+            }
+            Failures.fail(message)
+        }
+        result.output.bytes()
+    }
+    get: (path) => { parsed(raw(path, [])) }
+    items: (path, key) => {
+        pages: parsed(raw(path + "?per_page=100", ["--paginate", "--slurp"]))
+        require(pages.kind == "array", "malformed " + key + " listing")
+        Arrays.flatMap(pages.value, (page) => { listOf(page, key) })
+    }
+    // Asks for a few pages, and fails when there are more.
+    boundedItems: (path, key, query) => {
+        found: []
+        page: 1
+        isComplete: false
+        while(!isComplete) {
+            require(
+                page <= pageLimit,
+                "more than " + Text.decimal(pageLimit * 100) + " " + key +
+                    " for one exact identity; refusing to guess"
+            )
+            present: listOf(
+                get(path + "?" + query + "&per_page=100&page=" + Text.decimal(page)), key
+            )
+            found = [...found, ...present]
+            isComplete = present.size() < 100
+            page = page + 1
+        }
+        found
+    }
+
+    // Only the transfer is repeated, always for the same artifact.
+    download: (artifact) => {
+        number: integerAt(artifact, "id")
+        isValid: false
+        if(number !== null) {
+            isValid = number > 0
+        }
+        require(isValid, "artifact has no valid immutable ID")
+        shown: "artifact " + Text.decimal(number)
+        path: api + "/actions/artifacts/" + Text.decimal(number) + "/zip"
+        total: Text.decimal(downloadDelays.size())
+        bytes: null
+        index: 0
+        while(bytes === null) {
+            seconds: downloadDelays[index]
+            if(seconds > 0) {
+                timing.atNanoseconds(
+                    timing.monotonicNanoseconds() + (seconds * 1000000000)
+                ).value()
+            }
+            index = index + 1
+            attempt: Text.decimal(index)
+            bytes = Transport.handle(
+                () => { raw(path, []) },
+                (failure) => {
+                    warn(
+                        shown + " download attempt " + attempt + " of " + total +
+                            " failed with a transient transport error"
+                    )
+                    require(
+                        index < downloadDelays.size(),
+                        shown + " download failed after " + total + " attempts: " +
+                            failure.message
+                    )
+                    null
+                }
+            )
+            if((bytes !== null) && (index > 1)) {
+                warn(shown + " downloaded on attempt " + attempt + " of " + total)
+            }
+        }
+        bytes
+    }
+    // Answers the JSON object in the only member of an archive.
+    recordIn: (path, kind, name, limit) => {
+        require(archives.isArchive(path), kind + " artifact is not a valid ZIP archive")
+        members: archives.membersOf(path)
+        isExpected: members.size() == 1
+        if(isExpected) {
+            isExpected = members[0] == name
+        }
+        require(isExpected, kind + " artifact must contain exactly " + name)
+        listing: Text.trim(programs.output("unzip", ["-lqq", path]))
+        size: Command.integer(Text.splitFirst(listing, " ")[0])
+        tooLarge: kind + " record is too large"
+        require(size <= limit, tooLarge)
+        // The declared size can be false, so the rest of the contents is ignored.
+        content: Encoding.UTF8.encode("")
+        output: {
+            write: (bytes) => {
+                (() => {
+                    for(octet in bytes) {
+                        if(content.size() <= limit) {
+                            content.add(octet)
+                        }
+                    }
+                }).future()
+            }
+        }
+        code: programs.into("unzip", ["-p", path], null, output, Programs.sink("unzip"))
+        require(content.size() <= limit, tooLarge)
+        require(code == 0, kind + " artifact is not a valid ZIP archive")
+        result: parsed(content)
+        require(result.kind == "object", kind + " record is not an object")
+        result
+    }
+    // Answers `{ artifact; record }` for the only artifact `<kind>-<commit>-<attempt>`
+    // of a run, or null.
+    runArtifact: (run, attempt, kind, name, limit) => {
+        prefix: kind + "-"
+        suffix: "-" + Text.decimal(attempt)
+        listed: items(
+            api + "/actions/runs/" + Text.decimal(run) + "/artifacts", "artifacts"
+        )
+        found: Arrays.filter(listed, (artifact) => {
+            label: textAt(artifact, ["name"])
+            isNamed: false
+            if(label !== null) {
+                if(Text.startsWith(label, prefix) && Text.endsWith(label, suffix) &&
+                    (label.size() == (prefix.size() + 40 + suffix.size()))) {
+                    isNamed = isCommitName(
+                        Text.slice(label, prefix.size(), prefix.size() + 40)
+                    )
+                }
+            }
+            isNamed
+        })
+        result: null
+        if(found.size() > 0) {
+            require(
+                found.size() == 1,
+                "expected exactly one " + kind + " artifact for attempt " +
+                    Text.decimal(attempt) + ", found " + Text.decimal(found.size())
+            )
+            artifact: found[0]
+            require(
+                isBoolean(Json.memberOf(artifact, "expired"), false), kind + " artifact expired"
+            )
+            require(
+                integerOf(member(artifact, ["workflow_run", "id"])) == run,
+                "artifact run mismatch"
+            )
+            digest: textAt(artifact, ["digest"])
+            hasDigest: false
+            if(digest !== null) {
+                hasDigest = digestPattern.fullMatch(digest) !== null
+            }
+            require(hasDigest, kind + " artifact has no SHA-256 digest")
+            bytes: download(artifact)
+            require(
+                ("sha256:" + Json.hexadecimal(SHA256.digest(bytes))) == digest,
+                kind + " artifact digest mismatch"
+            )
+            directory: files.createTemporaryDirectory(programs.temporaryParent(), entropy)
+            (() => {
+                path: directory + "/artifact.zip"
+                file: files.create(path)
+                (() => { file.write(bytes).value() }).ensure(() => { file.close().value() })
+                record: recordIn(path, kind, name, limit)
+                result = { artifact: artifact; record: record }
+            }).ensure(() => { files.removeTree(directory) })
+        }
+        result
+    }
+    aggregateArtifact: (run, attempt) => {
+        found: runArtifact(run, attempt, "aggregate", "result.json", resultLimit)
+        require(
+            found !== null,
+            "expected exactly one aggregate artifact for attempt " +
+                Text.decimal(attempt) + ", found 0"
+        )
+        found
+    }
+
+    // Answers `{ run; job }` for a successful run and its job `name`.
+    verifyRun: (number, attempt, events, name) => {
+        path: api + "/actions/runs/" + Text.decimal(number) + "/attempts/" +
+            Text.decimal(attempt)
+        run: get(path)
+        require(
+            (integerAt(run, "id") == number) && (integerAt(run, "run_attempt") == attempt),
+            "run identity mismatch"
+        )
+        require(textAt(run, ["path"]) == workflowPath, "run is not " + workflowPath)
+        require(
+            textAt(run, ["repository", "full_name"]) == repository, "run repository mismatch"
+        )
+        require(
+            Arrays.contains(events, textAt(run, ["event"])),
+            "run event " + displayed(Json.memberOf(run, "event")) + " is not one of " +
+                Texts.listedAsTuple(events)
+        )
+        isSuccess: (node) => {
+            (textAt(node, ["status"]) == "completed") &&
+                (textAt(node, ["conclusion"]) == "success")
+        }
+        require(isSuccess(run), "run attempt did not complete successfully")
+        jobs: items(path + "/jobs", "jobs")
+        for(job in jobs) {
+            // A partial rerun can use successful jobs of an earlier attempt.
+            require(
+                (Json.memberOf(job, "run_attempt") === null) ||
+                    (integerAt(job, "run_attempt") == attempt),
+                "job belongs to another attempt"
+            )
+            require(
+                !Arrays.contains(failedConclusions, textAt(job, ["conclusion"])),
+                "job " + displayed(Json.memberOf(job, "name")) + " did not succeed"
+            )
+        }
+        names: [name]
+        if(name != acceptanceJob) {
+            names = [name, serializedPrefix + name]
+        }
+        aggregates: Arrays.filter(jobs, (job) => {
+            Arrays.contains(names, textAt(job, ["name"]))
+        })
+        require(
+            aggregates.size() == 1,
+            "expected exactly one " + name + " job in attempt " + Text.decimal(attempt)
+        )
+        require(isSuccess(aggregates[0]), name + " did not succeed")
+        { run: run; job: aggregates[0] }
+    }
+    // Answers the integration identity in the result of a complete validation.
+    verifyResult: (result, run, attempt, event) => {
+        require(
+            textAt(result, ["schema"]) == resultSchema, "aggregate result schema is not current"
+        )
+        require(textAt(result, ["status"]) == "pass", "aggregate verdict is not pass")
+        require(
+            (textAt(result, ["validationProfile"]) == "FULL") &&
+                isBoolean(Json.memberOf(result, "exhaustive"), true),
+            "aggregate evidence is not FULL"
+        )
+        dependencies: Json.memberOf(result, "dependencies")
+        isExact: false
+        if(dependencies !== null) {
+            if(dependencies.kind == "object") {
+                isExact = (dependencies.value.size() == lanes.size()) &&
+                    Arrays.all(lanes, (lane) => { dependencies.value.containsKey(lane) })
+            }
+        }
+        require(
+            isExact, "aggregate dependency inventory is not the exact mandatory lane set"
+        )
+        require(
+            Arrays.all(lanes, (lane) => { textAt(dependencies, [lane]) == "success" }),
+            "a required lane did not succeed"
+        )
+        integration: Json.memberOf(result, "integration")
+        require(
+            Arrays.contains(
+                [historicalIdentity, currentIdentity], textAt(integration, ["schema"])
+            ),
+            "aggregate evidence carries no integration identity"
+        )
+        require(
+            textAt(integration, ["repository"]) == repository, "evidence repository mismatch"
+        )
+        require(textAt(integration, ["event"]) == event, "evidence event mismatch")
+        require(
+            (integerAt(integration, "runId") == run) &&
+                (integerAt(integration, "runAttempt") == attempt),
+            "evidence run identity mismatch"
+        )
+        require(
+            (textAt(integration, ["validationProfile"]) == "FULL") &&
+                (textAt(integration, ["verdict"]) == "pass"),
+            "evidence identity is not FULL PASS"
+        )
+        for(key in ["validatedCommit", "validatedTree"]) {
+            require(isCommitName(textAt(integration, [key])), "evidence " + key + " is invalid")
+        }
+        require(
+            textAt(result, ["revision"]) == textAt(integration, ["validatedCommit"]),
+            "aggregate revision differs from the validated commit"
+        )
+        integration
+    }
+
+    // Answers `{ tree; parents }` from GitHub, or from the local commit.
+    commitIdentity: (commit, label) => {
+        local: () => {
+            Failures.Failure.handle(
+                () => { finalization.requireCommit(commit, label) },
+                (missing) => {
+                    Failures.fail(
+                        label + " " + commit + " is unavailable from GitHub and locally"
+                    )
+                }
+            )
+            { tree: finalization.tree(commit); parents: finalization.parents(commit) }
+        }
+        remote: () => {
+            node: get(api + "/git/commits/" + commit)
+            if(textAt(node, ["sha"]) != commit) {
+                failure: OtherCommit {
+                    message: "GitHub returned another commit for " + label
+                }
+                failure.signal()
+            }
+            listed: Json.memberOf(node, "parents")
+            names: []
+            if(!isAbsent(listed)) {
+                names = Arrays.map(listOf(node, "parents"), (parent) => {
+                    textAt(parent, ["sha"])
+                })
+            }
+            { tree: textAt(node, ["tree", "sha"]); parents: names }
+        }
+        found: Failures.Failure.handle(remote, (failure) => {
+            if(failure.parent() === OtherCommit) {
+                failure.signal()
+            }
+            local()
+        })
+        require(
+            isCommitName(found.tree) && Arrays.all(found.parents, isCommitName),
+            label + " identity is malformed"
+        )
+        found
+    }
+    branchTip: (branch) => {
+        member(get(api + "/git/ref/heads/" + branch), ["object", "sha"])
+    }
+    pullRequest: (number) => {
+        pull: get(api + "/pulls/" + Text.decimal(number))
+        require(integerAt(pull, "number") == number, "PR identity mismatch")
+        pull
+    }
+    mergedPull: (number) => {
+        pull: pullRequest(number)
+        require(
+            isBoolean(Json.memberOf(pull, "merged"), true) &&
+                (textAt(pull, ["base", "ref"]) == "main") &&
+                (textAt(pull, ["base", "repo", "full_name"]) == repository),
+            "PR is not merged into the canonical main"
+        )
+        require(isCommitName(textAt(pull, ["merge_commit_sha"])), "PR merge commit is invalid")
+        require(isCommitName(textAt(pull, ["head", "sha"])), "PR head is invalid")
+        pull
+    }
+
+    fetchHint: (source, body) => {
+        Failures.Failure.handle(body, (failure) => {
+            Failures.fail(failure.message + "; run `git fetch " + source + "` first")
+        })
+    }
+    // A squash or a rebase leaves the commits of a Pull Request outside `main`, and
+    // only its own reference still has them. `number` is null for other commits.
+    requireLocal: (commit, label, number) => {
+        source: "origin"
+        if(number !== null) {
+            source = "origin refs/pull/" + Text.decimal(number) + "/head"
+        }
+        fetchHint(source, () => { finalization.requireCommit(commit, label) })
+    }
+    canonicalMain: (mainRef) => {
+        remote: branchTip("main")
+        name: textAt(remote, [])
+        require(isCommitName(name), "invalid canonical main SHA")
+        local: finalization.git(["rev-parse", "--verify", mainRef + "^{commit}"])
+        isSame: local.code == 0
+        if(isSame) {
+            isSame = Text.trim(local.output.text()) == name
+        }
+        require(
+            isSame,
+            mainRef + " is not the canonical main " + name +
+                "; run `git fetch origin` and retry"
+        )
+        name
+    }
+    // Answers `{ commit; tree; version }` of a commit in the history of `main`.
+    integratedIdentity: (commit, mainRef) => {
+        requireLocal(commit, "integrated revision", null)
+        main: canonicalMain(mainRef)
+        require(
+            finalization.isAncestor(commit, main),
+            "integrated revision " + commit + " is not in canonical main history"
+        )
+        version: finalization.rootVersion(
+            finalization.textAt(commit, Finalization.pomPath), "integrated pom.xml"
+        )
+        newest: Finalization.newestSection(
+            finalization.textAt(commit, Changelog.layouts["implementation"].changelog)
+        )
+        shown: newest
+        if(newest === null) {
+            shown = "None"
+        }
+        require(
+            newest == Finalization.publicVersion(version),
+            "integrated newest changelog section " + shown + " does not match " + version
+        )
+        { commit: commit; tree: finalization.tree(commit); version: version }
+    }
+    // Answers the record of a result that was tested itself.
+    integrationRecord: (number, run, attempt, job, artifact, integration, integrated) => {
+        require(
+            integrated.tree == textAt(integration, ["validatedTree"]),
+            "integrated tree differs from the validated tree"
+        )
+        require(
+            integrated.version == textAt(integration, ["implementationVersion"]),
+            "integrated version differs from the validated version"
+        )
+        JSON.object(
+            "schema", JSON.string("protos.integration-evidence/v1"),
+            "pr", Json.integer(number),
+            "base", orNull(member(integration, ["pullRequest", "base"])),
+            "head", orNull(member(integration, ["pullRequest", "head"])),
+            "validatedSha", integration.value["validatedCommit"],
+            "validatedTree", integration.value["validatedTree"],
+            "integratedSha", JSON.string(integrated.commit),
+            "integratedTree", JSON.string(integrated.tree),
+            "runId", Json.integer(run),
+            "runAttempt", Json.integer(attempt),
+            "aggregateJobId", orNull(Json.memberOf(job, "id")),
+            "aggregateArtifactId", orNull(Json.memberOf(artifact, "id")),
+            "aggregateArtifactDigest", orNull(Json.memberOf(artifact, "digest")),
+            "implementationVersion", JSON.string(integrated.version),
+            "verdict", JSON.string("FULL PASS")
+        )
+    }
+
+    verifyProspective: (run, attempt, number, base, head) => {
+        require(isCommitName(base), "base must be an exact 40-hex SHA")
+        requireLocal(base, "base", null)
+        require(isCommitName(head), "substantive head must be an exact 40-hex SHA")
+        requireLocal(head, "substantive head", number)
+        verified: verifyRun(run, attempt, ["pull_request"], validationJob)
+        require(
+            textAt(verified.run, ["head_sha"]) == head, "run head is not the substantive head"
+        )
+        found: aggregateArtifact(run, attempt)
+        integration: verifyResult(found.record, run, attempt, "pull_request")
+        require(
+            (textAt(integration, ["schema"]) == currentIdentity) &&
+                (textAt(integration, ["mode"]) == "prospective"),
+            "evidence is not prospective FULL validation (v1 evidence never authorizes " +
+                "finalization)"
+        )
+        pull: Json.memberOf(integration, "pullRequest")
+        require(integerAt(pull, "number") == number, "evidence PR number mismatch")
+        require(
+            textAt(pull, ["base"]) == base,
+            "evidence base differs; main moved, fresh FULL validation is required"
+        )
+        require(
+            textAt(pull, ["head"]) == head,
+            "evidence head differs; the PR changed, fresh FULL validation is required"
+        )
+        event: Json.memberOf(integration, "eventCandidate")
+        candidate: textAt(event, ["commit"])
+        require(isCommitName(candidate), "evidence event candidate is invalid")
+        require(
+            textAt(found.artifact, ["name"]) ==
+                ("aggregate-" + candidate + "-" + Text.decimal(attempt)),
+            "artifact name does not match the event candidate"
+        )
+        actual: commitIdentity(candidate, "event candidate")
+        require(
+            (Text.join(actual.parents, " ") == (base + " " + head)) &&
+                isListOf(Json.memberOf(event, "parents"), [base, head]),
+            "actual event candidate parents are not the evidence base and head"
+        )
+        require(
+            (actual.tree == finalization.tree(head)) &&
+                (actual.tree == textAt(event, ["tree"])),
+            "actual event candidate tree differs from the substantive head tree"
+        )
+        rebuilt: Failures.Failure.handle(
+            () => { finalization.prospectiveCommit(base, head) },
+            (failure) => {
+                Failures.fail("cannot reconstruct the prospective commit: " + failure.message)
+            }
+        )
+        require(
+            textAt(integration, ["validatedCommit"]) == rebuilt.commit,
+            "declared validated commit is not the independently reconstructed prospective " +
+                "commit"
+        )
+        require(
+            textAt(integration, ["validatedTree"]) == rebuilt.tree,
+            "declared validated tree is not the independently reconstructed prospective tree"
+        )
+        require(
+            isListOf(Json.memberOf(integration, "validatedParents"), [head]),
+            "declared validated parents are not [head]"
+        )
+        require(
+            textAt(integration, ["implementationVersion"]) == rebuilt.change.version,
+            "declared version is not the deterministic transformation version"
+        )
+        JSON.object(
+            "runId", Json.integer(run),
+            "runAttempt", Json.integer(attempt),
+            "aggregateJobId", orNull(Json.memberOf(verified.job, "id")),
+            "completedAt", orNull(Json.memberOf(verified.job, "completed_at")),
+            "aggregateArtifactId", orNull(Json.memberOf(found.artifact, "id")),
+            "aggregateArtifactDigest", orNull(Json.memberOf(found.artifact, "digest")),
+            "pr", Json.integer(number),
+            "base", JSON.string(base),
+            "head", JSON.string(head),
+            "eventCandidate", JSON.string(candidate),
+            "eventCandidateTree", JSON.string(actual.tree),
+            "validatedCommit", JSON.string(rebuilt.commit),
+            "validatedTree", JSON.string(rebuilt.tree),
+            "implementationVersion", JSON.string(rebuilt.change.version)
+        )
+    }
+
+    admit: (number, base, head) => {
+        require(isCommitName(base), "base must be an exact 40-hex SHA")
+        require(isCommitName(head), "head must be an exact 40-hex SHA")
+        pull: pullRequest(number)
+        subject: "PR #" + Text.decimal(number)
+        require(textAt(pull, ["state"]) == "open", subject + " is no longer open")
+        require(
+            textAt(pull, ["head", "sha"]) == head,
+            subject + " head moved from " + head + " to " +
+                displayed(member(pull, ["head", "sha"]))
+        )
+        // The base commit in the Pull Request can be older than its branch.
+        branch: textAt(pull, ["base", "ref"])
+        require((branch !== null) && (branch != ""), "PR has no base branch")
+        tip: branchTip(branch)
+        require(
+            textAt(tip, []) == base,
+            branch + " moved from " + base + " to " + displayed(tip) +
+                "; update the PR to validate it again"
+        )
+        JSON.object(
+            "pr", Json.integer(number),
+            "base", JSON.string(base),
+            "head", JSON.string(head),
+            "verdict", JSON.string("ADMITTED")
+        )
+    }
+
+    // Answers the runs of a head, from the newest one.
+    candidateRuns: (head) => {
+        require(isCommitName(head), "head must be an exact 40-hex SHA")
+        runs: boundedItems(
+            api + "/actions/workflows/tests.yml/runs", "workflow_runs",
+            "event=pull_request&head_sha=" + head
+        )
+        numberOf: (run) => {
+            number: integerAt(run, "id")
+            if(number === null) {
+                number = 0
+            }
+            number
+        }
+        Arrays.sort(
+            Arrays.filter(runs, (run) => {
+                (textAt(run, ["head_sha"]) == head) && (textAt(run, ["path"]) == workflowPath)
+            }),
+            (left, right) => { numberOf(left) > numberOf(right) }
+        )
+    }
+    latestRun: (head) => {
+        runs: candidateRuns(head)
+        unfinished: Arrays.filter(runs, (run) => { textAt(run, ["status"]) != "completed" })
+        result: null
+        if(runs.size() > 0) {
+            result = [...unfinished, ...runs][0]
+        }
+        result
+    }
+    // A candidate superseded in the queue was not rejected.
+    validationFailed: (run) => {
+        result: false
+        if((textAt(run, ["status"]) == "completed") &&
+            (textAt(run, ["conclusion"]) == "failure")) {
+            number: integerAt(run, "id")
+            require(number !== null, "run identity mismatch")
+            jobs: items(api + "/actions/runs/" + Text.decimal(number) + "/jobs", "jobs")
+            hasFailed: (node, names) => {
+                Arrays.contains(names, textAt(node, ["name"])) &&
+                    (textAt(node, ["conclusion"]) == "failure")
+            }
+            isSuperseded: Arrays.any(jobs, (job) => {
+                steps: []
+                if(!isAbsent(Json.memberOf(job, "steps"))) {
+                    steps = listOf(job, "steps")
+                }
+                Arrays.any(steps, (step) => { hasFailed(step, [admissionStep]) })
+            })
+            result = !isSuperseded && Arrays.any(jobs, (job) => {
+                hasFailed(job, [validationJob, serializedPrefix + validationJob])
+            })
+        }
+        result
+    }
+    findProspective: (number, base, head) => {
+        isPending: false
+        problems: []
+        result: null
+        for(run in candidateRuns(head)) {
+            if(result === null) {
+                conclusion: Json.memberOf(run, "conclusion")
+                problem: null
+                if(textAt(run, ["status"]) != "completed") {
+                    isPending = true
+                } else {
+                    if(textAt(run, ["conclusion"]) != "success") {
+                        problem = displayed(conclusion)
+                    } else {
+                        result = Failures.Failure.handle(
+                            () => {
+                                id: integerAt(run, "id")
+                                attempt: integerAt(run, "run_attempt")
+                                require(
+                                    (id !== null) && (attempt !== null),
+                                    "run identity mismatch"
+                                )
+                                verifyProspective(id, attempt, number, base, head)
+                            },
+                            (failure) => {
+                                problem = failure.message
+                                null
+                            }
+                        )
+                    }
+                }
+                if(problem !== null) {
+                    shown: displayed(Json.memberOf(run, "id"))
+                    problems = [...problems, "run " + shown + ": " + problem]
+                }
+            }
+        }
+        if(result === null) {
+            state: "absent, failed or invalid"
+            if(isPending) {
+                state = "running"
+            }
+            detail: Text.join(problems, "; ")
+            if(detail.size() > 600) {
+                detail = Text.slice(detail, 0, 600)
+            }
+            if(detail == "") {
+                detail = "no completed run"
+            }
+            Failures.fail(
+                "no successful prospective FULL evidence for PR #" + Text.decimal(number) +
+                    " head " + head + " on base " + base + " (" + state + "; " + detail + ")"
+            )
+        }
+        result
+    }
+    committedAt: (revision) => {
+        seconds: Command.integer(finalization.commitSeconds(revision))
+        require(seconds !== null, "invalid committer timestamp of " + revision)
+        seconds * 1000000000
+    }
+
+    accept: (number, base, head, candidate, run, attempt) => {
+        expected: finalization.verifyPullRequest(base, head, candidate)
+        parent: finalization.parents(head)[0]
+        current: branchTip("main")
+        require(
+            textAt(current, []) == base,
+            "the tested base " + base + " is no longer the current main " + displayed(current)
+        )
+        evidence: findProspective(number, base, parent)
+        finalTree: finalization.tree(head)
+        require(
+            finalTree == textAt(evidence, ["validatedTree"]),
+            "finalized tree differs from the independently reconstructed tested tree"
+        )
+        require(
+            expected.version == textAt(evidence, ["implementationVersion"]),
+            "finalized version differs from the tested prospective version"
+        )
+        completed: nanosecondsOf(evidence.value["completedAt"], "FULL completion")
+        require(
+            completed <= committedAt(head),
+            "FULL evidence does not predate the metadata publication"
+        )
+        JSON.object(
+            "schema", JSON.string(acceptanceSchema),
+            "repository", JSON.string(repository),
+            "pr", Json.integer(number),
+            "base", JSON.string(base),
+            "substantiveHead", JSON.string(parent),
+            "finalizedHead", JSON.string(head),
+            "finalizedTree", JSON.string(finalTree),
+            "eventCandidate", JSON.string(candidate),
+            "eventCandidateTree", JSON.string(finalization.tree(candidate)),
+            "acceptanceRunId", Json.integer(run),
+            "acceptanceRunAttempt", Json.integer(attempt),
+            "fullRunId", evidence.value["runId"],
+            "fullRunAttempt", evidence.value["runAttempt"],
+            "fullAggregateJobId", evidence.value["aggregateJobId"],
+            "fullArtifactId", evidence.value["aggregateArtifactId"],
+            "fullArtifactDigest", evidence.value["aggregateArtifactDigest"],
+            "validatedCommit", evidence.value["validatedCommit"],
+            "validatedTree", evidence.value["validatedTree"],
+            "implementationVersion", JSON.string(expected.version),
+            "verdict", JSON.string("ACCEPTED")
+        )
+    }
+
+    // Complete validation, finalization, acceptance and integration, in this order.
+    verifyAcceptedChain: (number, pull, run, attempt, job, acceptance, mainRef) => {
+        accepted: acceptance.record
+        head: textAt(pull, ["head", "sha"])
+        integrated: textAt(pull, ["merge_commit_sha"])
+        require(
+            (textAt(accepted, ["schema"]) == acceptanceSchema) &&
+                (textAt(accepted, ["verdict"]) == "ACCEPTED"),
+            "acceptance record schema or verdict is invalid"
+        )
+        require(
+            (textAt(accepted, ["repository"]) == repository) &&
+                (integerAt(accepted, "pr") == number),
+            "acceptance record PR mismatch"
+        )
+        require(
+            (integerAt(accepted, "acceptanceRunId") == run) &&
+                (integerAt(accepted, "acceptanceRunAttempt") == attempt),
+            "acceptance record run identity mismatch"
+        )
+        require(
+            textAt(accepted, ["finalizedHead"]) == head,
+            "acceptance record finalized head mismatch"
+        )
+        require(
+            textAt(acceptance.artifact, ["name"]) ==
+                ("acceptance-" + displayed(Json.memberOf(accepted, "eventCandidate")) + "-" +
+                    Text.decimal(attempt)),
+            "acceptance artifact name does not match its event candidate"
+        )
+        base: textAt(accepted, ["base"])
+        if(base === null) {
+            base = ""
+        }
+        requireLocal(head, "finalized head", number)
+        expected: Failures.Failure.handle(
+            () => { finalization.verifyFinalization(base, head) },
+            (failure) => {
+                Failures.fail(
+                    "merged head is not the deterministic finalization: " + failure.message
+                )
+            }
+        )
+        parent: finalization.parents(head)[0]
+        require(
+            textAt(accepted, ["substantiveHead"]) == parent,
+            "acceptance record substantive head mismatch"
+        )
+        fullRun: integerAt(accepted, "fullRunId")
+        fullAttempt: integerAt(accepted, "fullRunAttempt")
+        require(
+            (fullRun !== null) && (fullAttempt !== null),
+            "acceptance record has no FULL run identity"
+        )
+        full: verifyProspective(fullRun, fullAttempt, number, base, parent)
+        for(pair in [
+            ["fullArtifactId", "aggregateArtifactId"],
+            ["fullArtifactDigest", "aggregateArtifactDigest"],
+            ["validatedCommit", "validatedCommit"],
+            ["validatedTree", "validatedTree"],
+            ["implementationVersion", "implementationVersion"]
+        ]) {
+            require(
+                Json.same(orNull(Json.memberOf(accepted, pair[0])), full.value[pair[1]]),
+                "acceptance record " + pair[0] + " differs from the FULL evidence"
+            )
+        }
+        tested: textAt(full, ["validatedTree"])
+        require(
+            finalization.tree(head) == tested,
+            "finalized tree differs from the tested prospective tree"
+        )
+        validatedAt: nanosecondsOf(full.value["completedAt"], "FULL completion")
+        finalizedAt: committedAt(head)
+        acceptedAt: nanosecondsOf(Json.memberOf(job, "completed_at"), "acceptance completion")
+        mergedAt: nanosecondsOf(Json.memberOf(pull, "merged_at"), "merge")
+        require(
+            (validatedAt <= finalizedAt) && (finalizedAt <= acceptedAt) &&
+                (acceptedAt <= mergedAt),
+            "evidence chain is not ordered FULL -> finalization -> acceptance -> merge"
+        )
+        identity: integratedIdentity(integrated, mainRef)
+        require(identity.tree == tested, "integrated tree differs from the tested tree")
+        require(
+            identity.version == expected.version,
+            "integrated version differs from the tested version"
+        )
+        require(
+            finalization.isAncestor(base, integrated),
+            "evidence base is not an ancestor of the integrated revision"
+        )
+        JSON.object(
+            "schema", JSON.string("protos.integration-evidence/v2"),
+            "pr", Json.integer(number),
+            "base", JSON.string(base),
+            "substantiveHead", JSON.string(parent),
+            "finalizedHead", JSON.string(head),
+            "validatedSha", full.value["validatedCommit"],
+            "validatedTree", full.value["validatedTree"],
+            "eventCandidate", full.value["eventCandidate"],
+            "integratedSha", JSON.string(identity.commit),
+            "integratedTree", JSON.string(identity.tree),
+            "runId", full.value["runId"],
+            "runAttempt", full.value["runAttempt"],
+            "aggregateJobId", full.value["aggregateJobId"],
+            "aggregateArtifactId", full.value["aggregateArtifactId"],
+            "aggregateArtifactDigest", full.value["aggregateArtifactDigest"],
+            "acceptanceRunId", Json.integer(run),
+            "acceptanceRunAttempt", Json.integer(attempt),
+            "acceptanceJobId", orNull(Json.memberOf(job, "id")),
+            "acceptanceArtifactId", orNull(Json.memberOf(acceptance.artifact, "id")),
+            "acceptanceArtifactDigest", orNull(Json.memberOf(acceptance.artifact, "digest")),
+            "implementationVersion", JSON.string(identity.version),
+            "verdict", JSON.string("FULL PASS")
+        )
+    }
+    // Before the acceptance existed, the finalized head itself was tested.
+    verifyHistorical: (number, pull, run, attempt, job, mainRef) => {
+        head: textAt(pull, ["head", "sha"])
+        integrated: textAt(pull, ["merge_commit_sha"])
+        found: aggregateArtifact(run, attempt)
+        integration: verifyResult(found.record, run, attempt, "pull_request")
+        require(
+            textAt(integration, ["schema"]) == historicalIdentity,
+            "a historical PR aggregate must carry v1 integration identity"
+        )
+        validated: textAt(integration, ["validatedCommit"])
+        require(
+            textAt(found.artifact, ["name"]) ==
+                ("aggregate-" + validated + "-" + Text.decimal(attempt)),
+            "artifact name does not match the validated commit"
+        )
+        declared: Json.memberOf(integration, "pullRequest")
+        require(integerAt(declared, "number") == number, "evidence PR number mismatch")
+        require(
+            textAt(declared, ["head"]) == head, "evidence head differs from the merged PR head"
+        )
+        base: textAt(declared, ["base"])
+        require(isCommitName(base), "evidence base is invalid")
+        require(
+            isListOf(Json.memberOf(integration, "validatedParents"), [base, head]),
+            "declared validated parents are not the evidence base and head"
+        )
+        synthetic: commitIdentity(validated, "validated commit")
+        require(
+            Text.join(synthetic.parents, " ") == (base + " " + head),
+            "actual validated commit parents are not the evidence base and head"
+        )
+        require(
+            synthetic.tree == textAt(integration, ["validatedTree"]),
+            "actual validated commit tree differs from the declared tree"
+        )
+        require(
+            commitIdentity(head, "PR head").tree == synthetic.tree,
+            "PR head tree differs from the validated candidate tree"
+        )
+        identity: integratedIdentity(integrated, mainRef)
+        requireLocal(base, "evidence base", null)
+        require(
+            finalization.isAncestor(base, integrated),
+            "evidence base is not an ancestor of the integrated revision"
+        )
+        integrationRecord(number, run, attempt, job, found.artifact, integration, identity)
+    }
+    verifyPullRequest: (number, run, attempt, mainRef) => {
+        pull: mergedPull(number)
+        verified: verifyRun(run, attempt, ["pull_request"], acceptanceJob)
+        require(
+            textAt(verified.run, ["head_sha"]) == textAt(pull, ["head", "sha"]),
+            "run head is not the merged PR head"
+        )
+        completed: nanosecondsOf(
+            Json.memberOf(verified.job, "completed_at"), "aggregate completion"
+        )
+        require(
+            completed <= nanosecondsOf(Json.memberOf(pull, "merged_at"), "merge"),
+            "the aggregate completed after the merge; it is not pre-integration evidence"
+        )
+        acceptance: runArtifact(
+            run, attempt, "acceptance", "acceptance.json", acceptanceLimit
+        )
+        if(acceptance !== null) {
+            verifyAcceptedChain(
+                number, pull, run, attempt, verified.job, acceptance, mainRef
+            )
+        } else {
+            verifyHistorical(number, pull, run, attempt, verified.job, mainRef)
+        }
+    }
+    verifyRecovery: (number, revision, run, attempt, mainRef) => {
+        require(isCommitName(revision), "revision must be an exact 40-hex SHA")
+        pull: mergedPull(number)
+        require(
+            textAt(pull, ["merge_commit_sha"]) == revision,
+            revision + " is not the integration endpoint of PR #" + Text.decimal(number)
+        )
+        verified: verifyRun(run, attempt, ["workflow_dispatch", "schedule"], aggregateJob)
+        require(
+            textAt(verified.run, ["head_sha"]) == revision,
+            "run did not test the selected revision; a newer main is not evidence for it"
+        )
+        found: aggregateArtifact(run, attempt)
+        integration: verifyResult(
+            found.record, run, attempt, textAt(verified.run, ["event"])
+        )
+        require(
+            textAt(integration, ["validatedCommit"]) == revision,
+            "evidence validated another revision"
+        )
+        require(
+            isAbsent(Json.memberOf(integration, "pullRequest")),
+            "recovery evidence must not claim a PR"
+        )
+        require(
+            textAt(found.artifact, ["name"]) ==
+                ("aggregate-" + revision + "-" + Text.decimal(attempt)),
+            "artifact name mismatch"
+        )
+        identity: integratedIdentity(revision, mainRef)
+        integrationRecord(
+            number, run, attempt, verified.job, found.artifact, integration, identity
+        )
+    }
+
+    {
+        findProspective: findProspective
+        admit: admit
+        accept: accept
+        verifyPullRequest: verifyPullRequest
+        verifyRecovery: verifyRecovery
+        latestRun: latestRun
+        validationFailed: validationFailed
+        committedAt: committedAt
+    }
+}

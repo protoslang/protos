@@ -1,0 +1,262 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// Publishes the documentation of a checked artifact set to GHCR as an OCI
+// artifact, like dist/publish_d064_oci.py. **It writes to a public registry.**
+// It needs `flock`, `unzip` and `sha256sum`, and the credentials in
+// GHCR_USERNAME and GHCR_TOKEN:
+//
+//     protos scripts/automation/publish_d064_oci.protos \
+//         --artifact-set <directory> [--expect-revision <commit>]
+//
+// The identity of a publication is the source revision, the SHA-256 digest of
+// the documentation and the digest of the OCI manifest. The tag `rev-<commit>`
+// only helps to find it. Nothing is built, deleted or released.
+//
+// The Python script stays in use. Output, requests and exit statuses must stay
+// equal, except for the wording of usage and network errors. This one never
+// sends a request without TLS, also after a redirection.
+
+Archives: import("./release/ReleaseArchives.protos")
+ArtifactSet: import("./release/ArtifactSet.protos")
+Candidate: import("./release/ReleaseCandidate.protos")
+Command: import("./common/Command.protos")
+Failures: import("./common/Failures.protos")
+FileLock: import("./common/FileLock.protos")
+HostFiles: import("./common/HostFiles.protos")
+Json: import("./common/Json.protos")
+Programs: import("./common/Programs.protos")
+Registry: import("./release/Registry.protos")
+Texts: import("./common/Texts.protos")
+
+JSON: import("std:json/json")
+Text: import("std:text")
+
+prefix: "d064 publication failed: "
+artifactType: "application/vnd.protos.stdlib-documentation.v1"
+layerType: artifactType + "+json"
+emptyBlob: Encoding.UTF8.encode("{}")
+
+require: Failures.checker(prefix)
+programs: Programs.open(execution, process)
+files: HostFiles.open(hostPaths)
+
+environmentValue: (name) => {
+    value: process.environment().get(name)
+    if(value === null) {
+        value = ""
+    }
+    value
+}
+
+// Answers the documentation of a set that is complete and correct.
+admit: (directory, expected) => {
+    sets: ArtifactSet.open(
+        programs, files, Archives.open(programs, files),
+        Failures.checker(prefix + "artifact set is not admitted: ")
+    )
+    found: sets.verify(directory, expected)
+    entry: found.documentation
+    // These are the bytes that the registry gets, so they are checked again.
+    bytes: files.readBytes(directory + "/" + entry.path)
+    digest: Registry.digestOf(bytes)
+    require(
+        digest == ("sha256:" + entry.digest),
+        "D064 bytes do not match the SHA-256 recorded in the artifact set"
+    )
+    require(
+        ArtifactSet.isDocumentationOf(Json.parsed(Encoding.UTF8.decode(bytes)), found.revision),
+        "D064 provenance is not repositoryRevision " + ArtifactSet.repository + "@" +
+            found.revision
+    )
+    { revision: found.revision; name: entry.path; bytes: bytes; digest: digest }
+}
+
+// Without a time, the same documentation always has the same manifest, so a
+// repeated publication cannot make a second identity.
+manifestBytes: (admission) => {
+    layer: JSON.object(
+        "mediaType", JSON.string(layerType),
+        "digest", JSON.string(admission.digest),
+        "size", Json.integer(admission.bytes.size()),
+        "annotations", JSON.object(
+            "org.opencontainers.image.title", JSON.string(admission.name)
+        )
+    )
+    document: JSON.object(
+        "schemaVersion", Json.integer(2),
+        "mediaType", JSON.string(Registry.manifestType),
+        "artifactType", JSON.string(artifactType),
+        "config", JSON.object(
+            "mediaType", JSON.string("application/vnd.oci.empty.v1+json"),
+            "digest", JSON.string(Registry.digestOf(emptyBlob)),
+            "size", Json.integer(emptyBlob.size())
+        ),
+        "layers", JSON.array(layer),
+        "annotations", JSON.object(
+            "org.opencontainers.image.revision", JSON.string(admission.revision),
+            "org.opencontainers.image.source",
+            JSON.string("https://github.com/" + ArtifactSet.repository)
+        )
+    )
+    Encoding.UTF8.encode(Json.compact(document))
+}
+
+// Answers the digest of the only layer of a manifest.
+layerDigest: (bytes) => {
+    manifest: Json.parsed(
+        Error.handle(() => { Encoding.UTF8.decode(bytes) }, (error) => { "" })
+    )
+    layers: Json.memberOf(manifest, "layers")
+    require(layers !== null, "remote manifest is malformed")
+    require(
+        Json.textOf(manifest, "artifactType") == artifactType,
+        "remote manifest is not a D064 artifact"
+    )
+    digest: null
+    if(layers.kind == "array") {
+        if(layers.value.size() == 1) {
+            if(Json.textOf(layers.value[0], "mediaType") == layerType) {
+                digest = Json.textOf(layers.value[0], "digest")
+            }
+        }
+    }
+    require(digest !== null, "remote manifest does not hold exactly one D064 layer")
+    digest
+}
+
+// Gets the publication by its digest. Equal digests mean the admitted bytes, whose
+// provenance is already checked.
+verifyRemote: (registry, digest, admission) => {
+    found: layerDigest(registry.fetch("manifests", digest))
+    require(
+        found == admission.digest,
+        digest + " holds D064 " + found + ", not " + admission.digest
+    )
+    registry.fetch("blobs", found)
+}
+
+// Answers `digest`, `existed` and `isPublic`.
+publish: (admission, publisher, consumer) => {
+    tag: "rev-" + admission.revision
+    manifest: manifestBytes(admission)
+    digest: publisher.resolve(tag)
+    existed: digest !== null
+    if(existed) {
+        verifyRemote(publisher, digest, admission)
+    } else {
+        digest = Registry.digestOf(manifest)
+        publisher.pushBlob(emptyBlob)
+        publisher.pushBlob(admission.bytes)
+        // With an unknown outcome, the checks below decide. It never pushes again.
+        reported: Registry.Uncertain.handle(
+            () => { publisher.putManifest(tag, manifest) },
+            (failure) => { null }
+        )
+        if(reported !== null) {
+            require(
+                reported == digest,
+                "registry reported manifest " + reported + ", expected " + digest
+            )
+        }
+    }
+
+    resolved: publisher.resolve(tag)
+    require(
+        resolved !== null,
+        tag + " is absent after publication; outcome unknown, rerun to resolve and verify"
+    )
+    require(resolved == digest, tag + " resolves to " + resolved + ", expected " + digest)
+    verifyRemote(publisher, digest, admission)
+    isPublic: Registry.Denied.handle(
+        () => {
+            verifyRemote(consumer, digest, admission)
+            true
+        },
+        (failure) => { false }
+    )
+    { digest: digest; existed: existed; isPublic: isPublic }
+}
+
+report: (command, admission, result) => {
+    choose: (condition, first, second) => {
+        chosen: second
+        if(condition) {
+            chosen = first
+        }
+        chosen
+    }
+    existed: choose(result.existed, "YES", "NO")
+    for(line in [
+        "SOURCE_REVISION=" + admission.revision,
+        "D064_CONTENT_SHA256=" + Text.slice(admission.digest, 7, admission.digest.size()),
+        "OCI_MANIFEST_DIGEST=" + result.digest,
+        "DISCOVERY_ALIAS=rev-" + admission.revision,
+        "PACKAGE_REFERENCE=" + Registry.host + "/" + Registry.package,
+        "EXISTING_PUBLICATION=" + existed,
+        "IDEMPOTENT_RETRY=" + existed,
+        "AUTHENTICATED_VERIFICATION=PASS",
+        "ANONYMOUS_VERIFICATION=" + choose(result.isPublic, "PASS", "FAIL_PACKAGE_NOT_PUBLIC"),
+        "D064_PROVENANCE_VERIFICATION=PASS",
+        "PUBLIC_RELEASE_CREATED=NO",
+        "D064_PUBLICATION=" + choose(result.isPublic, "PASS", "AWAITING_PUBLIC_VISIBILITY")
+    ]) {
+        command.print(line)
+    }
+    if(!result.isPublic) {
+        command.error(
+            "Make https://github.com/orgs/protoslang/packages/container/package/" +
+                Text.splitFirst(Registry.package, "/")[1] + " public, then rerun."
+        )
+        command.exit(3)
+    }
+}
+
+run: (command, values) => {
+    name: environmentValue("GHCR_USERNAME")
+    token: environmentValue("GHCR_TOKEN")
+    require((name != "") && (token != ""), "GHCR_USERNAME/GHCR_TOKEN unset")
+    directory: files.resolve(values["artifact-set"])
+    authorities: { network: network; resolver: resolver }
+    admission: null
+    result: null
+    FileLock.withLock(
+        execution, process, timing, files, directory + ".publish.lock",
+        prefix + "another D064 publication holds the lock",
+        () => {
+            admission = admit(directory, Texts.valueOf(values, "expect-revision"))
+            result = publish(
+                admission,
+                Registry.open(authorities, { name: name; token: token }, prefix),
+                Registry.open(authorities, null, prefix)
+            )
+        }
+    )
+    report(command, admission, result)
+}
+
+Command.run(
+    process,
+    name: "publish-d064-oci",
+    help: "Publish the documentation of an artifact set to the container registry",
+    options: [
+        Command.valueOption("artifact-set", true, "Directory of the artifact set"),
+        Command.valueOption("expect-revision", false, "Commit that the set must have")
+    ],
+    positionals: [],
+    body: (command, values) => {
+        Candidate.guarded(command, () => { run(command, values) })
+    }
+)

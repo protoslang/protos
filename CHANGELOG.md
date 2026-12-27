@@ -17,6 +17,20 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.21
+
+- `I230`: added Protos ports of the legacy execution guard, the source style
+  guard, the directory file limit, the changelog consolidation, the Java and
+  Protos test shard records, the validation impact selection, the release
+  candidate worktree, version, commit, materialization and lineage steps, the
+  release metadata, candidate validation, release preparation and portable
+  archive verification, the portable, Native and FFM provider builders, the
+  artifact set, the release and documentation publication, the TOML and
+  Markdown data projections, the finalization of integration metadata, the
+  verification of its evidence and the coordination of the Pull Request queue,
+  and the Unicode 17 table carrier in `scripts/automation/`. The Python scripts
+  stay in use.
+
 ## 0.5.20
 
 - **PERF097.** Launch external programs without copying the page tables of the launching process, so a launch no longer takes longer as a program uses more memory. Programs launched in their own group are created as before.

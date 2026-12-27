@@ -1,0 +1,77 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! Runs Git for the repository scripts. The caller supplies the execution grant.
+
+Text: import("std:text")
+
+Failures: import("./Failures.protos")
+Programs: import("./Programs.protos")
+
+/// Answers `summary`, followed by `detail` unless that is empty.
+withDetail: (summary, detail) => {
+    result: summary
+    if(detail.size() > 0) {
+        result = summary + ": " + detail
+    }
+    result
+}
+
+/// Answers an object that runs Git in the directory `repository`.
+///
+/// - `run(arguments)` answers `code`, `output` and the trimmed `errors`. The
+///   code is null when a signal ended Git.
+/// - `output(arguments)` answers the output, or signals a Failure when the code
+///   is not 0.
+/// - `resolveCommit(reference)` answers the commit identity.
+/// - `show(commit, path)` answers the text of one file.
+open: (execution, process, repository) => {
+    programs: Programs.open(execution, process)
+    run: (arguments) => {
+        result: programs.run("git", ["-C", repository, ...arguments], null)
+        {
+            code: result.code
+            output: result.output.text()
+            errors: Text.trim(result.errors.text())
+        }
+    }
+
+    outputOf: (arguments) => {
+        result: run(arguments)
+        if(result.code != 0) {
+            summary: "git command failed: git " + Text.join(arguments, " ")
+            Failures.fail(withDetail(summary, result.errors))
+        }
+        result.output
+    }
+
+    resolveCommit: (reference) => {
+        result: run(["rev-parse", reference + "^{commit}"])
+        if(result.code != 0) {
+            Failures.fail("cannot resolve commit ref: " + reference)
+        }
+        Text.trim(result.output)
+    }
+
+    show: (commit, path) => {
+        result: run(["show", commit + ":" + path])
+        if(result.code != 0) {
+            Failures.fail(withDetail("cannot read " + path + " at " + commit, result.errors))
+        }
+        result.output
+    }
+
+    { run: run; output: outputOf; resolveCommit: resolveCommit; show: show }
+}

@@ -1,0 +1,92 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// Validates a built release candidate and never publishes it, like
+// dist/validate_release_candidate.py. Run it from the root of the candidate
+// checkout. It needs `unzip` and `sha256sum`:
+//
+//     protos scripts/automation/validate_release_candidate.protos \
+//         --archive <zip> --envelope-dir <directory> --candidate-audit <file>
+//
+// The Python script stays in use. Output and exit statuses must stay equal,
+// except for the wording of usage, input and unexpected Git errors.
+
+Archives: import("./release/ReleaseArchives.protos")
+Candidate: import("./release/ReleaseCandidate.protos")
+Checks: import("./release/ReleaseChecks.protos")
+Command: import("./common/Command.protos")
+Envelope: import("./release/ReleaseEnvelope.protos")
+Git: import("./common/Git.protos")
+HostFiles: import("./common/HostFiles.protos")
+Programs: import("./common/Programs.protos")
+
+validate: (command, values) => {
+    programs: Programs.open(execution, process)
+    files: HostFiles.open(hostPaths)
+    git: Git.open(execution, process, ".")
+    envelope: Envelope.open(programs, files, command.print)
+    archive: files.resolve(values["archive"])
+    directory: files.resolve(values["envelope-dir"])
+    audit: files.resolve(values["candidate-audit"])
+
+    source: envelope.readPortable(archive, Archives.requireMetadata).source
+    specification: Checks.currentSpecification(files)
+    Checks.requireCheckout(git, source)
+    Checks.requireOnlyVersionChange(git, files, ".", source)
+    envelope.verify(archive, directory)
+    Checks.requireSpecification(files, directory, specification)
+    Checks.requireAudit(files, audit, source, specification)
+    Checks.requireTagAvailable(git, source["release_tag"])
+    code: programs.attached(
+        "sh",
+        [
+            "dist/validate_portable.sh", "--archive", archive, "--public-prerelease",
+            "--release-baseline", source["release_baseline_revision"], "--require-clean-source"
+        ],
+        null,
+        Map()
+    )
+    Checks.require(code == 0, "release-aware B5 validation failed")
+
+    for(line in [
+        "RELEASE_CANDIDATE_CHECKOUT_IDENTITY_CHECK: PASS",
+        "RELEASE_CANDIDATE_RELEASE_ONLY_LINEAGE_CHECK: PASS",
+        "RELEASE_CANDIDATE_ENVELOPE_CHECK: PASS",
+        "RELEASE_CANDIDATE_SELECTION_AUTHORIZATION_CHECK: PASS",
+        "RELEASE_CANDIDATE_CLAIMS_AUDIT_CHECK: PASS",
+        "RELEASE_CANDIDATE_SPEC_REVISION_CHECK: PASS revision=" + specification,
+        "RELEASE_CANDIDATE_TAG_AVAILABILITY_CHECK: PASS tag=" + source["release_tag"],
+        "RELEASE_CANDIDATE_B5_CHECK: PASS",
+        "RELEASE_PUBLICATION_AUTHORIZED: NO",
+        "DIST001_E3C3_CANDIDATE_GATE: PASS"
+    ]) {
+        command.print(line)
+    }
+}
+
+Command.run(
+    process,
+    name: "validate-release-candidate",
+    help: "Validate a built release candidate without publishing it",
+    options: [
+        Command.valueOption("archive", true, "Portable archive"),
+        Command.valueOption("envelope-dir", true, "Directory of the release metadata"),
+        Command.valueOption("candidate-audit", true, "Audit record of the candidate")
+    ],
+    positionals: [],
+    body: (command, values) => {
+        Candidate.guarded(command, () => { validate(command, values) })
+    }
+)

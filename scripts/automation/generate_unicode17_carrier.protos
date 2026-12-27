@@ -1,0 +1,274 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// Writes the Protos Unicode 17 tables from the checked-in binary, like
+// `tools/generate_unicode17_data.py --guest-carrier-from-binary`. Run it from the
+// repository root:
+//
+//     protos scripts/automation/generate_unicode17_carrier.protos
+//
+// The Python generator stays in use, and both must write the same bytes. Only it
+// can build the binary from the published Unicode archive.
+
+Arrays: import("std:collections/array")
+Text: import("std:text")
+
+Command: import("./common/Command.protos")
+Failures: import("./common/Failures.protos")
+HostFiles: import("./common/HostFiles.protos")
+
+inputPath: "tools/unicode/unicode17.bin"
+outputPath: "protos/lib/source/internal/UnicodeData.protos"
+
+header: [1347694903, 17, 0, 0]
+compositionKeyFactor: 2097152
+valuesPerLine: 12
+
+// Answers a new Array of `count` zeros.
+zeros: (count) => {
+    result: [0]
+    while(result.size() < count) {
+        result = Array(...result, ...result)
+    }
+    Arrays.take(result, count)
+}
+
+// Reads big-endian signed 32-bit words and checks the bounds first.
+wordReader: (payload) => {
+    offset: 0
+    require: (words) => {
+        if((offset + (words * 4)) > payload.size()) {
+            Failures.fail("Truncated Unicode payload")
+        }
+    }
+    word: () => {
+        require(1)
+        value: (payload[offset] * 16777216) + (payload[offset + 1] * 65536) +
+            (payload[offset + 2] * 256) + payload[offset + 3]
+        offset = offset + 4
+        if(value >= 2147483648) {
+            value = value - 4294967296
+        }
+        value
+    }
+    {
+        require: require
+        word: word
+        count: () => {
+            value: word()
+            if(value < 0) {
+                Failures.fail("Negative Unicode payload quantity")
+            }
+            value
+        }
+        scalar: () => {
+            value: word()
+            if((value < 0) || (value > 1114111) || ((value >= 55296) && (value <= 57343))) {
+                Failures.fail("Invalid Unicode scalar in payload")
+            }
+            value
+        }
+        atEnd: () => { offset == payload.size() }
+    }
+}
+
+// `width` is 3 when each range also has a combining class.
+decodeRanges: (reader, width) => {
+    count: reader.count()
+    reader.require(count * width)
+    values: zeros(count * width)
+    previous: -1
+    index: 0
+    while(index < values.size()) {
+        low: reader.scalar()
+        high: reader.scalar()
+        if((low <= 57343) && (high >= 55296)) {
+            Failures.fail("Unicode range intersects surrogate code points")
+        }
+        if((low <= previous) || (high < low)) {
+            Failures.fail("Unicode ranges are not ascending and disjoint")
+        }
+        values[index] = low
+        values[index + 1] = high
+        if(width == 3) {
+            combining: reader.word()
+            if((combining < 1) || (combining > 254)) {
+                Failures.fail("Invalid canonical combining class")
+            }
+            values[index + 2] = combining
+        }
+        previous = high
+        index = index + width
+    }
+    values
+}
+
+decodeDecompositions: (reader) => {
+    count: reader.count()
+    entryCount: reader.count()
+    reader.require((count * 2) + entryCount)
+    scalars: zeros(count)
+    offsets: zeros(count + 1)
+    data: zeros(entryCount)
+    used: 0
+    previous: -1
+    index: 0
+    while(index < count) {
+        composite: reader.scalar()
+        length: reader.count()
+        if(composite <= previous) {
+            Failures.fail("Unicode decompositions are not ascending")
+        }
+        if((length < 1) || ((used + length) > entryCount)) {
+            Failures.fail("Corrupt Unicode decomposition length")
+        }
+        scalars[index] = composite
+        offsets[index] = used
+        end: used + length
+        while(used < end) {
+            data[used] = reader.scalar()
+            used = used + 1
+        }
+        previous = composite
+        index = index + 1
+    }
+    if(used != entryCount) {
+        Failures.fail("Corrupt Unicode decomposition data")
+    }
+    offsets[count] = used
+    { scalars: scalars; offsets: offsets; data: data }
+}
+
+decodeCompositions: (reader) => {
+    count: reader.count()
+    reader.require(count * 3)
+    keys: zeros(count)
+    values: zeros(count)
+    previous: -1
+    index: 0
+    while(index < count) {
+        first: reader.scalar()
+        second: reader.scalar()
+        key: (first * compositionKeyFactor) + second
+        if(key <= previous) {
+            Failures.fail("Unicode compositions are not ascending")
+        }
+        keys[index] = key
+        values[index] = reader.scalar()
+        previous = key
+        index = index + 1
+    }
+    { keys: keys; values: values }
+}
+
+// Answers the tables in their output order, as `{ name; values }`.
+decodePayload: (payload) => {
+    reader: wordReader(payload)
+    for(expected in header) {
+        if(reader.word() != expected) {
+            Failures.fail("Unexpected Unicode payload header")
+        }
+    }
+    xidStart: decodeRanges(reader, 2)
+    xidContinue: decodeRanges(reader, 2)
+    combining: decodeRanges(reader, 3)
+    decompositions: decodeDecompositions(reader)
+    compositions: decodeCompositions(reader)
+    if(!reader.atEnd()) {
+        Failures.fail("Unicode payload has trailing or missing bytes")
+    }
+    [
+        { name: "xidStartRanges"; values: xidStart },
+        { name: "xidContinueRanges"; values: xidContinue },
+        { name: "combiningRanges"; values: combining },
+        { name: "decompositionScalars"; values: decompositions.scalars },
+        { name: "decompositionOffsets"; values: decompositions.offsets },
+        { name: "decompositionData"; values: decompositions.data },
+        { name: "compositionKeys"; values: compositions.keys },
+        { name: "compositionValues"; values: compositions.values }
+    ]
+}
+
+tableLines: (table) => {
+    numbers: Arrays.map(table.values, (value) => { Text.decimal(value) })
+    rows: []
+    start: 0
+    while(start < numbers.size()) {
+        end: start + valuesPerLine
+        if(end > numbers.size()) {
+            end = numbers.size()
+        }
+        rows = [...rows, "    " + Text.join(Arrays.slice(numbers, start, end), ", ")]
+        start = end
+    }
+    lines: ["", table.name + ": ["]
+    if(rows.size() > 0) {
+        lines = [...lines, Text.join(rows, ",\n")]
+    }
+    [...lines, "]", table.name + ".freeze()"]
+}
+
+render: (payload) => {
+    tables: decodePayload(payload)
+    size: (index, width) => { Text.decimal(tables[index].values.size().div(width)) }
+    elements: 0
+    for(table in tables) {
+        elements = elements + table.values.size()
+    }
+    byteCount: Text.decimal(payload.size())
+    lines: [
+        "// Generated by tools/generate_unicode17_data.py; do not edit.",
+        "// Generated data: Unicode Character Database, Version 17.0.0.",
+        "// The tables below are an exact, reversible transformation of",
+        "// tools/unicode/unicode17.bin",
+        "// (" + byteCount + " bytes, " + size(0, 2) + " XID_Start ranges,",
+        "// " + size(1, 2) + " XID_Continue ranges, " + size(2, 3) + " combining-class ranges,",
+        "// " + size(3, 1) + " canonical decompositions, " + size(5, 1) +
+            " decomposition entries,",
+        "// " + size(6, 1) + " composition triples), validated by the generator",
+        "// and materialized as " + Text.decimal(tables.size()) + " frozen Arrays of " +
+            Text.decimal(elements) + " Integers.",
+        "//",
+        "// Unicode data is subject to the Unicode License V3:",
+        "// Copyright © 1991-2026 Unicode, Inc.",
+        "// See THIRD_PARTY_NOTICES.md (Unicode Character Database 17.0.0) for the",
+        "// complete copyright and permission notice, which applies to this data.",
+        "",
+        "version: \"17.0.0\"",
+        "byteCount: " + byteCount
+    ]
+    Text.join([...lines, ...Arrays.flatMap(tables, tableLines), ""], "\n")
+}
+
+Command.run(
+    process,
+    name: "generate-unicode17-carrier",
+    help: "Write the Protos Unicode 17 tables from the checked-in binary",
+    options: [],
+    positionals: [],
+    body: (command, values) => {
+        Failures.Failure.handle(
+            () => {
+                files: HostFiles.open(hostPaths)
+                files.write(outputPath, render(files.readBytes(inputPath)))
+                command.print("generated " + outputPath)
+            },
+            (failure) => {
+                command.error("Unicode generation failed: " + failure.message)
+                command.exit(1)
+            }
+        )
+    }
+)

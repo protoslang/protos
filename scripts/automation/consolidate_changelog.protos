@@ -1,0 +1,184 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// Moves the pending changelog fragments into the live changelog, like
+// dist/consolidate_changelog.py. Without `--apply` it only previews. Run it from
+// the repository root:
+//
+//     protos scripts/automation/consolidate_changelog.protos implementation
+//     protos scripts/automation/consolidate_changelog.protos specification --apply
+//
+// The Python script stays in use. Reports, exit statuses and written files must
+// stay equal, except for usage errors, the wording of input and output errors,
+// and the default date, which is the current one in UTC. All ports
+// are in one directory because a program cannot import modules from outside its own.
+
+Arrays: import("std:collections/array")
+ISO8601: import("std:datetime/iso8601")
+Instant: import("std:datetime/instant")
+Paths: import("std:io/paths")
+Text: import("std:text")
+
+Changelog: import("./release/Changelog.protos")
+Command: import("./common/Command.protos")
+Failures: import("./common/Failures.protos")
+HostFiles: import("./common/HostFiles.protos")
+
+// Answers the file operations on names relative to the directory `text`.
+openRoot: (text) => {
+    files: HostFiles.open(hostPaths)
+    display: (name) => {
+        result: name
+        if(text != ".") {
+            result = text + "/" + name
+        }
+        result
+    }
+    {
+        display: display
+        kind: (name) => { files.kind(display(name)) }
+        entries: (name) => { files.entries(display(name)) }
+        read: (name) => { files.read(display(name)) }
+        write: (name, contents) => { files.write(display(name), contents) }
+        remove: (name) => { files.remove(display(name)) }
+    }
+}
+
+// Answers the fragments in the byte order of their names, as `{ name; text }`.
+readFragments: (root, pending) => {
+    kind: root.kind(pending)
+    entries: []
+    if(kind !== null) {
+        if(kind != "directory") {
+            Failures.fail(root.display(pending) + " is not a directory")
+        }
+        entries = Arrays.sort(root.entries(pending), (left, right) => {
+            Text.precedes(left.name, right.name)
+        })
+    }
+    fragments: Arrays.filter(entries, (entry) => { entry.name != Changelog.readme })
+    Arrays.map(fragments, (entry) => {
+        name: pending + "/" + entry.name
+        extension: Paths.extension(Path.relative().child(entry.name))
+        if((entry.kind != "regular") || (extension != "md")) {
+            Failures.fail("unexpected entry in pending directory: " + root.display(name))
+        }
+        text: root.read(name)
+        if(Text.trim(text) == "") {
+            Failures.fail("empty changelog fragment: " + root.display(name))
+        }
+        if(Changelog.forbiddenHeading.search(text) !== null) {
+            Failures.fail("fragment uses a level-1 or level-2 heading: " + root.display(name))
+        }
+        { name: name; text: text }
+    })
+}
+
+today: () => {
+    Text.slice(ISO8601.formatInstant(Instant(clock.epochNanoseconds())), 0, 10)
+}
+
+// Prints a report; with `apply` it first updates the changelog and removes the
+// included fragments.
+consolidate: (command, root, kind, apply, date) => {
+    layout: Changelog.layouts[kind]
+    fragments: readFragments(root, layout.pending)
+    if(fragments.size() == 0) {
+        command.print("NO_PENDING_FRAGMENTS=" + layout.pending)
+    } else {
+        changelog: root.read(layout.changelog)
+        body: Changelog.renderBody(Arrays.map(fragments, (fragment) => { fragment.text }))
+        updated: null
+        if(kind == "implementation") {
+            version: Changelog.publicVersion(root.read("pom.xml"))
+            updated = Changelog.consolidateImplementation(changelog, body, version)
+        } else {
+            updated = Changelog.consolidateSpecification(changelog, body, date)
+        }
+
+        if(apply) {
+            // Nothing is written if a fragment changed after it was read.
+            for(fragment in fragments) {
+                if(root.read(fragment.name) != fragment.text) {
+                    Failures.fail(
+                        "fragment changed during consolidation: " + root.display(fragment.name)
+                    )
+                }
+            }
+            root.write(layout.changelog, updated.text)
+            for(fragment in fragments) {
+                root.remove(fragment.name)
+            }
+        }
+
+        command.print("CHANGELOG=" + layout.changelog)
+        command.print("SECTION=" + updated.label)
+        for(fragment in fragments) {
+            command.print("FRAGMENT=" + fragment.name)
+        }
+        if(apply) {
+            command.print("MODE=applied")
+            if((kind == "specification") && Text.endsWith(updated.label, "00")) {
+                command.print(
+                    "NOTE=first revision of a new hundred-revision block; archive the " +
+                        "completed block per spec/AGENTS.md"
+                )
+            }
+        } else {
+            command.print("MODE=preview")
+            command.print("")
+            command.print(body)
+        }
+    }
+}
+
+Command.run(
+    process,
+    name: "consolidate-changelog",
+    help: "Consolidate pending changelog fragments into the live changelogs",
+    options: [
+        Command.flag("apply", "Write the changelog and delete included fragments"),
+        Command.valueOption("date", false, "Specification section date; today by default"),
+        Command.valueOption("root", false, "Repository directory; the current one by default")
+    ],
+    positionals: [Command.positional("kind", "implementation or specification")],
+    body: (command, values) => {
+        kind: values["kind"]
+        rootText: "."
+        if(values.containsKey("root")) {
+            rootText = values["root"]
+        }
+        if(!Changelog.layouts.containsKey(kind)) {
+            command.usageError()
+        } else {
+            Failures.Failure.handle(
+                () => {
+                    date: null
+                    if(values.containsKey("date")) {
+                        date = values["date"]
+                    } else {
+                        date = today()
+                    }
+                    apply: values.containsKey("apply")
+                    consolidate(command, openRoot(rootText), kind, apply, date)
+                },
+                (failure) => {
+                    command.error("changelog consolidation failed: " + failure.message)
+                    command.exit(1)
+                }
+            )
+        }
+    }
+)

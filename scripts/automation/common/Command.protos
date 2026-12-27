@@ -1,0 +1,168 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! The command line and output streams of the repository scripts.
+
+Arrays: import("std:collections/array")
+CommandLine: import("std:cli/command_line")
+ProcessStreams: import("std:io/process_streams")
+Text: import("std:text")
+
+/// Answers the value of a text of decimal digits, or null for any other text.
+integer: (text) => {
+    result: null
+    if(!Text.startsWith(text, "-")) {
+        result = Text.integer(text)
+    }
+    result
+}
+
+/// Answers a new Array with the Strings of `texts` in Unicode scalar order.
+sorted: (texts) => {
+    Arrays.sort(texts, (left, right) => { Text.precedes(left, right) })
+}
+
+/// Answers a new Array with file paths in the order of their components.
+sortedPaths: (paths) => {
+    keys: Arrays.map(paths, (path) => { Text.join(Text.split(path, "/"), "\u{0}") })
+    Arrays.map(sorted(keys), (key) => { Text.join(Text.split(key, "\u{0}"), "/") })
+}
+
+/// Answers an option with one value; `required` is a Boolean.
+valueOption: (name, required, help) => {
+    minimum: 0
+    if(required) {
+        minimum = 1
+    }
+    CommandLine.option(
+        key: name, long: name, short: null,
+        minValues: 1, maxValues: 1,
+        minOccurrences: minimum, maxOccurrences: 1,
+        valueName: "VALUE", help: help
+    )
+}
+
+/// Answers an option with one value that may be present any number of times. Its
+/// value in `values` is always an Array.
+repeatedOption: (name, required, help) => {
+    minimum: 0
+    if(required) {
+        minimum = 1
+    }
+    CommandLine.option(
+        key: name, long: name, short: null,
+        minValues: 1, maxValues: 1,
+        minOccurrences: minimum, maxOccurrences: null,
+        valueName: "VALUE", help: help
+    )
+}
+
+/// Answers an option without a value.
+flag: (name, help) => {
+    CommandLine.option(
+        key: name, long: name, short: null,
+        minValues: 0, maxValues: 0,
+        minOccurrences: 0, maxOccurrences: 1,
+        valueName: null, help: help
+    )
+}
+
+/// Answers one required positional argument.
+positional: (name, help) => {
+    CommandLine.positional(
+        key: name,
+        minOccurrences: 1, maxOccurrences: 1,
+        valueName: name, help: help
+    )
+}
+
+// Answers a Map of the argument values, or null when the arguments are invalid.
+parseArguments: (specification, arguments) => {
+    Error.handle(
+        () => {
+            values: Map()
+            repeated: Map()
+            for(option in specification.options) {
+                if(option.maxOccurrences === null) {
+                    repeated[option.key] = true
+                    values[option.key] = []
+                }
+            }
+            parsed: CommandLine.parse(specification, arguments).command
+            for(option in parsed.options) {
+                if(repeated.containsKey(option.key)) {
+                    values[option.key] = [...values[option.key], option.value]
+                } else {
+                    values[option.key] = option.value
+                }
+            }
+            for(argument in parsed.positionals) {
+                values[argument.key] = argument.value
+            }
+            values
+        },
+        (error) => { null }
+    )
+}
+
+/// Answers whether `values` has all the keys `required` and no others, except those
+/// of `optional`. It checks the options of a subcommand.
+hasOptions: (values, required, optional) => {
+    result: Arrays.all(required, (key) => { values.containsKey(key) })
+    values.each((key, value) => {
+        result = result && Arrays.contains([...required, ...optional], key)
+    })
+    result
+}
+
+/// Parses the arguments of `process` and calls `body(command, values)`. The Map
+/// `values` has one key for each argument that is present; the value of a flag
+/// has no meaning.
+///
+/// - `command.print(line)` and `command.error(line)` write one line.
+/// - `command.exit(status)` selects the exit status.
+/// - `command.usageError()` reports invalid arguments and selects status 2, as
+///   an unsuccessful parse does.
+run: (process, name, help, options, positionals, body) => {
+    specification: CommandLine.command({
+        name: name
+        help: help
+        options: options
+        positionals: positionals
+        subcommands: []
+    })
+    output: ProcessStreams.stdoutWriter(process)
+    errors: ProcessStreams.stderrWriter(process)
+    print: (line) => { output.writeLine(line).value() }
+    error: (line) => { errors.writeLine(line).value() }
+    exit: (status) => { process.setExitCode(status) }
+    usageError: () => {
+        error(CommandLine.renderHelp(specification, []))
+        error(name + ": error: invalid arguments")
+        exit(2)
+    }
+
+    arguments: process.args()
+    if(Arrays.contains(arguments, "--help") || Arrays.contains(arguments, "-h")) {
+        print(CommandLine.renderHelp(specification, []))
+    } else {
+        values: parseArguments(specification, arguments)
+        if(values === null) {
+            usageError()
+        } else {
+            body({ print: print; error: error; exit: exit; usageError: usageError }, values)
+        }
+    }
+}

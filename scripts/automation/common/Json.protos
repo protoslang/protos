@@ -1,0 +1,261 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! JSON text as the Python scripts write it: sorted names and ASCII only.
+
+Arrays: import("std:collections/array")
+JSON: import("std:json/json")
+SHA256: import("std:crypto/sha256")
+Text: import("std:text")
+
+Command: import("./Command.protos")
+Failures: import("./Failures.protos")
+Texts: import("./Texts.protos")
+
+shortEscapes: Map()
+shortEscapes["\""] = "\\\""
+shortEscapes["\\"] = "\\\\"
+shortEscapes["\u{8}"] = "\\b"
+shortEscapes["\t"] = "\\t"
+shortEscapes["\n"] = "\\n"
+shortEscapes["\u{c}"] = "\\f"
+shortEscapes["\r"] = "\\r"
+
+/// Answers the lowercase hexadecimal text of `bytes`.
+hexadecimal: (bytes) => {
+    digits: "0123456789abcdef"
+    result: ""
+    for(octet in bytes) {
+        result = result + digits[octet.div(16)] + digits[octet % 16]
+    }
+    result
+}
+
+// Answers whether every scalar is printable ASCII that needs no escape.
+isPlain: (text) => {
+    result: true
+    for(octet in Encoding.UTF8.encode(text)) {
+        result = result && (octet >= 32) && (octet <= 126) && (octet != 34) && (octet != 92)
+    }
+    result
+}
+
+/// Answers the JSON text of a String, in ASCII.
+stringText: (text) => {
+    if(isPlain(text)) {
+        "\"" + text + "\""
+    } else {
+        escapedText(text)
+    }
+}
+
+escapedText: (text) => {
+    result: "\""
+    for(scalar in text) {
+        first: Encoding.UTF8.encode(scalar)[0]
+        if(shortEscapes.containsKey(scalar)) {
+            result = result + shortEscapes[scalar]
+        } else {
+            if((first < 32) || (first > 126)) {
+                units: hexadecimal(Encoding.UTF16BE.encode(scalar))
+                index: 0
+                while(index < units.size()) {
+                    result = result + "\\u" + Text.slice(units, index, index + 4)
+                    index = index + 4
+                }
+            } else {
+                result = result + scalar
+            }
+        }
+    }
+    result + "\""
+}
+
+// Encloses the texts of the members. `margin` is null for text in one line, or
+// the indentation of the line where the value starts. `gap` separates the parts
+// in one line.
+enclosed: (opening, closing, items, margin, gap) => {
+    result: opening + closing
+    if(items.size() > 0) {
+        if(margin === null) {
+            result = opening + Text.join(items, "," + gap) + closing
+        } else {
+            separator: "\n" + margin + "  "
+            result = opening + separator + Text.join(items, "," + separator) + "\n" + margin +
+                closing
+        }
+    }
+    result
+}
+
+// `JSON.encode` keeps scalars outside ASCII. This text must be that of Python,
+// because the digests of the integration metadata are taken from it.
+valueText: (node, margin, gap) => {
+    inner: null
+    if(margin !== null) {
+        inner = margin + "  "
+    }
+    kind: node.kind
+    result: null
+    if(kind == "string") {
+        result = stringText(node.value)
+    }
+    if(kind == "array") {
+        items: Arrays.map(node.value, (item) => { valueText(item, inner, gap) })
+        result = enclosed("[", "]", items, margin, gap)
+    }
+    if(kind == "object") {
+        names: []
+        node.value.each((name, value) => { names = [...names, name] })
+        items: Arrays.map(Command.sorted(names), (name) => {
+            stringText(name) + ":" + gap + valueText(node.value[name], inner, gap)
+        })
+        result = enclosed("{", "}", items, margin, gap)
+    }
+    if(kind == "number") {
+        if(node.value.exponent != 0) {
+            Failures.fail("only plain Integers are supported in JSON")
+        }
+        result = Text.decimal(node.value.coefficient)
+    }
+    if(result === null) {
+        result = JSON.encode(node)
+    }
+    result
+}
+
+/// Answers the text of `json.dumps(sort_keys=True, separators=(",", ":"))`.
+compact: (node) => { valueText(node, null, "") }
+
+/// Answers the text of `json.dumps(sort_keys=True)`.
+spaced: (node) => { valueText(node, null, " ") }
+
+/// Answers the text of `json.dumps(sort_keys=True, indent=2)`.
+indented: (node) => { valueText(node, "", " ") }
+
+/// Answers the value of a node as Python shows it in a message. A null node
+/// stands for an absent value.
+shown: (node) => {
+    result: null
+    if(node === null) {
+        result = "None"
+    } else {
+        kind: node.kind
+        if(kind == "string") {
+            result = Texts.quoted(node.value)
+        }
+        if(kind == "null") {
+            result = "None"
+        }
+        if(kind == "boolean") {
+            result = "False"
+            if(node.value) {
+                result = "True"
+            }
+        }
+        if(kind == "array") {
+            result = "[" + Text.join(Arrays.map(node.value, shown), ", ") + "]"
+        }
+        if(kind == "object") {
+            items: []
+            node.value.each((name, value) => {
+                items = [...items, Texts.quoted(name) + ": " + shown(value)]
+            })
+            result = "{" + Text.join(items, ", ") + "}"
+        }
+        if(result === null) {
+            result = JSON.encode(node)
+        }
+    }
+    result
+}
+
+/// Parses JSON text and answers null when it is not valid.
+parsed: (text) => {
+    Error.handle(() => { JSON.parse(text) }, (error) => { null })
+}
+
+/// Answers the member `name` of an object node, or null for any other node and
+/// for an absent member.
+memberOf: (node, name) => {
+    result: null
+    if(node !== null) {
+        if(node.kind == "object") {
+            result = Texts.valueOf(node.value, name)
+        }
+    }
+    result
+}
+
+/// Answers the String member `name` as `memberOf` does; other kinds are absent.
+textOf: (node, name) => {
+    found: memberOf(node, name)
+    result: null
+    if(found !== null) {
+        if(found.kind == "string") {
+            result = found.value
+        }
+    }
+    result
+}
+
+/// Answers whether both nodes have the same value.
+same: (left, right) => { compact(left) == compact(right) }
+
+/// Answers the hexadecimal SHA-256 digest of the compact text.
+digest: (node) => { hexadecimal(SHA256.digest(Encoding.UTF8.encode(compact(node)))) }
+
+/// Answers an array node with a string node for each text.
+texts: (values) => {
+    JSON.array(...Arrays.map(values, (value) => { JSON.string(value) }))
+}
+
+/// Answers a number node.
+integer: (value) => { JSON.number(value, 0) }
+
+/// Answers the value of the member `name` of an object node, or signals a
+/// Failure with `message` unless it has the kind `kind`.
+member: (node, name, kind, message) => {
+    result: null
+    if((node.kind == "object") && node.value.containsKey(name)) {
+        candidate: node.value[name]
+        if(candidate.kind == kind) {
+            result = candidate.value
+        }
+    }
+    if(result === null) {
+        Failures.fail(message)
+    }
+    result
+}
+
+/// Answers the Integer member `name`, as `member` does.
+integerMember: (node, name, message) => {
+    number: member(node, name, "number", message)
+    if(number.exponent != 0) {
+        Failures.fail(message)
+    }
+    number.coefficient
+}
+
+/// Answers the member `name`, an array of strings, as an Array of Strings.
+textsMember: (node, name, message) => {
+    Arrays.map(member(node, name, "array", message), (item) => {
+        if(item.kind != "string") {
+            Failures.fail(message)
+        }
+        item.value
+    })
+}

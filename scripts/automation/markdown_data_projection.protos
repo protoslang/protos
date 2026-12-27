@@ -1,0 +1,929 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+
+// Derives the Markdown tables and the official Markdown conformance suite from the
+// retained upstream files, like `tools/markdown_data_projection.py`. Run it from
+// the repository root:
+//
+//     protos scripts/automation/markdown_data_projection.protos check
+//     protos scripts/automation/markdown_data_projection.protos generate
+//
+// The Python script stays in use, and both must write the same bytes. Reports and
+// exit statuses must stay equal too, except for usage errors and the wording of
+// input errors.
+//
+// Two files are read as their publishers write them, not as any valid file of
+// their format: the examples of the GFM page, whose only markup is that of visible
+// spaces, and `entities.inc`, whose exact contents are confirmed first.
+
+Arrays: import("std:collections/array")
+JSON: import("std:json/json")
+Text: import("std:text")
+
+Command: import("./common/Command.protos")
+Failures: import("./common/Failures.protos")
+HostFiles: import("./common/HostFiles.protos")
+Json: import("./common/Json.protos")
+Programs: import("./common/Programs.protos")
+Projection: import("./common/Projection.protos")
+Texts: import("./common/Texts.protos")
+
+conformancePath: "protos/tests/conformance/"
+basePath: conformancePath + "library/markdown/official"
+upstreamPath: basePath + "/upstream"
+suitePath: basePath + "/suite"
+dataPath: "protos/lib/markdown/internal/generated"
+manifestPath: conformancePath + "manifest.tsv"
+suitePrefix: "library/markdown/official/suite/"
+generatedPrefixes: ["CommonMark-", "GFM-", "Entities-"]
+
+unicodeDataName: "unicode-17.0.0/UnicodeData.txt"
+caseFoldingName: "unicode-17.0.0/CaseFolding.txt"
+entitiesName: "whatwg/entities.json"
+cmarkName: "cmark-0.31.2/entities.inc"
+commonMarkName: "commonmark-0.31.2/spec.json"
+gfmName: "gfm-0.29/spec.html"
+cmarkCommit: "eec0eeba6d31189fd828314576494566d539b1e3"
+cmarkBlob: "e80d9aa9a4f83e2a062c06ed7a3075c031794b4e"
+
+// The members of PROVENANCE.json for each retained file, besides path and sha256.
+inputs: Map()
+inputs[commonMarkName] = [
+    ["url", "https://spec.commonmark.org/0.31.2/spec.json"],
+    ["version", "0.31.2"],
+    ["license", "CC-BY-SA-4.0"]
+]
+inputs[gfmName] = [
+    ["url", "https://github.github.com/gfm/"],
+    ["version", "0.29"],
+    ["license", "CC-BY-SA-4.0"]
+]
+inputs[unicodeDataName] = [
+    ["url", "https://www.unicode.org/Public/17.0.0/ucd/UnicodeData.txt"],
+    ["version", "17.0.0"],
+    ["license", "Unicode-3.0"]
+]
+inputs[caseFoldingName] = [
+    ["url", "https://www.unicode.org/Public/17.0.0/ucd/CaseFolding.txt"],
+    ["version", "17.0.0"],
+    ["license", "Unicode-3.0"]
+]
+inputs[entitiesName] = [
+    ["url", "https://html.spec.whatwg.org/entities.json"],
+    ["version", "local retained snapshot"],
+    ["license", "retained WHATWG notice"]
+]
+inputs[cmarkName] = [
+    ["url", "https://github.com/commonmark/cmark/blob/" + cmarkCommit + "/src/entities.inc"],
+    ["version", cmarkCommit],
+    ["license", "retained cmark notice"],
+    ["commit", cmarkCommit],
+    ["blob", cmarkBlob]
+]
+licenses: Map()
+licenses["commonmark-0.31.2/LICENSE"] = [["terms", "CC BY-SA 4.0"], ["version", "0.31.2"]]
+licenses["gfm-0.29/LICENSE"] = [["terms", "CC BY-SA 4.0"], ["version", "0.29"]]
+licenses["unicode-17.0.0/LICENSE"] = [["terms", "Unicode License V3"], ["version", "17.0.0"]]
+licenses["whatwg/LICENSE"] = [
+    ["repository", "https://github.com/whatwg/html"],
+    ["revision", "0162cee0c42a82267354d38fbc6a2503ee295b77"],
+    ["terms", "Retained publication and source-code incorporation terms"]
+]
+licenses["cmark-0.31.2/COPYING"] = [
+    ["repository", "https://github.com/commonmark/cmark"],
+    ["revision", cmarkCommit],
+    ["terms", "Exact retained COPYING notices"]
+]
+
+entityCount: 2125
+commonMarkCount: 652
+gfmSections: [
+    { name: "Tables"; first: 198; last: 205 },
+    { name: "Task list items"; first: 279; last: 280 },
+    { name: "Strikethrough"; first: 491; last: 493 },
+    { name: "Extended autolinks"; first: 622; last: 635 }
+]
+
+require: Failures.checker("")
+escaped: Projection.escaper("0123456789abcdef")
+
+literal: (text) => {
+    parts: Projection.collector()
+    parts.add("\"")
+    for(scalar in text) {
+        parts.add(escaped(scalar))
+    }
+    parts.add("\"")
+    Text.join(parts.toArray(), "")
+}
+
+twoDigits: (value) => {
+    text: Text.decimal(value)
+    if(value < 10) {
+        text = "0" + text
+    }
+    text
+}
+
+// Answers the Integers from `first` to `last`.
+numbersFrom: (first, last) => {
+    result: Projection.collector()
+    number: first
+    while(number <= last) {
+        result.add(number)
+        number = number + 1
+    }
+    result.toArray()
+}
+gfmNumbers: Arrays.flatMap(gfmSections, (section) => { numbersFrom(section.first, section.last) })
+
+isDigit: (octet) => { (octet >= 48) && (octet <= 57) }
+isLetter: (octet) => {
+    ((octet >= 65) && (octet <= 90)) || ((octet >= 97) && (octet <= 122))
+}
+
+// Answers the value of each ASCII hexadecimal digit at its code, and null for the
+// other ones.
+digitValues: ((table) => {
+    index: 0
+    for(octet in Encoding.UTF8.encode("0123456789ABCDEF")) {
+        table[octet] = index
+        if(index >= 10) {
+            table[octet + 32] = index
+        }
+        index = index + 1
+    }
+    table
+})(Arrays.map(numbersFrom(0, 255), (code) => { null }))
+
+hexadecimalValue: (text) => {
+    result: 0
+    for(octet in Encoding.UTF8.encode(text)) {
+        digit: digitValues[octet]
+        require(digit !== null, "invalid hexadecimal number: " + text)
+        result = (result * 16) + digit
+    }
+    result
+}
+
+requireScalar: (value) => {
+    require(
+        (value >= 0) && (value <= 1114111) && ((value < 55296) || (value > 57343)),
+        "non-scalar mapping"
+    )
+}
+
+// Answers the text of the octets [start, end) of Bytes or of an Array.
+textBetween: (octets, start, end) => {
+    bytes: Encoding.UTF8.encode("")
+    index: start
+    while(index < end) {
+        bytes.add(octets[index])
+        index = index + 1
+    }
+    Encoding.UTF8.decode(bytes)
+}
+
+// Collects ascending ranges and joins those that touch.
+rangeCollector: () => {
+    packed: Projection.collector()
+    count: 0
+    first: null
+    last: null
+    flush: () => {
+        if(first !== null) {
+            packed.add(first)
+            packed.add(last)
+            count = count + 1
+        }
+    }
+    {
+        add: (start, end) => {
+            isNew: true
+            if(last !== null) {
+                isNew = start > (last + 1)
+            }
+            if(isNew) {
+                flush()
+                first = start
+            }
+            last = end
+        }
+        table: () => {
+            flush()
+            { packed: packed.toArray(); count: count }
+        }
+    }
+}
+
+generalCategories: Texts.setOf(Text.split(
+    "Lu Ll Lt Lm Lo Mn Mc Me Nd Nl No Pc Pd Ps Pe Pi Pf Po Sm Sc Sk So Zs Zl Zp Cc Cf Cs Co Cn",
+    " "
+))
+
+// Reads UnicodeData.txt and answers the tables `spaces` and `punctuation`. The
+// file has two million bytes, so the loop decodes only the names of ranges.
+categories: (bytes) => {
+    spaces: rangeCollector()
+    punctuation: rangeCollector()
+    pending: null
+    previous: -1
+    position: 0
+    size: bytes.size()
+    while(position < size) {
+        start: position
+        separators: 0
+        nameStart: 0
+        nameEnd: 0
+        categoryEnd: 0
+        code: 0
+        octet: bytes[position]
+        while(octet != 10) {
+            if(octet == 59) {
+                separators = separators + 1
+                if(separators == 1) {
+                    nameStart = position + 1
+                }
+                if(separators == 2) {
+                    nameEnd = position
+                }
+                if(separators == 3) {
+                    categoryEnd = position
+                }
+            } else {
+                if(separators == 0) {
+                    digit: digitValues[octet]
+                    require(digit !== null, "invalid UnicodeData record")
+                    code = (code * 16) + digit
+                }
+            }
+            position = position + 1
+            octet = 10
+            if(position < size) {
+                octet = bytes[position]
+            }
+        }
+        position = position + 1
+        require(
+            (separators == 14) && ((categoryEnd - nameEnd) == 3) && (nameStart > (start + 1)),
+            "invalid UnicodeData record"
+        )
+        require(code > previous, "duplicate or unordered UnicodeData scalar")
+        previous = code
+        category: textBetween(bytes, nameEnd + 1, categoryEnd)
+        require(generalCategories.containsKey(category), "unknown Unicode general category")
+
+        first: code
+        isStart: false
+        name: ""
+        if((nameEnd > nameStart) && (bytes[nameEnd - 1] == 62)) {
+            name = textBetween(bytes, nameStart, nameEnd)
+        }
+        if(Text.endsWith(name, ", First>")) {
+            require(pending === null, "nested UnicodeData range")
+            pending = {
+                code: first
+                name: Text.slice(name, 0, name.size() - 8)
+                category: category
+            }
+            isStart = true
+        } else {
+            if(Text.endsWith(name, ", Last>")) {
+                isConsistent: false
+                if(pending !== null) {
+                    isConsistent = (pending.category == category) &&
+                        (pending.name == Text.slice(name, 0, name.size() - 7))
+                }
+                require(isConsistent, "inconsistent UnicodeData First/Last pair")
+                first = pending.code
+                pending = null
+            } else {
+                require(pending === null, "unterminated UnicodeData range")
+            }
+        }
+        if(!isStart) {
+            if(category == "Zs") {
+                spaces.add(first, code)
+            }
+            if((category[0] == "P") || (category[0] == "S")) {
+                punctuation.add(first, code)
+            }
+        }
+    }
+    require(pending === null, "unterminated UnicodeData range at EOF")
+    { spaces: spaces.table(); punctuation: punctuation.table() }
+}
+
+// Reads CaseFolding.txt and answers the table of the full mappings.
+folding: (text) => {
+    require(
+        Text.indexOf(text, "CaseFolding-17.0.0.txt") !== null,
+        "case-folding version is not Unicode 17.0.0"
+    )
+    seen: Map()
+    mapped: Map()
+    mappings: Projection.collector()
+    for(raw in Text.lines(text)) {
+        line: ""
+        if(!Text.startsWith(raw, "#")) {
+            line = Text.trim(Text.split(raw, "#")[0])
+        }
+        if(line != "") {
+            fields: Arrays.map(Text.split(line, ";"), (field) => { Text.trim(field) })
+            isRecord: false
+            if(fields.size() == 4) {
+                isRecord = fields[2] != ""
+            }
+            require(isRecord, "invalid case-folding record")
+            code: hexadecimalValue(fields[0])
+            requireScalar(code)
+            status: fields[1]
+            identity: status + Text.decimal(code)
+            require(!seen.containsKey(identity), "duplicate case-folding record")
+            seen[identity] = true
+            require(
+                Arrays.contains(["C", "F", "S", "T"], status),
+                "unknown case-folding status"
+            )
+            if((status == "C") || (status == "F")) {
+                require(!mapped.containsKey(code), "duplicate full folding mapping")
+                mapped[code] = true
+                targets: Arrays.map(Text.split(fields[2], " "), hexadecimalValue)
+                for(target in targets) {
+                    requireScalar(target)
+                }
+                mappings.add({ code: code; targets: targets })
+            }
+        }
+    }
+    ordered: Arrays.sort(mappings.toArray(), (left, right) => { left.code < right.code })
+    {
+        packed: Arrays.flatMap(ordered, (mapping) => {
+            [mapping.code, mapping.targets.size(), ...mapping.targets]
+        })
+        count: ordered.size()
+    }
+}
+
+isEntityName: (name) => {
+    octets: Encoding.UTF8.encode(name)
+    result: octets.size() > 0
+    if(result) {
+        result = isLetter(octets[0])
+    }
+    for(octet in octets) {
+        result = result && (isLetter(octet) || isDigit(octet))
+    }
+    result
+}
+
+// Reads the WHATWG entities and answers a Map from each name to its text.
+entities: (text) => {
+    source: Json.parsed(text)
+    require(source !== null, "invalid JSON or duplicate key: " + entitiesName)
+    result: Map()
+    source.value.each((name, record) => {
+        require(Text.startsWith(name, "&"), "invalid entity name")
+        if(Text.endsWith(name, ";")) {
+            key: Text.slice(name, 1, name.size() - 1)
+            require(isEntityName(key), "non-ASCII entity name")
+            value: Json.textOf(record, "characters")
+            require(value !== null, "inconsistent entity record: " + name)
+            actual: Projection.codes(value)
+            expected: record.value["codepoints"].value
+            isConsistent: (actual.size() == expected.size()) && (actual.size() >= 1) &&
+                (actual.size() <= 2)
+            index: 0
+            while(isConsistent && (index < actual.size())) {
+                isConsistent = actual[index] == expected[index].value.coefficient
+                index = index + 1
+            }
+            require(isConsistent, "inconsistent entity record: " + name)
+            result[key] = value
+        }
+    })
+    require(result.size() == entityCount, "expected exactly 2125 named entities")
+    result
+}
+
+// Answers the hexadecimal numbers between the braces after `declaration`.
+initializer: (bytes, text, declaration) => {
+    position: Text.indexOf(text, "{", from: Text.indexOf(text, declaration)) + 1
+    result: Projection.collector()
+    value: null
+    octet: bytes[position]
+    while(octet != 125) {
+        // The digits start again after the `x` of the prefix.
+        if(octet == 120) {
+            value = 0
+        } else {
+            digit: digitValues[octet]
+            if(digit !== null) {
+                if(value === null) {
+                    value = 0
+                }
+                value = (value * 16) + digit
+            } else {
+                if(value !== null) {
+                    result.add(value)
+                    value = null
+                }
+            }
+        }
+        position = position + 1
+        octet = bytes[position]
+    }
+    if(value !== null) {
+        result.add(value)
+    }
+    result.toArray()
+}
+
+// Fails unless the entities of cmark, whose blob is confirmed, are those of `names`.
+// An entry packs the lengths of a replacement and of a name, and their offset.
+requireCmarkEntities: (bytes, names) => {
+    text: Encoding.UTF8.decode(bytes)
+    entries: initializer(bytes, text, "cmark_entities[")
+    octets: initializer(bytes, text, "cmark_entity_text[")
+    isEqual: entries.size() == names.size()
+    for(entry in entries) {
+        start: entry % 32768
+        nameEnd: start + (entry.div(32768) % 32)
+        name: textBetween(octets, start, nameEnd)
+        replacement: textBetween(octets, nameEnd, nameEnd + entry.div(1048576))
+        isEqual = isEqual && (Texts.valueOf(names, name) == replacement)
+    }
+    require(isEqual, "WHATWG and pinned cmark entity mappings differ")
+}
+
+// Answers the examples, each with `number`, `section`, `markdown` and `html`.
+commonMarkExamples: (text) => {
+    source: Json.parsed(text)
+    require(source !== null, "invalid JSON or duplicate key: " + commonMarkName)
+    index: 0
+    examples: Arrays.map(source.value, (node) => {
+        index = index + 1
+        example: Json.memberOf(node, "example")
+        isExpected: false
+        if(example !== null) {
+            if(example.kind == "number") {
+                isExpected = (example.value.exponent == 0) && (example.value.coefficient == index)
+            }
+        }
+        {
+            isExpected: isExpected
+            number: index
+            section: Json.textOf(node, "section")
+            markdown: Json.textOf(node, "markdown")
+            html: Json.textOf(node, "html")
+        }
+    })
+    require(
+        (index == commonMarkCount) && Arrays.all(examples, (example) => { example.isExpected }),
+        "expected all 652 ordered CommonMark examples"
+    )
+    for(example in examples) {
+        require(
+            (example.section !== null) && (example.markdown !== null) && (example.html !== null),
+            "invalid CommonMark example fields"
+        )
+    }
+    examples
+}
+
+references: [["lt;", "<"], ["gt;", ">"], ["quot;", "\""], ["amp;", "&"]]
+
+// Answers the text of an example of the GFM page.
+withoutMarkup: (source, number) => {
+    unsupported: "unsupported markup in GFM example " + Text.decimal(number)
+    parts: Text.split(source, "<")
+    plain: Projection.collector()
+    plain.add(parts[0])
+    for(part in Arrays.drop(parts, 1)) {
+        pair: Text.splitFirst(part, ">")
+        isSpace: false
+        if(pair !== null) {
+            isSpace = (pair[0] == "span class=\"space\"") || (pair[0] == "/span")
+        }
+        require(isSpace, unsupported)
+        plain.add(pair[1])
+    }
+    fields: Text.split(Text.join(plain.toArray(), ""), "&")
+    result: Projection.collector()
+    result.add(fields[0])
+    for(field in Arrays.drop(fields, 1)) {
+        value: null
+        for(reference in references) {
+            if(Text.startsWith(field, reference[0])) {
+                value = reference[1] + Text.slice(field, reference[0].size(), field.size())
+            }
+        }
+        require(value !== null, unsupported)
+        result.add(value)
+    }
+    Text.join(result.toArray(), "")
+}
+
+// Answers the selected examples of the GFM page, like `commonMarkExamples`.
+gfmExamples: (text) => {
+    marker: "<div class=\"example\" id=\"example-"
+    selected: Texts.setOf(gfmNumbers)
+    blocks: Map()
+    position: Text.indexOf(text, marker)
+    while(position !== null) {
+        start: position + marker.size()
+        quote: Text.indexOf(text, "\"", from: start)
+        number: Command.integer(Text.slice(text, start, quote))
+        position = Text.indexOf(text, marker, from: quote)
+        end: position
+        if(end === null) {
+            end = text.size()
+        }
+        if(selected.containsKey(number)) {
+            require(!blocks.containsKey(number), "duplicate GFM example")
+            blocks[number] = Text.slice(text, quote, end)
+        }
+    }
+    require(
+        blocks.size() == gfmNumbers.size(),
+        "published GFM selected example identities differ"
+    )
+    code: (number, language) => {
+        parts: Text.splitFirst(blocks[number], "<code class=\"language-" + language + "\">")
+        source: null
+        if(parts !== null) {
+            source = Text.splitFirst(parts[1], "</code>")
+        }
+        require(source !== null, "incomplete GFM example " + Text.decimal(number))
+        withoutMarkup(source[0], number)
+    }
+    Arrays.flatMap(gfmSections, (section) => {
+        Arrays.map(numbersFrom(section.first, section.last), (number) => {
+            {
+                number: number
+                section: section.name
+                markdown: code(number, "markdown")
+                html: code(number, "html")
+            }
+        })
+    })
+}
+
+booleanText: (value) => {
+    result: "false"
+    if(value) {
+        result = "true"
+    }
+    result
+}
+
+// Answers the module with `tables`, each with `name` and `table`. A text in a table
+// is its size and its scalars.
+tableSource: (tables, attribution, isLeftText, isRightText) => {
+    sections: Arrays.map(tables, (entry) => {
+        numbers: Arrays.map(entry.table.packed, (value) => { Text.decimal(value) })
+        rows: Projection.collector()
+        start: 0
+        while(start < numbers.size()) {
+            end: start + 16
+            if(end > numbers.size()) {
+                end = numbers.size()
+            }
+            rows.add("    " + Text.join(Arrays.slice(numbers, start, end), ", "))
+            start = end
+        }
+        entry.name + ": Builders.unpackTable([\n" + Text.join(rows.toArray(), ",\n") + "\n], " +
+            Text.decimal(entry.table.count) + ", " + booleanText(isLeftText) + ", " +
+            booleanText(isRightText) + ")\n"
+    })
+    "// Generated by tools/markdown_data_projection.py; do not edit.\n" +
+        "// " + attribution + "\n" +
+        "// Source provenance and licenses: " + upstreamPath + "/\n\n" +
+        "Builders: import(\"../Builders.protos\")\n\n" + Text.join(sections, "\n")
+}
+
+// Answers `text` with one hyphen for each run of other characters than ASCII
+// letters and digits, and none at the ends.
+slugOf: (text) => {
+    result: ""
+    isPending: false
+    for(scalar in text) {
+        octet: Encoding.UTF8.encode(scalar)[0]
+        if(isLetter(octet) || isDigit(octet)) {
+            if(isPending && (result != "")) {
+                result = result + "-"
+            }
+            result = result + scalar
+            isPending = false
+        } else {
+            isPending = true
+        }
+    }
+    result
+}
+
+// Answers the module with one test for each example. `isNested` says whether it
+// belongs in the directory `commonmark` of the suite.
+suiteSource: (examples, profile, attribution, isNested) => {
+    parent: ""
+    harness: "./commonmark/Harness.protos"
+    if(isNested) {
+        parent = "../"
+        harness = "./Harness.protos"
+    }
+    index: 0
+    tests: Arrays.map(examples, (example) => {
+        group: profile + "/" + slugOf(example.section)
+        if(examples.size() > 100) {
+            group = group + "/part-" + twoDigits(index.div(100) + 1)
+        }
+        index = index + 1
+        name: group + "/example-" + Text.decimal(example.number)
+        "    Test(" + literal(name) + ", () => {\n" +
+            "        tree: Markdown.parse(" + literal(example.markdown) + ", profile: " +
+            literal(profile) + ")\n" +
+            "        Assertions.require(Harness.render(tree) == " + literal(example.html) +
+            ")\n    })"
+    })
+    "// Generated by tools/markdown_data_projection.py; do not edit.\n" +
+        "// " + attribution + "\n" +
+        "// Original fixtures and licenses are retained under " + parent + "../upstream/.\n" +
+        "Assertions: import(\"std:test/assertions\")\n" +
+        "Test: import(\"std:test/test\")\n" +
+        "Markdown: import(\"std:markdown\")\n" +
+        "Harness: import(\"" + harness + "\")\n\n" +
+        "tests: [\n" + Text.join(tests, ",\n") + "\n]\ntests.freeze()\n"
+}
+
+// Answers the modules of one corpus, one for each section, in order.
+suiteModules: (examples, prefix, profile, attribution, isNested) => {
+    directory: suitePath + "/"
+    if(isNested) {
+        directory = directory + "commonmark/"
+    }
+    names: []
+    bySection: Map()
+    for(example in examples) {
+        if(!bySection.containsKey(example.section)) {
+            names = [...names, example.section]
+            bySection[example.section] = Projection.collector()
+        }
+        bySection[example.section].add(example)
+    }
+    Arrays.map(names, (name) => {
+        {
+            path: directory + prefix + "-" + slugOf(name) + ".protos"
+            text: suiteSource(bySection[name].toArray(), profile, attribution, isNested)
+        }
+    })
+}
+
+entityModules: (keys, names) => {
+    chunkCount: (keys.size() + 99).div(100)
+    Arrays.map(numbersFrom(0, chunkCount - 1), (chunk) => {
+        number: twoDigits(chunk)
+        members: Arrays.take(Arrays.drop(keys, chunk * 100), 100)
+        tests: Arrays.map(members, (key) => {
+            "    Test(" + literal("entities/" + number + "/" + key) + ", () => {\n" +
+                "        node: Markdown.parse(" + literal("&" + key + ";") +
+                ").children[0].children[0]\n" +
+                "        Assertions.require(node.kind == \"text\")\n" +
+                "        Assertions.require(node.value == " + literal(names[key]) + ")\n    })"
+        })
+        {
+            path: suitePath + "/Entities-" + number + ".protos"
+            text: "// Generated WHATWG entity conformance data; retained WHATWG license " +
+                "applies.\n" +
+                "Assertions: import(\"std:test/assertions\")\n" +
+                "Test: import(\"std:test/test\")\n" +
+                "Markdown: import(\"std:markdown\")\n" +
+                "tests: [\n" + Text.join(tests, ",\n") + "\n]\ntests.freeze()\n"
+        }
+    })
+}
+
+numberNodes: (values) => {
+    JSON.array(...Arrays.map(values, (value) => { JSON.number(value, 0) }))
+}
+recordNode: (pairs) => {
+    JSON.object(...Arrays.flatMap(pairs, (pair) => { [pair[0], JSON.string(pair[1])] }))
+}
+
+// Answers PROVENANCE.json and SHA256SUMS. `generated` are the paths of the
+// generated modules, in order.
+identityFiles: (files, programs, generated) => {
+    names: []
+    inputs.each((name, members) => { names = [...names, name] })
+    licenses.each((name, members) => { names = [...names, name] })
+    names = Command.sorted(names)
+    paths: Arrays.map(names, (name) => { upstreamPath + "/" + name })
+    digests: programs.digests(null, paths)
+    checksums: ""
+    inputRecords: []
+    licenseRecords: []
+    index: 0
+    for(name in names) {
+        digest: digests[index]
+        checksums = checksums + digest + "  " + name + "\n"
+        pairs: [["path", name], ["sha256", digest]]
+        if(inputs.containsKey(name)) {
+            inputRecords = [...inputRecords, recordNode([...pairs, ...inputs[name]])]
+        } else {
+            require(
+                Text.trim(files.read(paths[index])) != "",
+                "empty upstream license: " + name
+            )
+            licenseRecords = [...licenseRecords, recordNode([...pairs, ...licenses[name]])]
+        }
+        index = index + 1
+    }
+    sources: Arrays.map(generated, (path) => { JSON.string(path) })
+    provenance: JSON.object(
+        "inputs", JSON.array(...inputRecords),
+        "licenses", JSON.array(...licenseRecords),
+        "commonmark_examples", numberNodes(numbersFrom(1, commonMarkCount)),
+        "gfm_examples", numberNodes(gfmNumbers),
+        "entity_count", JSON.number(entityCount, 0),
+        "compatibility_differences", JSON.array(),
+        "generated_sources", JSON.array(...sources)
+    )
+    [
+        { path: upstreamPath + "/PROVENANCE.json"; text: Json.indented(provenance) + "\n" },
+        { path: upstreamPath + "/SHA256SUMS"; text: checksums }
+    ]
+}
+
+// Answers the manifest with the rows of `generated` where the previous ones were.
+// Later rows of other libraries must not make the projection stale.
+manifestText: (text, generated) => {
+    suites: Arrays.filter(generated, (path) => { Text.startsWith(path, suitePath + "/") })
+    rows: Arrays.map(suites, (path) => {
+        Text.slice(path, conformancePath.size(), path.size()) + "\tsuite-native\t-"
+    })
+    isOwned: (line) => {
+        result: false
+        if(Text.startsWith(line, suitePrefix)) {
+            parts: Text.split(Text.split(line, "\t")[0], "/")
+            name: parts[parts.size() - 1]
+            result = Arrays.any(generatedPrefixes, (prefix) => { Text.startsWith(name, prefix) })
+        }
+        result
+    }
+    lines: Projection.collector()
+    isPlaced: false
+    place: () => {
+        if(!isPlaced) {
+            for(row in rows) {
+                lines.add(row)
+            }
+            isPlaced = true
+        }
+    }
+    for(line in Text.lines(text)) {
+        if(isOwned(line)) {
+            place()
+        } else {
+            lines.add(line)
+        }
+    }
+    place()
+    Text.join(lines.toArray(), "\n") + "\n"
+}
+
+// Answers the generated files, each with `path` and `text`.
+project: (files, programs) => {
+    names: []
+    inputs.each((name, members) => { names = [...names, name] })
+    licenses.each((name, members) => { names = [...names, name] })
+    missing: Arrays.filter(names, (name) => {
+        files.kind(upstreamPath + "/" + name) != "regular"
+    })
+    require(
+        missing.size() == 0,
+        "missing retained inputs/licenses:\n" + Text.join(Arrays.map(missing, (name) => {
+            upstreamPath + "/" + name
+        }), "\n")
+    )
+    read: (name) => { files.read(upstreamPath + "/" + name) }
+
+    ranges: categories(files.readBytes(upstreamPath + "/" + unicodeDataName))
+    folds: folding(read(caseFoldingName))
+    characters: entities(read(entitiesName))
+    require(
+        Projection.blobs(programs, [upstreamPath + "/" + cmarkName])[0] == cmarkBlob,
+        "cmark entities.inc does not match pinned Git blob"
+    )
+    requireCmarkEntities(files.readBytes(upstreamPath + "/" + cmarkName), characters)
+    commonMark: commonMarkExamples(read(commonMarkName))
+    gfm: gfmExamples(read(gfmName))
+
+    keys: []
+    characters.each((key, value) => { keys = [...keys, key] })
+    keys = Command.sorted(keys)
+    packedText: (text) => {
+        values: Projection.codes(text)
+        [values.size(), ...values]
+    }
+    entityTable: {
+        packed: Arrays.flatMap(keys, (key) => {
+            [...packedText(key), ...packedText(characters[key])]
+        })
+        count: keys.size()
+    }
+
+    modules: [
+        {
+            path: dataPath + "/UnicodeCategories.protos"
+            text: tableSource(
+                [
+                    { name: "spaces"; table: ranges.spaces },
+                    { name: "punctuation"; table: ranges.punctuation }
+                ],
+                "Unicode Character Database 17.0.0; Unicode License V3.", false, false
+            )
+        },
+        {
+            path: dataPath + "/UnicodeCaseFolding.protos"
+            text: tableSource(
+                [{ name: "entries"; table: folds }],
+                "Unicode full default case folding 17.0.0; Unicode License V3.", false, true
+            )
+        },
+        {
+            path: dataPath + "/NamedEntities.protos"
+            text: tableSource(
+                [{ name: "entries"; table: entityTable }],
+                "WHATWG named references; retained WHATWG attribution applies. " +
+                    "Independently compared with pinned cmark.",
+                true, true
+            )
+        },
+        ...suiteModules(
+            commonMark, "CommonMark", "commonmark-0.31.2",
+            "CommonMark 0.31.2 examples, CC BY-SA 4.0.", true
+        ),
+        ...suiteModules(
+            gfm, "GFM", "commonmark-0.31.2-gfm-extensions",
+            "Published GFM 0.29 extension examples, CC BY-SA 4.0.", false
+        ),
+        ...entityModules(keys, characters)
+    ]
+    generated: Command.sortedPaths(Arrays.map(modules, (module) => { module.path }))
+    [
+        ...modules,
+        ...identityFiles(files, programs, generated),
+        { path: manifestPath; text: manifestText(files.read(manifestPath), generated) }
+    ]
+}
+
+Command.run(
+    process,
+    name: "markdown-data-projection",
+    help: "Derive the Markdown tables and conformance suite from the retained upstream files",
+    options: [],
+    positionals: [Command.positional("mode", "generate or check")],
+    body: (command, values) => {
+        mode: values["mode"]
+        if(!Arrays.contains(["generate", "check"], mode)) {
+            command.usageError()
+        } else {
+            Failures.Failure.handle(
+                () => {
+                    files: HostFiles.open(hostPaths)
+                    outputs: project(files, Programs.open(execution, process))
+                    if(mode == "generate") {
+                        for(output in outputs) {
+                            files.write(output.path, output.text)
+                        }
+                    } else {
+                        stale: Arrays.filter(outputs, (output) => {
+                            !Projection.isCurrent(files, output.path, output.text)
+                        })
+                        paths: Arrays.map(stale, (output) => { output.path })
+                        require(
+                            stale.size() == 0,
+                            "stale generated files:\n" + Text.join(paths, "\n")
+                        )
+                    }
+                },
+                (failure) => {
+                    command.error(failure.message)
+                    command.exit(1)
+                }
+            )
+        }
+    }
+)

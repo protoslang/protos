@@ -1,0 +1,273 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! The platform that an ELF program needs, like the module dist/native_elf.py. It
+//! uses `file`, `readelf` and `ldd`.
+
+Arrays: import("std:collections/array")
+Text: import("std:text")
+
+Command: import("../common/Command.protos")
+Texts: import("../common/Texts.protos")
+Versions: import("../common/Versions.protos")
+
+wordScalars: Texts.setOf("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_")
+tokenScalars: Texts.setOf("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.+-")
+
+// Answers the parts of `text` between white space.
+words: (text) => {
+    Arrays.filter(Text.split(Text.join(Text.split(text, "\t"), " "), " "), (word) => {
+        word != ""
+    })
+}
+
+// Answers the sorted Strings without duplicates.
+distinct: (texts) => {
+    result: []
+    Texts.setOf(texts).each((text, value) => { result = [...result, text] })
+    Command.sorted(result)
+}
+
+// Answers the Array of the numbers of a version, or null.
+numbersOf: (version) => {
+    numbers: Arrays.map(Text.split(version, "."), Command.integer)
+    if((numbers.size() < 2) || Arrays.contains(numbers, null)) {
+        numbers = null
+    }
+    numbers
+}
+
+// Answers the scalars at the start of `text` that can be in a symbol version.
+tokenAtStart: (text) => {
+    size: 0
+    while((size < text.size()) && tokenScalars.containsKey(text[size])) {
+        size = size + 1
+    }
+    Text.slice(text, 0, size)
+}
+
+// Answers the numeric GLIBC versions in order.
+glibcVersions: (text, require) => {
+    found: Map()
+    parts: Text.split(text, "GLIBC_")
+    index: 1
+    while(index < parts.size()) {
+        before: parts[index - 1]
+        startsWord: (before == "") || !wordScalars.containsKey(before[before.size() - 1])
+        // The parts between two adjacent marks are empty.
+        if((before == "") && (index > 1)) {
+            startsWord = false
+        }
+        if(startsWord) {
+            token: tokenAtStart(parts[index])
+            // Namespaces such as GLIBC_PRIVATE are not requirements.
+            if((token != "") && (Text.indexOf("0123456789", token[0]) !== null)) {
+                found[token] = true
+            }
+        }
+        index = index + 1
+    }
+    versions: []
+    found.each((version, value) => {
+        numbers: numbersOf(version)
+        require(
+            numbers !== null,
+            "malformed GLIBC symbol-version evidence: " + Texts.quoted("GLIBC_" + version)
+        )
+        versions = [...versions, { text: version; numbers: numbers }]
+    })
+    require(
+        versions.size() > 0,
+        "ELF version-info contains no observable GLIBC symbol requirements"
+    )
+    Arrays.sort(versions, (left, right) => {
+        Versions.numbersPrecede(left.numbers, right.numbers, -1)
+    })
+}
+
+// Answers the texts between each `opening` in `text` and the next `]`.
+enclosedTexts: (text, opening) => {
+    result: []
+    for(part in Arrays.drop(Text.split(text, opening), 1)) {
+        pieces: Text.splitFirst(part, "]")
+        if((pieces !== null) && (pieces[0] != "")) {
+            result = [...result, pieces[0]]
+        }
+    }
+    result
+}
+
+interpreterOf: (headers, require) => {
+    found: enclosedTexts(headers, "[Requesting program interpreter:")
+    require(
+        found.size() == 1,
+        "expected exactly one ELF interpreter, found " + Text.decimal(found.size())
+    )
+    interpreter: Text.trim(found[0])
+    require(
+        Text.startsWith(interpreter, "/"),
+        "ELF interpreter is not an absolute path: " + Texts.quoted(interpreter)
+    )
+    interpreter
+}
+
+neededLibraries: (dynamic, require) => {
+    lines: Arrays.filter(Text.lines(dynamic), (line) => { Text.indexOf(line, "(NEEDED)") !== null })
+    needed: distinct(enclosedTexts(Text.join(lines, "\n"), "Shared library: ["))
+    require(needed.size() > 0, "ELF dynamic section exposes no DT_NEEDED entries")
+    for(library in needed) {
+        require(
+            (Text.indexOf(library, "/") === null) && (Text.trim(library) != ""),
+            "malformed DT_NEEDED library identity: " + Texts.quoted(library)
+        )
+    }
+    needed
+}
+
+// Checks that `ldd` finds every library of `needed`.
+requireResolved: (text, needed, require) => {
+    resolved: Map()
+    unresolved: []
+    for(raw in Text.lines(text)) {
+        line: Text.trim(raw)
+        if((line != "") && !Text.startsWith(line, "linux-vdso")) {
+            parts: Text.splitFirst(line, "=>")
+            if(parts === null) {
+                name: words(line)[0]
+                if(Text.startsWith(name, "/")) {
+                    components: Text.split(name, "/")
+                    resolved[components[components.size() - 1]] = true
+                }
+            } else {
+                name: Text.trim(parts[0])
+                target: words(parts[1])
+                isMissing: Text.indexOf(parts[1], "not found") !== null
+                require(
+                    (target.size() > 0) && (isMissing || (target[0] != "not")),
+                    "malformed ldd unresolved-library evidence: " + line
+                )
+                if(isMissing) {
+                    unresolved = [...unresolved, name]
+                } else {
+                    resolved[name] = true
+                }
+            }
+        }
+    }
+    require(
+        unresolved.size() == 0,
+        "unresolved Native shared libraries: " + Text.join(distinct(unresolved), ",")
+    )
+    missing: Arrays.filter(needed, (library) => { !resolved.containsKey(library) })
+    require(
+        missing.size() == 0,
+        "ldd closure does not resolve every DT_NEEDED entry: " + Text.join(missing, ",")
+    )
+}
+
+instructionSets: (notes) => {
+    found: []
+    for(line in Text.lines(notes)) {
+        for(part in Arrays.drop(Text.split(line, "x86 ISA needed:"), 1)) {
+            if(Text.trim(part) != "") {
+                found = [...found, Text.trim(part)]
+            }
+        }
+    }
+    result: "not-recorded"
+    if(found.size() > 0) {
+        result = Text.join(distinct(found), ",")
+    }
+    result
+}
+
+requireMachine: (header, require) => {
+    machine: "<missing>"
+    for(line in Text.lines(header)) {
+        trimmed: Text.trim(line)
+        if(Text.startsWith(trimmed, "Machine:") && (machine == "<missing>")) {
+            machine = Text.trim(Text.slice(trimmed, 8, trimmed.size()))
+        }
+    }
+    require(
+        machine == "Advanced Micro Devices X86-64",
+        "ELF machine is not x86_64: " + machine
+    )
+}
+
+/// Answers a Map with the names that RUNTIME.txt uses. It fails with `require`
+/// unless the program `path` runs on Linux x86-64 with a glibc of at most the
+/// version `newestGlibc`.
+inspect: (programs, files, path, newestGlibc, require) => {
+    binary: files.resolve(path)
+    require(files.kind(binary) == "regular", "Native executable is missing: " + binary)
+    outputOf: (program, options) => {
+        arguments: [...options, binary]
+        result: Error.handle(
+            () => { programs.run(program, arguments, null) },
+            (error) => { null }
+        )
+        require(result !== null, "required ELF inspection tool is unavailable: " + program)
+        require(
+            result.code == 0,
+            "ELF inspection command failed: " + Text.join([program, ...arguments], " ") +
+                "\nstderr:\n" + Text.trim(result.errors.text())
+        )
+        result.output.text()
+    }
+    readelf: (part) => { outputOf("readelf", [part, "--wide"]) }
+
+    shown: Text.join(words(Text.join(Text.lines(outputOf("file", ["-b"])), " ")), " ")
+    has: (part) => { Text.indexOf(shown, part) !== null }
+    require(has("ELF"), "Native executable is not ELF: " + shown)
+    require(has("x86-64"), "Native ELF is not x86-64: " + shown)
+    require(has("dynamically linked"), "Native ELF is not dynamically linked: " + shown)
+
+    requireMachine(readelf("--file-header"), require)
+    interpreter: interpreterOf(readelf("--program-headers"), require)
+    needed: neededLibraries(readelf("--dynamic"), require)
+    require(
+        Arrays.contains(needed, "libc.so.6"),
+        "Native ELF DT_NEEDED does not identify glibc libc.so.6"
+    )
+    versions: glibcVersions(readelf("--version-info"), require)
+    newest: versions[versions.size() - 1]
+    require(
+        !Versions.numbersPrecede(numbersOf(newestGlibc), newest.numbers, 0),
+        "observed GLIBC requirement exceeds selected public policy: " + newest.text + " > " +
+            newestGlibc
+    )
+    requireResolved(outputOf("ldd", []), needed, require)
+    isa: instructionSets(readelf("--notes"))
+    require(
+        files.kind(files.resolve(interpreter)) == "regular",
+        "ELF interpreter is not resolved on the validation host: " + interpreter
+    )
+
+    values: Map()
+    values["target_os"] = "linux"
+    values["target_arch"] = "x86_64"
+    values["linkage"] = "dynamic"
+    values["libc_family"] = "glibc"
+    values["elf_interpreter"] = interpreter
+    values["dt_needed"] = Text.join(needed, ",")
+    values["shared_library_closure"] = values["dt_needed"]
+    values["glibc_symbol_versions"] =
+        Text.join(Arrays.map(versions, (version) => { version.text }), ",")
+    values["libc_abi_observed_max"] = newest.text
+    values["post_link_cpu_isa_evidence"] = isa
+    values["binary_file_description"] = shown
+    values
+}

@@ -1,0 +1,366 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! The release notes, manifest and checksum of one portable archive, and what
+//! they share with those of several archives.
+
+Arrays: import("std:collections/array")
+Text: import("std:text")
+
+Archives: import("./ReleaseArchives.protos")
+Failures: import("../common/Failures.protos")
+Texts: import("../common/Texts.protos")
+Versions: import("../common/Versions.protos")
+
+manifestName: "RELEASE_MANIFEST.txt"
+notesName: "RELEASE_NOTES.md"
+requirePreparation: Archives.requireMetadata
+requireVerification: Failures.checker("release envelope verification failed: ")
+
+preRelease: "This GitHub Release is a **pre-release**"
+capabilitiesTitle: "## Important capabilities"
+limitationsTitle: "## Important limitations"
+downloadTitle: "## Download and verification"
+
+/// Answers the text of `lines`, each with its end.
+textOf: (lines) => { Text.join(lines, "\n") + "\n" }
+
+/// Answers a list item that shows `value` as code.
+item: (label, value) => { "- " + label + ": `" + value + "`" }
+
+/// Answers the items that identify a release.
+identityItems: (source, specification) => {
+    [
+        item("Release version", source["release_version"]),
+        item("Git tag", source["release_tag"]),
+        item("Candidate source revision", source["source_revision"]),
+        item("Development baseline revision", source["release_baseline_revision"]),
+        item("Development baseline version", source["release_baseline_version"]),
+        item("Core specification revision", specification),
+        item("Source repository", source["source_repository"])
+    ]
+}
+
+/// Answers the first lines of the notes.
+headingLines: (source, specification) => {
+    [
+        "# Protos " + source["release_version"],
+        "",
+        preRelease + " of the Protos reference implementation.",
+        "",
+        "## Identity",
+        "",
+        ...identityItems(source, specification)
+    ]
+}
+
+/// Answers the lines of the notes with the claims, up to the download title.
+claimLines: (capabilities, limitations) => {
+    items: (claims) => { Arrays.map(claims, (claim) => { "- " + claim }) }
+    [
+        "",
+        capabilitiesTitle,
+        "",
+        ...items(capabilities),
+        "",
+        limitationsTitle,
+        "",
+        ...items(limitations),
+        "",
+        downloadTitle,
+        ""
+    ]
+}
+
+/// Answers the manifest rows that identify a release, as pairs.
+identityRows: (source) => {
+    [
+        ["release_version", source["release_version"]],
+        ["release_tag", source["release_tag"]],
+        ["prerelease", "true"],
+        ["source_repository", source["source_repository"]],
+        ["source_revision", source["source_revision"]],
+        ["release_baseline_revision", source["release_baseline_revision"]],
+        ["release_baseline_version", source["release_baseline_version"]]
+    ]
+}
+
+/// Answers the text of the manifest with `rows`.
+manifestText: (rows) => { textOf(Arrays.map(rows, (row) => { row[0] + "=" + row[1] })) }
+
+/// Fails unless the Map `manifest` has the value of each of `rows`.
+requireRows: (manifest, rows, require) => {
+    for(row in rows) {
+        actual: Texts.valueOf(manifest, row[0])
+        require(
+            actual == row[1],
+            "manifest " + row[0] + " mismatch: " + Texts.mismatch(actual, row[1])
+        )
+    }
+}
+
+/// Answers the text of the external checksum file of an archive.
+checksumText: (digest, name) => { digest + "  " + name + "\n" }
+
+// Answers `text` with one space for each run of white space.
+collapsed: (text) => {
+    words: []
+    word: ""
+    for(scalar in text + " ") {
+        if(Text.trim(scalar) == "") {
+            if(word != "") {
+                words = [...words, word]
+            }
+            word = ""
+        } else {
+            word = word + scalar
+        }
+    }
+    Text.join(words, " ")
+}
+
+/// Answers the different claims without superfluous white space.
+normalizeClaims: (values, label) => {
+    claims: []
+    for(value in values) {
+        claim: collapsed(value)
+        requirePreparation(claim != "", label + " must not be empty")
+        requirePreparation(
+            (Text.indexOf(value, "\n") === null) && (Text.indexOf(value, "\r") === null),
+            label + " must be a single logical line"
+        )
+        if(!Arrays.contains(claims, claim)) {
+            claims = [...claims, claim]
+        }
+    }
+    requirePreparation(claims.size() > 0, "at least one " + label + " is required")
+    claims
+}
+
+/// Fails unless `notes` has all `fragments` and claims of both kinds.
+requireNotes: (notes, fragments, require) => {
+    for(fragment in fragments) {
+        require(
+            Text.indexOf(notes, fragment) !== null,
+            "release notes identity/structure mismatch: " + Texts.quoted(fragment)
+        )
+    }
+    requireClaim: (title, nextTitle, kind) => {
+        section: Text.split(Text.splitFirst(notes, title)[1], nextTitle)[0]
+        require(
+            Arrays.any(Text.lines(section), (line) => { Text.startsWith(line, "- ") }),
+            "release notes contain no explicit " + kind + " claim"
+        )
+    }
+    requireClaim(capabilitiesTitle, limitationsTitle, "capability")
+    requireClaim(limitationsTitle, downloadTitle, "limitation")
+}
+
+/// Fails unless the names of the files in `directory` are exactly `names`.
+requireFileSet: (files, directory, names, require) => {
+    found: Arrays.filter(files.entries(directory), (entry) => { entry.kind == "regular" })
+    Texts.requireSameSet(
+        Texts.setOf(Arrays.map(found, (entry) => { entry.name })),
+        Texts.setOf(names),
+        require,
+        "release envelope file set mismatch"
+    )
+}
+
+runtimeItems: (runtime) => {
+    [
+        item("Java distribution", runtime["java_distribution"]),
+        item("Java feature", runtime["java_feature"]),
+        item("Truffle runtime", runtime["truffle_runtime_version"]),
+        item("Expected optimizing runtime", runtime["optimizing_runtime"])
+    ]
+}
+
+archiveItems: (name, digest) => {
+    [
+        item("Portable archive", name),
+        item("SHA-256", digest),
+        item("External checksum", name + ".sha256")
+    ]
+}
+
+notesText: (asset, digest, specification, capabilities, limitations) => {
+    textOf([
+        ...headingLines(asset.source, specification),
+        "",
+        "## Supported runtime",
+        "",
+        ...runtimeItems(asset.runtime),
+        "",
+        "The current portable bundle does not include the JDK. Runtime support is limited",
+        "to the declared DIST001 runtime contract; the Java bytecode target alone is not",
+        "a broader support claim.",
+        ...claimLines(capabilities, limitations),
+        ...archiveItems(asset.name, digest),
+        "",
+        "After downloading the ZIP and checksum into the same directory:",
+        "",
+        "```sh",
+        "sha256sum -c " + asset.name + ".sha256",
+        "```",
+        "",
+        "The bundle itself also contains `SOURCE.txt`, `RUNTIME.txt`, `DEPENDENCIES.txt`,",
+        "`LICENSE.TXT`, and internal `SHA256SUMS` metadata."
+    ])
+}
+
+// Answers the rows before and after the specification revision.
+manifestRows: (asset, digest, checksumDigest, notesDigest) => {
+    runtime: asset.runtime
+    {
+        first: [
+            ["release_envelope_format", "protos-public-prerelease-envelope-v1"],
+            ...identityRows(asset.source)
+        ]
+        last: [
+            ["java_distribution", runtime["java_distribution"]],
+            ["java_feature", runtime["java_feature"]],
+            ["truffle_runtime_version", runtime["truffle_runtime_version"]],
+            ["optimizing_runtime", runtime["optimizing_runtime"]],
+            ["portable_archive", asset.name],
+            ["portable_archive_sha256", digest],
+            ["portable_checksum", asset.name + ".sha256"],
+            ["portable_checksum_sha256", checksumDigest],
+            ["release_notes", notesName],
+            ["release_notes_sha256", notesDigest]
+        ]
+    }
+}
+
+/// Answers the operations on the metadata of one portable archive. `programs` and
+/// `files` are the answers of the modules Programs and HostFiles, and `print`
+/// writes one line.
+///
+/// - `prepare(archive, specification, capabilities, limitations, directory)`
+///   writes the three files.
+/// - `verify(archive, directory)` checks them.
+open: (programs, files, print) => {
+    archives: Archives.open(programs, files)
+
+    readPortable: (path, require) => {
+        archive: archives.inspect(files.resolve(path), require)
+        requirePreparation(
+            archive.rootCount == 1,
+            "candidate archive must contain exactly one top-level root"
+        )
+        requirePreparation(
+            Arrays.contains(archive.members, archive.root + "/SOURCE.txt") &&
+                Arrays.contains(archive.members, archive.root + "/RUNTIME.txt"),
+            "candidate archive is missing SOURCE.txt or RUNTIME.txt"
+        )
+        asset: archives.read(archive)
+        Archives.requirePortable(asset)
+        asset
+    }
+
+    prepare: (path, specification, capabilityValues, limitationValues, directoryPath) => {
+        asset: readPortable(path, requirePreparation)
+        requirePreparation(
+            Versions.specificationRevision.fullMatch(specification) !== null,
+            "spec revision must be canonical numeric X.Y.Z"
+        )
+        capabilities: normalizeClaims(capabilityValues, "capability")
+        limitations: normalizeClaims(limitationValues, "limitation")
+        directory: files.resolve(directoryPath)
+        digest: programs.digest(asset.path)
+        checksum: checksumText(digest, asset.name)
+        notes: notesText(asset, digest, specification, capabilities, limitations)
+        rows: manifestRows(
+            asset,
+            digest,
+            Archives.digest(Encoding.UTF8.encode(checksum)),
+            Archives.digest(Encoding.UTF8.encode(notes))
+        )
+        notesPath: directory + "/" + notesName
+        manifestPath: directory + "/" + manifestName
+        files.write(directory + "/" + asset.name + ".sha256", checksum)
+        files.write(notesPath, notes)
+        files.write(manifestPath, manifestText([
+            ...rows.first, ["specification_revision", specification], ...rows.last
+        ]))
+
+        print("RELEASE_ENVELOPE_IDENTITY_CHECK: PASS")
+        print("RELEASE_ENVELOPE_RUNTIME_CHECK: PASS")
+        print("RELEASE_ENVELOPE_CLAIMS_CHECK: PASS")
+        print("RELEASE_ENVELOPE_CHECKSUM_CHECK: PASS sha256=" + digest)
+        print("RELEASE_ENVELOPE_NOTES: " + notesPath)
+        print("RELEASE_ENVELOPE_MANIFEST: " + manifestPath)
+        print("RELEASE_METADATA_PREPARE: PASS")
+    }
+
+    verify: (path, directoryPath) => {
+        asset: readPortable(path, requirePreparation)
+        directory: files.resolve(directoryPath)
+        checksumName: asset.name + ".sha256"
+        for(name in [manifestName, notesName, checksumName]) {
+            requireVerification(
+                files.kind(directory + "/" + name) == "regular",
+                "required envelope file is missing: " + name
+            )
+        }
+        requireFileSet(
+            files, directory, [manifestName, notesName, checksumName], requireVerification
+        )
+        manifest: Archives.parseKeyValues(files.read(directory + "/" + manifestName), manifestName)
+        digest: programs.digest(asset.path)
+        checksumDigest: Archives.digest(files.readBytes(directory + "/" + checksumName))
+        notesDigest: Archives.digest(files.readBytes(directory + "/" + notesName))
+        rows: manifestRows(asset, digest, checksumDigest, notesDigest)
+        known: [...rows.first, ...rows.last]
+        Texts.requireSameSet(
+            manifest,
+            Texts.setOf(["specification_revision", ...Arrays.map(known, (row) => { row[0] })]),
+            requireVerification,
+            "manifest key set mismatch"
+        )
+        requireRows(manifest, known, requireVerification)
+        specification: manifest["specification_revision"]
+        requireVerification(
+            Versions.publicVersion.fullMatch(specification) !== null,
+            "manifest specification_revision is not canonical numeric X.Y.Z"
+        )
+        requireVerification(
+            files.read(directory + "/" + checksumName) == checksumText(digest, asset.name),
+            "portable external checksum content mismatch"
+        )
+        fragments: [
+            "# Protos " + asset.source["release_version"],
+            preRelease,
+            ...identityItems(asset.source, specification),
+            ...runtimeItems(asset.runtime),
+            capabilitiesTitle,
+            limitationsTitle,
+            downloadTitle,
+            ...archiveItems(asset.name, digest),
+            "sha256sum -c " + checksumName
+        ]
+        requireNotes(files.read(directory + "/" + notesName), fragments, requireVerification)
+
+        print("RELEASE_ENVELOPE_FILESET_CHECK: PASS")
+        print("RELEASE_ENVELOPE_MANIFEST_IDENTITY_CHECK: PASS")
+        print("RELEASE_ENVELOPE_ARCHIVE_DIGEST_CHECK: PASS sha256=" + digest)
+        print("RELEASE_ENVELOPE_CHECKSUM_DIGEST_CHECK: PASS sha256=" + checksumDigest)
+        print("RELEASE_ENVELOPE_NOTES_DIGEST_CHECK: PASS sha256=" + notesDigest)
+        print("RELEASE_ENVELOPE_NOTES_IDENTITY_CHECK: PASS")
+        print("DIST001_E3C2_VERIFY: PASS")
+    }
+
+    { readPortable: readPortable; prepare: prepare; verify: verify }
+}
