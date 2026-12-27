@@ -1,1 +1,0 @@
-- **PERF097.** Launch external programs without copying the page tables of the launching process, so a launch no longer takes longer as a program uses more memory. Programs launched in their own group are created as before.
