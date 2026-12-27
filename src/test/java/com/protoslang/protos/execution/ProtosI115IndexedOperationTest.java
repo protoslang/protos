@@ -3037,7 +3037,13 @@ final class ProtosI115IndexedOperationTest {
                         }
                         found
                     }
-                    run: () => { descents([%s]) }
+                    swap: (a) => {
+                        temporary: a[0]
+                        a[0] = a[1]
+                        a[1] = temporary
+                        a
+                    }
+                    run: () => { descents(swap(swap([%s]))) }
                     mixed: () => { descents([2, 1.5, 9223372036854775808, 1]) }
                     """.formatted(elements);
             try (ProtosStandaloneHostedSession session = open(source)) {
@@ -3048,6 +3054,14 @@ final class ProtosI115IndexedOperationTest {
                 String kind = elements.contains(".") ? "DD" : "LL";
                 assertTrue(names.stream().anyMatch(name -> name.startsWith("c.RichCompareGt$" + kind)),
                         "the comparison of indexed elements is generic: " + names);
+                for (String function : List.of("descents", "swap")) {
+                    List<String> emitted = names(root(session, function));
+                    for (int at = 0; at + 1 < emitted.size(); at++) {
+                        assertFalse(isIndexedOperation(emitted.get(at))
+                                        && emitted.get(at + 1).startsWith("c.MaterializePrimitiveNumericCarrier"),
+                                function + " normalizes an indexed value outside its operation: " + emitted);
+                    }
+                }
                 assertEquals(2L, call(session, "mixed"));
                 assertEquals(1L, call(session, "run"));
             }
