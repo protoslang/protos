@@ -24,14 +24,23 @@ dense: 0
 explicit: 1
 composite: 2
 
+// Every leaf has its scalars; an explicit one also has their origin records.
 // A composite store remembers the last located descriptor and its absolute
-// bounds. The memo belongs to the store, which belongs to one invocation.
-leaf: (form, scalars, columns, lines, data) => {
-    { form: form; scalars: scalars; columns: columns; lines: lines; data: data; fragments: null; ends: null
-      cached: -1; cachedBegin: 0; cachedEnd: 0; original: null }
+// bounds, and a dense one the last position that place() answered. These
+// memos belong to the store, which belongs to one invocation.
+leaf: (form, scalars, data) => {
+    { form: form; scalars: scalars; data: data; fragments: null; ends: null
+      cached: -1; cachedBegin: 0; cachedEnd: 0; original: null
+      placed: 0; column: 0; lineStart: 0 }
 }
 
-fromEntries: (data) => { { store: leaf(explicit, null, null, null, data); begin: 0; end: data.size() } }
+fromEntries: (data) => {
+    count: data.size()
+    scalars: Builders.sized(count, 0)
+    i: 0
+    while(i < count) { scalars[i] = data[i].scalar; i = i + 1 }
+    { store: leaf(explicit, scalars, data); begin: 0; end: count }
+}
 empty: () => { fromEntries([]) }
 size: (subject) => { subject.end - subject.begin }
 
@@ -69,14 +78,34 @@ locate: (store, position) => {
     low
 }
 
+// Set column and lineStart of a dense store to those of a position. Few
+// positions are ever asked for. The scan resumes at the last answer when that
+// is on the same line, so questions that advance along a line stay linear.
+place: (store, position) => {
+    scalars: store.scalars
+    known: store.placed
+    if(position < known) { known = -1 }
+    p: position
+    while((p > 0) && (p != known) && (scalars[p - 1] != 10) && (scalars[p - 1] != 13)) { p = p - 1 }
+    column: 0
+    if(p == known) { column = store.column } else { store.lineStart = p }
+    while(p < position) {
+        if(scalars[p] == 9) { column = column + 4 - column % 4 } else { column = column + 1 }
+        p = p + 1
+    }
+    store.placed = position
+    store.column = column
+    store
+}
+
 // Field selectors: 0 scalar, 1 start, 2 end, 3 column, 4 lineStart, 5 fresh.
 leafField: (store, position, field) => {
     if(store.form == dense) {
         if(field == 0) { ^store.scalars[position] }
         if(field == 1) { ^position }
         if(field == 2) { ^(position + 1) }
-        if(field == 3) { ^store.columns[position] }
-        if(field == 4) { ^store.lines[position] }
+        if(field == 3) { ^place(store, position).column }
+        if(field == 4) { ^place(store, position).lineStart }
         ^true
     }
     origin: store.data[position]
@@ -113,7 +142,8 @@ fresh: (subject, index) => {
 
 leafEntry: (store, position) => {
     if(store.form == dense) {
-        ^{ scalar: store.scalars[position]; start: position; end: position + 1; column: store.columns[position]; lineStart: store.lines[position] }
+        place(store, position)
+        ^{ scalar: store.scalars[position]; start: position; end: position + 1; column: store.column; lineStart: store.lineStart }
     }
     store.data[position]
 }
@@ -201,7 +231,7 @@ finishDescriptors: (selected) => {
         ends[k] = total
         k = k + 1
     }
-    store: leaf(composite, null, null, null, null)
+    store: leaf(composite, null, null)
     store.fragments = descriptors
     store.ends = ends
     { store: store; begin: 0; end: total }
@@ -210,80 +240,74 @@ finishDescriptors: (selected) => {
 scan: (text) => { decode(text, false).subject }
 prepare: (text) => { decode(text, true) }
 
+// ASCII octets that decoding copies unchanged: all but NUL, LF and CR. Longer
+// UTF-8 sequences begin at 128.
+plain: Builders.sized(256, false)
+octet: 1
+while(octet < 128) { plain[octet] = (octet != 10) && (octet != 13); octet = octet + 1 }
+plain.freeze()
+
 // Both entry points share decoding; only parse preparation constructs lines.
 decode: (text, physical) => {
     count: text.size()
     bytes: Encoding.UTF8.encode(text)
     limit: bytes.size()
+    // The sentinel ends the run of plain octets at the end of the text.
+    bytes.add(0)
     scalars: Builders.sized(count, 0)
-    columns: Builders.sized(count, 0)
-    lines: Builders.sized(count, 0)
-    store: leaf(dense, scalars, columns, lines, null)
+    store: leaf(dense, scalars, null)
     subject: { store: store; begin: 0; end: count }
     output: null
     if(physical) { output = Builders.array() }
     replaced: false
-    pending: -1
     start: 0
     i: 0
     offset: 0
-    column: 0
-    lineStart: 0
     while(i < limit) {
         value: bytes[i]
-        if(value < 128) {
+        while(plain[value]) {
+            scalars[offset] = value
+            offset = offset + 1
             i = i + 1
-        } else {
-            if(value < 224) {
-                value = (value - 192) * 64 + bytes[i + 1] - 128
-                i = i + 2
-            } else {
-                if(value < 240) {
-                    value = ((value - 224) * 64 + bytes[i + 1] - 128) * 64 + bytes[i + 2] - 128
-                    i = i + 3
+            value = bytes[i]
+        }
+        if(i < limit) {
+            i = i + 1
+            if(value >= 128) {
+                if(value < 224) {
+                    value = (value - 192) * 64 + bytes[i] - 128
+                    i = i + 1
                 } else {
-                    value = (((value - 240) * 64 + bytes[i + 1] - 128) * 64 + bytes[i + 2] - 128) * 64 + bytes[i + 3] - 128
-                    i = i + 4
+                    if(value < 240) {
+                        value = ((value - 224) * 64 + bytes[i] - 128) * 64 + bytes[i + 1] - 128
+                        i = i + 2
+                    } else {
+                        value = (((value - 240) * 64 + bytes[i] - 128) * 64 + bytes[i + 1] - 128) * 64 + bytes[i + 2] - 128
+                        i = i + 3
+                    }
                 }
             }
-        }
-        if(value == 0) { value = 65533; replaced = true }
-        scalars[offset] = value
-        columns[offset] = column
-        lines[offset] = lineStart
-        if(physical) {
-            if(pending >= 0) {
-                next: offset
-                if(value == 10) { next = next + 1 }
-                physicalLine(output, subject, start, pending, next, false)
-                start = next
-                pending = -1
+            if(value == 0) { value = 65533; replaced = true }
+            scalars[offset] = value
+            offset = offset + 1
+            if((value == 10) || (value == 13)) {
+                stop: offset - 1
+                // CR LF is one terminator.
+                if((value == 13) && (i < limit) && (bytes[i] == 10)) {
+                    scalars[offset] = 10
+                    offset = offset + 1
+                    i = i + 1
+                }
+                if(physical) { physicalLine(output, subject, start, stop, offset, value == 10) }
+                start = offset
             }
-            if(value == 13) { pending = offset }
-            if((value == 10) && (start <= offset)) {
-                physicalLine(output, subject, start, offset, offset + 1, true)
-                start = offset + 1
-            }
-        }
-        offset = offset + 1
-        if((value == 10) || (value == 13)) {
-            column = 0
-            lineStart = offset
-        } else {
-            if(value == 9) { column = column + 4 - column % 4 } else { column = column + 1 }
         }
     }
     if(replaced === false) { store.original = text }
     preparedLines: null
     if(physical) {
-        if(pending >= 0) {
-            physicalLine(output, subject, start, pending, count, false)
-            start = count
-        }
         if(start < count) {
-            lineOffset: lines[start]
-            lineRange: slice(subject, start, count)
-            Builders.push(output, { start: lineOffset; end: count; next: count; terminator: null; terminatorRange: null; subject: lineRange })
+            Builders.push(output, { start: start; end: count; next: count; terminator: null; subject: slice(subject, start, count) })
         }
         preparedLines = Builders.finish(output)
     }
@@ -291,27 +315,25 @@ decode: (text, physical) => {
 }
 
 // rawLF is established from the original decoding event, never inferred
-// from the normalized terminator scalar or a container-stripped subject.
+// from the normalized terminator scalar or a container-stripped subject. A raw
+// LF is its own range; any other terminator has a synthetic record.
 physicalLine: (output, subject, start, stop, next, rawLF) => {
-    store: subject.store
-    lineOffset: store.lines[start]
     lineRange: slice(subject, start, stop)
-    terminatorColumn: store.columns[stop]
-    terminatorLine: store.lines[stop]
-    terminator: { scalar: 10; start: stop; end: next; column: terminatorColumn; lineStart: terminatorLine }
-    original: null
-    if(rawLF) { original = slice(subject, stop, next) }
-    Builders.push(output, { start: lineOffset; end: stop; next: next; terminator: terminator; terminatorRange: original; subject: lineRange })
+    range: null
+    if(rawLF) { range = slice(subject, stop, next) } else {
+        place(subject.store, stop)
+        range = fromEntries([{ scalar: 10; start: stop; end: next; column: subject.store.column; lineStart: start }])
+    }
+    Builders.push(output, { start: start; end: stop; next: next; terminator: range; subject: lineRange })
 }
 
 leafAppend: (output, store, first, last) => {
+    scalars: store.scalars
     p: first
-    if(store.form == dense) {
-        scalars: store.scalars
-        while(p < last) { Builders.scalar(output, scalars[p]); p = p + 1 }
-    } else {
-        data: store.data
-        while(p < last) { Builders.scalar(output, data[p].scalar); p = p + 1 }
+    while(p < last) {
+        c: scalars[p]
+        if(c < 128) { output.add(c) } else { Builders.scalar(output, c) }
+        p = p + 1
     }
     output
 }
@@ -349,35 +371,28 @@ value: (subject, start, end) => {
     Builders.string(appendRange(Builders.text(), subject, start, end))
 }
 
-leafScalar: (store, position) => {
-    if(store.form == dense) { ^store.scalars[position] }
-    store.data[position].scalar
-}
 
 at: (subject, index) => {
     if((index < 0) || (index >= subject.end - subject.begin)) { ^(-1) }
     store: subject.store
     position: subject.begin + index
-    if(store.form == dense) { ^store.scalars[position] }
-    if(store.form == explicit) { ^store.data[position].scalar }
+    if(store.form != composite) { ^store.scalars[position] }
     k: locate(store, position)
     fragment: store.fragments[k]
-    leafScalar(fragment.store, fragment.begin + position - store.cachedBegin)
+    fragment.store.scalars[fragment.begin + position - store.cachedBegin]
 }
 
 // expected holds prepared ASCII octets. Fresh admission uses the same
 // resolved leaf interval as spelling comparison.
 leafMatches: (store, first, last, expected, offset, requireFresh) => {
+    scalars: store.scalars
     p: first
-    if(store.form == dense) {
-        scalars: store.scalars
-        while(p < last) { if(scalars[p] != expected[p - first + offset]) { ^false }; p = p + 1 }
-    } else {
-        data: store.data
+    while(p < last) { if(scalars[p] != expected[p - first + offset]) { ^false }; p = p + 1 }
+    if(requireFresh && (store.form == explicit)) {
+        p = first
         while(p < last) {
-            origin: data[p]
-            if(origin.scalar != expected[p - first + offset]) { ^false }
-            if(requireFresh && origin.hasSlot("fresh") && (origin.fresh === false)) { ^false }
+            origin: store.data[p]
+            if(origin.hasSlot("fresh") && (origin.fresh === false)) { ^false }
             p = p + 1
         }
     }
@@ -409,15 +424,11 @@ matchesAscii: (subject, index, expected, requireFresh: false) => {
 
 // First absolute leaf position in [first, last) holding value, or -1.
 leafFind: (store, first, last, value) => {
+    scalars: store.scalars
     p: first
-    if(store.form == dense) {
-        scalars: store.scalars
-        while(p < last) { if(scalars[p] == value) { ^p }; p = p + 1 }
-        ^(-1)
-    }
-    data: store.data
-    while(p < last) { if(data[p].scalar == value) { ^p }; p = p + 1 }
-    -1
+    while((p < last) && (scalars[p] != value)) { p = p + 1 }
+    if(p == last) { ^(-1) }
+    p
 }
 
 // Index of the first scalar equal to value in [start, end), or -1. Composite
@@ -426,14 +437,9 @@ find: (subject, start, end, value) => { findEither(subject, start, end, value, v
 
 leafFindEither: (store, first, last, one, two) => {
     if(one == two) { ^leafFind(store, first, last, one) }
+    scalars: store.scalars
     p: first
-    if(store.form == dense) {
-        scalars: store.scalars
-        while(p < last) { c: scalars[p]; if((c == one) || (c == two)) { ^p }; p = p + 1 }
-    } else {
-        data: store.data
-        while(p < last) { c: data[p].scalar; if((c == one) || (c == two)) { ^p }; p = p + 1 }
-    }
+    while(p < last) { c: scalars[p]; if((c == one) || (c == two)) { ^p }; p = p + 1 }
     -1
 }
 
@@ -470,15 +476,10 @@ findEither: (subject, start, end, one, two) => {
 }
 
 leafRunEnd: (store, first, last, value) => {
+    scalars: store.scalars
     p: first
-    if(store.form == dense) {
-        scalars: store.scalars
-        while(p < last) { c: scalars[p]; if(c != value) { ^p }; p = p + 1 }
-    } else {
-        data: store.data
-        while(p < last) { c: data[p].scalar; if(c != value) { ^p }; p = p + 1 }
-    }
-    last
+    while((p < last) && (scalars[p] == value)) { p = p + 1 }
+    p
 }
 
 runEnd: (subject, start, end, value) => {
@@ -513,14 +514,9 @@ runEnd: (subject, start, end, value) => {
 }
 
 leafHorizontalEnd: (store, first, last) => {
+    scalars: store.scalars
     p: first
-    if(store.form == dense) {
-        scalars: store.scalars
-        while(p < last) { c: scalars[p]; if((c != 32) && (c != 9)) { ^p }; p = p + 1 }
-    } else {
-        data: store.data
-        while(p < last) { c: data[p].scalar; if((c != 32) && (c != 9)) { ^p }; p = p + 1 }
-    }
+    while(p < last) { c: scalars[p]; if((c != 32) && (c != 9)) { ^p }; p = p + 1 }
     last
 }
 
@@ -555,67 +551,36 @@ horizontalEnd: (subject, start, end) => {
     to
 }
 
-// One state spans all descriptors of a maximal ordinary interval. Pending
-// horizontal whitespace belongs to text before syntax, but to break handling
-// before LF/EOF. skip admits the scalar of an already rejected recognizer.
-leafOrdinary: (result, subject, store, first, last, offset, special, skip, extension, one, two) => {
+// One state spans all descriptors of a maximal ordinary interval. Only the
+// scalars that attention admits are examined: special ones stop the interval,
+// and with extensions "@", "w" and "h" may announce an autolink. skip admits
+// the scalar of an already rejected recognizer.
+leafOrdinary: (result, subject, store, first, last, offset, special, attention, skip, one, two) => {
+    scalars: store.scalars
     p: first
-    if(store.form == dense) {
-        scalars: store.scalars
-        while(p < last) {
-            c: scalars[p]
+    while(p < last) {
+        c: scalars[p]
+        if((c < 128) && attention[c]) {
             index: p - offset
-            if(c == 10) { result.stopped = true; ^null }
-            horizontal: (c == 32) || (c == 9)
-            if(horizontal) {
-                if(result.pending < 0) { result.pending = index }
-            } else {
-                if((index != skip) && (c < 128) && special[c]) {
-                    result.pending = -1
-                    result.stopped = true
-                    ^null
-                }
-                result.pending = -1
+            if(special[c] && (index != skip)) {
+                result.end = index
+                result.stop = c
+                ^null
             }
-            if(extension) {
-                if(c == 64) { result.mail = true }
-                if((result.url === false) && ((c == 119) || (c == 104))) {
-                    if(matchesAscii(subject, index, one) || matchesAscii(subject, index, two)) { result.url = true }
-                }
+            if(c == 64) { result.mail = true }
+            if((result.url === false) && ((c == 119) || (c == 104))) {
+                result.url = matchesAscii(subject, index, one) || matchesAscii(subject, index, two)
             }
-            result.end = index + 1
-            p = p + 1
         }
-    } else {
-        data: store.data
-        while(p < last) {
-            c: data[p].scalar
-            index: p - offset
-            if(c == 10) { result.stopped = true; ^null }
-            horizontal: (c == 32) || (c == 9)
-            if(horizontal) {
-                if(result.pending < 0) { result.pending = index }
-            } else {
-                if((index != skip) && (c < 128) && special[c]) {
-                    result.pending = -1
-                    result.stopped = true
-                    ^null
-                }
-                result.pending = -1
-            }
-            if(extension) {
-                if(c == 64) { result.mail = true }
-                if((result.url === false) && ((c == 119) || (c == 104))) {
-                    if(matchesAscii(subject, index, one) || matchesAscii(subject, index, two)) { result.url = true }
-                }
-            }
-            result.end = index + 1
-            p = p + 1
-        }
+        p = p + 1
     }
+    result.end = last - offset
 }
-ordinary: (subject, start, special, rejected, extension, one, two) => {
-    result: { end: start; pending: -1; stopped: false; mail: false; url: false }
+// The interval from start to the next special scalar. Trailing horizontal
+// whitespace belongs to text before syntax, but to break handling before
+// LF/EOF, where end excludes it.
+ordinary: (subject, start, special, attention, rejected, one, two) => {
+    result: { end: start; stop: -1; mail: false; url: false }
     skip: -1
     if(rejected) { skip = start }
     store: subject.store
@@ -623,24 +588,24 @@ ordinary: (subject, start, special, rejected, extension, one, two) => {
     last: subject.end
     if(first >= last) { ^result }
     if(store.form != composite) {
-        leafOrdinary(result, subject, store, first, last, subject.begin, special, skip, extension, one, two)
+        leafOrdinary(result, subject, store, first, last, subject.begin, special, attention, skip, one, two)
     } else {
         k: locate(store, first)
         before: store.cachedBegin
         position: first
-        while((position < last) && (result.stopped === false)) {
+        while((position < last) && (result.stop < 0)) {
             fragment: store.fragments[k]
             boundary: store.ends[k]
             stop: last
             if(stop > boundary) { stop = boundary }
             offset: fragment.begin - before + subject.begin
-            leafOrdinary(result, subject, fragment.store, fragment.begin + position - before, fragment.begin + stop - before, offset, special, skip, extension, one, two)
+            leafOrdinary(result, subject, fragment.store, fragment.begin + position - before, fragment.begin + stop - before, offset, special, attention, skip, one, two)
             position = stop
             before = boundary
             k = k + 1
         }
     }
-    if(result.pending >= 0) { result.end = result.pending }
+    if((result.stop < 0) || (result.stop == 10)) { result.end = horizontalStart(subject, start, result.end) }
     result
 }
 
@@ -673,15 +638,12 @@ within: (subject, index, limit, expected) => {
 // One leaf interval of markers: offset maps a leaf position to its range
 // index; limit bounds whole spellings.
 leafMarkers: (result, subject, store, first, last, offset, limit, scalar, one, two) => {
-    scalars: null
-    data: null
-    if(store.form == dense) { scalars = store.scalars } else { data = store.data }
+    scalars: store.scalars
     a: one[0]
     b: two[0]
     p: first
     while((p < last) && ((result.scalar && result.spelling) === false)) {
-        c: 0
-        if(scalars !== null) { c = scalars[p] } else { c = data[p].scalar }
+        c: scalars[p]
         if(c == scalar) { result.scalar = true }
         if((result.spelling === false) && ((c == a) || (c == b))) {
             index: p - offset
@@ -755,14 +717,9 @@ indent: (subject, columns) => {
 }
 
 leafHorizontalStart: (store, first, last) => {
+    scalars: store.scalars
     p: last
-    if(store.form == dense) {
-        scalars: store.scalars
-        while(p > first) { c: scalars[p - 1]; if((c != 32) && (c != 9)) { ^p }; p = p - 1 }
-    } else {
-        data: store.data
-        while(p > first) { c: data[p - 1].scalar; if((c != 32) && (c != 9)) { ^p }; p = p - 1 }
-    }
+    while(p > first) { c: scalars[p - 1]; if((c != 32) && (c != 9)) { ^p }; p = p - 1 }
     first
 }
 // Start of the trailing horizontal suffix in the bounded interval.
@@ -802,9 +759,7 @@ joinLines: (lines) => {
     for(line in lines) {
         fragments(line.subject, selected)
         if((line.terminator !== null) && (index + 1 < count)) {
-            if(line.terminatorRange !== null) { fragments(line.terminatorRange, selected) } else {
-                fragments(fromEntries([line.terminator]), selected)
-            }
+            fragments(line.terminator, selected)
         }
         index = index + 1
     }

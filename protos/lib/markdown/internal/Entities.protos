@@ -17,7 +17,10 @@
 Source: import("./Source.protos")
 Characters: import("./Characters.protos")
 Builders: import("./Builders.protos")
-Named: import("./generated/NamedEntities.protos")
+
+// The catalogue is large and few documents name an entity, so the first
+// candidate name loads it.
+catalogue: null
 
 // Private per-invocation recognition state: the ASCII octets of catalogue
 // names actually examined, keyed by their catalogue index. Never shared
@@ -62,7 +65,8 @@ compare: (s, start, length, expected) => {
 
 named: (s, start, end, names: null) => {
     length: end - start
-    entries: Named.entries
+    if(catalogue === null) { catalogue = import("./generated/NamedEntities.protos").entries }
+    entries: catalogue
     low: 0
     high: entries.size()
     while(low < high) {
