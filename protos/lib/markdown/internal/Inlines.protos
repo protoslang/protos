@@ -50,6 +50,13 @@ special.freeze()
 extendedSpecial: Array(...special)
 extendedSpecial[126] = true
 extendedSpecial.freeze()
+// The special scalars, and those that may announce an extended autolink: "@",
+// "h" and "w".
+extendedAttention: Array(...extendedSpecial)
+extendedAttention[64] = true
+extendedAttention[104] = true
+extendedAttention[119] = true
+extendedAttention.freeze()
 
 // A raw literal text token that a contiguous raw interval may extend.
 mergeable: (token) => {
@@ -106,13 +113,11 @@ materialize: (sequence, positions, budget, depth) => {
             node: null
             if((frame.owner.kind == "link") || (frame.owner.kind == "image")) {
                 node = Nodes.link(frame.owner.kind, frame.owner.destination, frame.owner.title, result, positions, frame.owner.extent)
-            }
-            ((frame.owner.kind == "link") || (frame.owner.kind == "image")).ifFalse(() => {
+            } else {
                 node = Nodes.container(frame.owner.kind, result, positions, frame.owner.extent)
-            })
+            }
             Builders.push(stack.output, node)
-        }
-        (entry === frame.sequence.tail).ifFalse(() => {
+        } else {
             frame.token = entry.next
             if(entry.kind == "text") {
                 count: 0
@@ -145,14 +150,12 @@ materialize: (sequence, positions, budget, depth) => {
                         frame.spanned = true
                     }
                 }
-            }
-            (entry.kind == "text").ifFalse(() => {
+            } else {
                 flush(frame)
                 if(entry.children !== null) {
                     Limits.charge(budget, 1, frame.depth + 1, entry.textSize)
                     stack = { sequence: entry.children; token: entry.children.head.next; output: Builders.array(); text: null; pending: null; spanned: false; low: 0; high: 0; owner: entry; parent: frame; depth: frame.depth + 1; textScalars: 0 }
-                }
-                (entry.children !== null).ifFalse(() => {
+                } else {
                     cost: 0
                     if(entry.value !== null) { cost = entry.value.size() }
                     Limits.charge(budget, 1, frame.depth + 1, cost)
@@ -160,32 +163,40 @@ materialize: (sequence, positions, budget, depth) => {
                     if(entry.value !== null) { node = Nodes.value(entry.kind, entry.value, positions, entry.extent) }
                     if(entry.value === null) { node = Nodes.leaf(entry.kind, positions, entry.extent) }
                     Builders.push(frame.output, node)
-                })
-            })
-        })
+                }
+            }
+        }
     }
     []
 }
 
 parse: (s, definitions, extension, positions, budget, depth, names: null) => {
-    // Link scan state, HTML failure memo and the code-span index are created
+    // Link scan state, HTML failure memo and code-span scan state are created
     // the first time their constructs are reached.
     classification: special
-    if(extension) { classification = extendedSpecial }
+    attention: special
+    if(extension) { classification = extendedSpecial; attention = extendedAttention }
     linkScan: null
     htmlFailures: null
     sequence: Delimiters.sequence()
     delimiters: { searchLast: null; serial: 0 }
     brackets: null
-    runs: null
+    codeScan: null
+    // Whether any text may hold an extended autolink.
+    admitted: false
     referencing: definitions.size() > 0
     i: 0
     emit: (kind, value, start, end) => {
-        token: Delimiters.token(kind, Positions.span(s, start, end))
+        // Without positions only text needs its extent, for delimiters and
+        // extended autolinks.
+        extent: null
+        if(positions || (kind == "text")) { extent = Positions.span(s, start, end) }
+        token: Delimiters.token(kind, extent)
         token.value = value
         if(extension && (kind == "text") && (value !== null) && (value.size() > 0)) {
             found: admits(s, start, end)
             token.mail = found.mail; token.url = found.url
+            admitted = admitted || found.mail || found.url
         }
         token.first = start
         token.last = end
@@ -195,7 +206,10 @@ parse: (s, definitions, extension, positions, budget, depth, names: null) => {
     // A contiguous raw interval extends the preceding ordinary raw token.
     emitRange: (start, end, admission: null) => {
         found: admission
-        if(extension && (found === null)) { found = admits(s, start, end) }
+        if(extension) {
+            if(found === null) { found = admits(s, start, end) }
+            admitted = admitted || found.mail || found.url
+        }
         previous: sequence.tail.previous
         merged: mergeable(previous) && (previous.last == start)
         if(merged) {
@@ -203,8 +217,7 @@ parse: (s, definitions, extension, positions, budget, depth, names: null) => {
             previous.range.end = previous.range.begin + end - previous.first
             if(previous.extent !== null) { previous.extent.end = Source.originEnd(s, end - 1) }
             if(extension) { previous.mail = previous.mail || found.mail; previous.url = previous.url || found.url }
-        }
-        merged.ifFalse(() => {
+        } else {
             extent: null
             if(positions) { extent = Positions.span(s, start, end) }
             token: Delimiters.token("text", extent)
@@ -214,7 +227,7 @@ parse: (s, definitions, extension, positions, budget, depth, names: null) => {
             token.last = end
             token.raw = true
             Delimiters.append(sequence, token)
-        })
+        }
     }
     // Bracket openers stay independent tokens retained by bracket records.
     emitStructural: (start, end) => {
@@ -234,13 +247,18 @@ parse: (s, definitions, extension, positions, budget, depth, names: null) => {
         // interval's end remains available to the established break rules.
         literal: ((c == 33) && (Source.at(s, i + 1) != 91)) || ((c == 93) && (brackets === null))
         if(literal || (((c >= 128) || (classification[c] === false)) && (c != 32) && (c != 9))) {
-            run: Source.ordinary(s, i, classification, literal, extension, Autolinks.wwwPrefix, httpStem)
+            run: Source.ordinary(s, i, classification, attention, literal, Autolinks.wwwPrefix, httpStem)
             emitRange(i, run.end, run)
             i = run.end
             handled = true
         }
+        if(c == 10) {
+            if(i + 1 < length) { emit("softBreak", null, i, i + 1) }
+            i = Source.horizontalEnd(s, i + 1, length)
+            handled = true
+        }
         if(handled === false) {
-            if((handled === false) && (c == 92)) {
+            if(c == 92) {
                 after: Source.at(s, i + 1)
                 if(Characters.escapable(after)) { emit("text", Characters.string(after), i, i + 2); i = i + 2; handled = true }
                 if(after == 10) { emit("hardBreak", null, i, i + 2); i = Source.horizontalEnd(s, i + 2, length); handled = true }
@@ -250,8 +268,8 @@ parse: (s, definitions, extension, positions, budget, depth, names: null) => {
                 if(entity !== null) { emit("text", entity.value, i, entity.end); i = entity.end; handled = true }
             }
             if((handled === false) && (c == 96)) {
-                if(runs === null) { runs = Code.index(s) }
-                code: Code.recognize(s, i, runs)
+                if(codeScan === null) { codeScan = Code.state() }
+                code: Code.recognize(s, i, codeScan)
                 if(code.value !== null) { emit("codeSpan", code.value, i, code.end) }
                 if(code.value === null) { emitRange(i, code.end) }
                 i = code.end
@@ -393,46 +411,39 @@ parse: (s, definitions, extension, positions, budget, depth, names: null) => {
                     handled = true
                 }
             }
-            if((handled === false) && ((c == 32) || (c == 9) || (c == 10))) {
-                if((c == 32) || (c == 9)) {
-                    end: Source.horizontalEnd(s, i, length)
-                    if(Source.at(s, end) == 10) {
-                        spaces: 0
-                        j: end - 1
-                        while(Source.at(s, j) == 32) { spaces = spaces + 1; j = j - 1 }
-                        kind: "softBreak"
-                        begin: end
-                        if(spaces >= 2) { kind = "hardBreak"; begin = end - spaces }
-                        if(end + 1 < Source.size(s)) { emit(kind, null, begin, end + 1) }
-                        i = Source.horizontalEnd(s, end + 1, length)
-                        handled = true
-                    }
-                    if((handled === false) && (end == Source.size(s))) {
-                        i = end
-                        handled = true
-                    }
-
-                    if(handled === false) {
-                        emitRange(i, end)
-                        i = end
-                        handled = true
-                    }
+            if((handled === false) && ((c == 32) || (c == 9))) {
+                end: Source.horizontalEnd(s, i, length)
+                if(Source.at(s, end) == 10) {
+                    spaces: 0
+                    j: end - 1
+                    while(Source.at(s, j) == 32) { spaces = spaces + 1; j = j - 1 }
+                    kind: "softBreak"
+                    begin: end
+                    if(spaces >= 2) { kind = "hardBreak"; begin = end - spaces }
+                    if(end + 1 < length) { emit(kind, null, begin, end + 1) }
+                    i = Source.horizontalEnd(s, end + 1, length)
+                    handled = true
                 }
-                if((handled === false) && (c == 10)) {
-                    if(i + 1 < Source.size(s)) { emit("softBreak", null, i, i + 1) }
-                    i = Source.horizontalEnd(s, i + 1, length)
+                if((handled === false) && (end == length)) {
+                    i = end
+                    handled = true
+                }
+
+                if(handled === false) {
+                    emitRange(i, end)
+                    i = end
                     handled = true
                 }
             }
             handled.ifFalse(() => {
-                run: Source.ordinary(s, i, classification, true, extension, Autolinks.wwwPrefix, httpStem)
+                run: Source.ordinary(s, i, classification, attention, true, Autolinks.wwwPrefix, httpStem)
                 emitRange(i, run.end, run)
                 i = run.end
             })
         }
     }
     Delimiters.resolve(delimiters, 0)
-    if(extension) { extend(sequence, s) }
+    if(admitted) { extend(sequence, s) }
     materialize(sequence, positions, budget, depth)
 }
 
