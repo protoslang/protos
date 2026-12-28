@@ -17,6 +17,13 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.41
+
+- **BUG077.** The `hash` of a key can now change the Map that is searching for
+  that key, as the specification says, and the search sees the result. Before,
+  the change signaled an `Error`. A change made while the Map compares keys with
+  `==` still signals an `Error`.
+
 ## 0.5.40
 
 - The specification now states two behaviors that Protos already had (D329). An extracted Closure, such as `dog.speak`, has a copy of the slots of the stored Closure and the same open, closed or frozen state. The factories of `Array`, `Map`, `IdentityMap`, `Bytes`, `Vector` and `Matrix` require a receiver that delegates to them.
