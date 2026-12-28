@@ -21,6 +21,7 @@ import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.api.strings.TruffleStringBuilder;
+import com.oracle.truffle.api.strings.TruffleStringIterator;
 import com.oracle.truffle.api.strings.TruffleStringBuilderUTF32;
 import com.oracle.truffle.api.library.ExportLibrary;
 import com.oracle.truffle.api.library.ExportMessage;
@@ -128,6 +129,20 @@ public final class ProtosStringValue implements ProtosRepresentedValue {
     public ProtosStringValue scalarRangeForRuntime(
             int start, int end, TruffleString.SubstringNode substringNode) {
         return new ProtosStringValue(substringNode.execute(text, start, end - start, UTF_32, false));
+    }
+
+    /** Answers the value of each scalar, in order, in fresh storage. */
+    public long[] scalarsForRuntime(
+            TruffleString.CodePointLengthNode lengthNode,
+            TruffleString.CreateCodePointIteratorNode createIteratorNode,
+            TruffleStringIterator.NextNode nextNode) {
+        long[] scalars = new long[scalarCountForRuntime(lengthNode)];
+        TruffleStringIterator iterator = createIteratorNode.execute(text, UTF_32);
+        int index = 0;
+        while (iterator.hasNext()) {
+            scalars[index++] = nextNode.execute(iterator, UTF_32);
+        }
+        return scalars;
     }
 
     public static ProtosStringValue concatenateForRuntime(

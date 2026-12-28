@@ -14,7 +14,7 @@
 // the specific language governing rights and limitations under the License.
 
 //! Operations over whole Strings: slicing, literal search, splitting, lines,
-//! trimming, joining, scalar order and the decimal text of Integers.
+//! trimming, joining, scalar values and order, and the decimal text of Integers.
 //!
 //! Positions are Unicode scalar offsets, as in `String.at`, so a result may
 //! divide a grapheme cluster; `std:text/graphemes` gives safe boundaries.
@@ -24,7 +24,7 @@
 
 Arrays: import("std:collections/array")
 
-// The runtime-provisioned range extraction is captured here and is not module
+// The runtime-provisioned text primitives are captured here and are not module
 // surface.
 ranges: _textRangeFacility
 context.removeSlot("_textRangeFacility")
@@ -148,6 +148,13 @@ this.slice: (text, start, end) => {
     requirePosition(start, 0, text.size())
     requirePosition(end, start, text.size())
     between(text, start, end)
+}
+
+/// Answers an Array with the Integer of each Unicode scalar of `text`, in
+/// order. Its size is `text.size()`.
+this.scalars: (text) => {
+    requireString(text)
+    ranges.scalars(text)
 }
 
 /// Answers the first position at or after `from` where `sought` occurs in

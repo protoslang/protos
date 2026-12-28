@@ -13,7 +13,7 @@
 // WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
 // the specific language governing rights and limitations under the License.
 
-//! Public contract of std:text (D318-E).
+//! Public contract of std:text (D318-E, D322-C, D325-C).
 Assertions: import("std:test/assertions")
 Test: import("std:test/test")
 Text: import("std:text")
@@ -63,11 +63,11 @@ linesRead: (text) => {
 }
 
 tests: [
-    Test("exactly the twelve functions are exported", () => {
+    Test("exactly the thirteen functions are exported", () => {
         names: [
             "slice", "indexOf", "startsWith", "endsWith", "split",
             "splitFirst", "lines", "trim", "join",
-            "decimal", "integer", "precedes"
+            "decimal", "integer", "precedes", "scalars"
         ]
         Assertions.require(Text === import("std:text"))
         Assertions.require(Text.slotNames().size() == names.size())
@@ -314,6 +314,57 @@ tests: [
             one.createSlot("note", "open")
             Assertions.require(one[0] == "changed")
             Assertions.require(make()[0] == "a")
+        }
+        null
+    }),
+    Test("scalars answers the Integer of each scalar in order", () => {
+        same(Text.scalars(""), [])
+        same(Text.scalars("Az09\n"), [65, 122, 48, 57, 10])
+        same(Text.scalars("\u{0}a\u{0}"), [0, 97, 0])
+        // The first and last scalar of each encoded length, and both sides of
+        // the surrogate range.
+        same(Text.scalars("\u{7F}\u{80}\u{7FF}\u{800}\u{FFFF}\u{10000}\u{10FFFF}"),
+            [127, 128, 2047, 2048, 65535, 65536, 1114111])
+        same(Text.scalars("\u{D7FF}\u{E000}"), [55295, 57344])
+        same(Text.scalars("a\u{E9}\u{6C34}\u{1F600}"), [97, 233, 27700, 128512])
+        same(Text.scalars("\u{1F600}"), [128512])
+        // A leading U+FEFF is an ordinary scalar.
+        same(Text.scalars("\u{FEFF}a\u{FEFF}"), [65279, 97, 65279])
+        // No normalization: the two spellings of the same letter differ.
+        same(Text.scalars("\u{E9}"), [233])
+        same(Text.scalars("e\u{301}"), [101, 769])
+    }),
+    Test("scalars agrees with size, slices and concatenation", () => {
+        text: "\u{FEFF}a\u{E9}\u{6C34}\u{1F600}e\u{301}"
+        while(text.size() < 3000) {
+            text = text + text
+        }
+        values: Text.scalars(text)
+        Assertions.require(values.size() == text.size())
+        index: 0
+        while(index < values.size()) {
+            Assertions.require(Integer.recognizes(values[index]))
+            Assertions.require(Text.scalars(text[index])[0] == values[index])
+            index = index + 1
+        }
+        same(Text.scalars(Text.slice(text, 3, 1000)), Arrays.slice(values, 3, 1000))
+    }),
+    Test("scalars answers a new open Array each time", () => {
+        for(text in ["", "ab"]) {
+            values: Text.scalars(text)
+            Assertions.require(values !== Text.scalars(text))
+            Assertions.require(values.parent() === Array)
+            values.createSlot("note", "open")
+            Assertions.require(values.note == "open")
+        }
+        values: Text.scalars("ab")
+        values[0] = "changed"
+        Assertions.require(values[0] == "changed")
+        same(Text.scalars("ab"), [97, 98])
+    }),
+    Test("scalars rejects values that are not Strings", () => {
+        for(value in nonStrings) {
+            rejects(() => { Text.scalars(value) })
         }
         null
     }),

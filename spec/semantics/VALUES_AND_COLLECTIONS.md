@@ -3059,17 +3059,17 @@ terminal representability remains separately owned by `../io/TERMINAL.md`.
 ### Standard Library text operations
 
 `std:text` exports exactly `slice`, `indexOf`, `startsWith`, `endsWith`, `split`,
-`splitFirst`, `lines`, `trim`, `join` (D318-E), `decimal`, `integer` and
-`precedes` (D322-C). Import is inert, requires no authority and follows ordinary
-MODULE caching. Core `String` and `Integer` do not change.
+`splitFirst`, `lines`, `trim`, `join` (D318-E), `decimal`, `integer`, `precedes`
+(D322-C) and `scalars` (D325-C). Import is inert, requires no authority and
+follows ordinary MODULE caching. Core `String` and `Integer` do not change.
 
 Every `text`, `sought`, `prefix`, `suffix`, `separator`, `left` and `right` must
 be a semantic String, and `value` a semantic Integer. `start`, `end` and `from`
 must be semantic Integers and are Unicode
 scalar offsets, as in `String.at`. An argument of the wrong type or outside its
 range signals an ordinary `Error`. There are no negative offsets. Only `decimal`
-and `integer` convert between Integers and text; no operation converts an
-argument implicitly.
+and `integer` convert between Integers and their decimal text; no operation
+converts an argument implicitly.
 
 Text is compared exactly, scalar by scalar. Searches proceed from left to right
 and their matches do not overlap. The operations invoke no user behavior, do not
@@ -3090,6 +3090,7 @@ grapheme cluster. Every returned Array is a new open standard Array.
 | `decimal(value)` | The shortest decimal text of `value`, of any size, in ASCII digits, with a leading `-` when it is negative |
 | `integer(text)` | The Integer of a `text` that is exactly an optional `-` and one or more ASCII digits, or `null` for any other String. Leading zeros are admitted |
 | `precedes(left, right)` | Whether `left` comes before `right` in Unicode scalar order: the first different scalar decides, and a proper prefix comes first. Equal Strings answer `false` |
+| `scalars(text)` | An Array with one semantic Integer, the scalar value, for each Unicode scalar of `text`, in order. Its size is `text.size()` |
 
 An empty `separator` signals `Error` in `split` and `splitFirst`; `join` accepts
 it. Line terminators and the treatment of a final unterminated line are owned by
@@ -3107,6 +3108,8 @@ Text.join([], ",")        // ""
 Text.integer("-007")      // -7
 Text.integer("+1")        // null
 Text.precedes("a", "ab")  // true
+Text.scalars("A😀")       // [65, 128512]
+Text.scalars("")          // []
 ```
 
 ### Exact String semantic value and identity

@@ -324,6 +324,7 @@ public enum ProtosBuiltinDeclaration {
     STANDARD_PROCESS_STREAM_PROTOCOL_READ("ProtosStandardProcessStreamProtocol.read"),
     STANDARD_PROCESS_STREAM_PROTOCOL_WRITE("ProtosStandardProcessStreamProtocol.write"),
     STANDARD_STRING_PROTOCOL_RANGE("ProtosStandardStringProtocol.range", ProtosStandardStringProtocolFactory.RangeNodeFactory.getInstance()),
+    STANDARD_STRING_PROTOCOL_SCALARS("ProtosStandardStringProtocol.scalars", ProtosStandardStringProtocolFactory.ScalarsNodeFactory.getInstance()),
     STANDARD_STRING_PROTOCOL_RECOGNIZES("ProtosStandardStringProtocol.recognizes", ProtosStandardRecognitionFactory.StringNodeFactory.getInstance()),
     STANDARD_STRING_PROTOCOL_STANDARD_AGGREGATE("ProtosStandardStringProtocol.STANDARD_AGGREGATE", ProtosStandardStringProtocolFactory.AggregateNodeFactory.getInstance()),
     STANDARD_STRING_PROTOCOL_STANDARD_AT("ProtosStandardStringProtocol.STANDARD_AT", ProtosStandardStringProtocolFactory.AtNodeFactory.getInstance()),

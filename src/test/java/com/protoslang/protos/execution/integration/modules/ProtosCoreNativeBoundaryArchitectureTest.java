@@ -82,8 +82,8 @@ final class ProtosCoreNativeBoundaryArchitectureTest {
                     Map.entry("execution/protocols/values/ProtosStandardObjectProtocol.java", 17),
                     Map.entry("execution/protocols/actors/ProtosStandardActorProtocol.java", 9),
                     Map.entry("execution/protocols/values/ProtosStandardIdentityMapProtocol.java", 8),
-                    // The private range extraction of std:text is not a String selector.
-                    Map.entry("execution/protocols/values/ProtosStandardStringProtocol.java", 7),
+                    // The two private primitives of std:text are not String selectors.
+                    Map.entry("execution/protocols/values/ProtosStandardStringProtocol.java", 8),
                     Map.entry("execution/protocols/io/ProtosStandardBufferedByteIoProtocol.java", 4),
                     Map.entry("execution/protocols/actors/ProtosStandardErrorProtocol.java", 2),
                     // Seven private primitives behind the three source-backed public selectors.
@@ -267,7 +267,7 @@ final class ProtosCoreNativeBoundaryArchitectureTest {
 
         assertEquals(EXPECTED_NATIVE_PROVIDERS, actualCore);
         assertEquals(39, actualCore.size());
-        assertEquals(161, actualCore.values().stream().mapToInt(Integer::intValue).sum());
+        assertEquals(162, actualCore.values().stream().mapToInt(Integer::intValue).sum());
         assertEquals(EXPECTED_NON_CORE_NATIVE_PROVIDERS, actualNonCore);
 
     }

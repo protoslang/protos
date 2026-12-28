@@ -16,6 +16,8 @@
 
 //! Private Regex scalars implementation.
 
+Text: import("std:text")
+
 // The UTF-8 operations here read only Bytes produced by Encoding.UTF8.encode
 // from a String, which is always well formed; they never validate.
 
@@ -123,97 +125,27 @@ decodeOutput: (output) => {
     Encoding.UTF8.decode(output)
 }
 
-create: (sized) => {
-    // Fills `scalars` (and `offsets`, unless null, with the first octet of
-    // each scalar and a final bytes.size()) from the UTF-8 octets of a String.
-    decodeInto: (bytes, scalars, offsets) => {
-        count: scalars.size()
-        if(bytes.size() == count) {
-            index: 0
-            while(index < count) {
-                scalars[index] = bytes[index]
-                index = index + 1
-            }
-        } else {
-            offset: 0
-            index: 0
-            if(offsets === null) {
-                while(index < count) {
-                    scalars[index] = scalarAt(bytes, offset)
-                    offset = offset + width(bytes[offset])
-                    index = index + 1
-                }
-            } else {
-                while(index < count) {
-                    offsets[index] = offset
-                    scalars[index] = scalarAt(bytes, offset)
-                    offset = offset + width(bytes[offset])
-                    index = index + 1
-                }
-                offsets[count] = offset
-            }
-        }
-        scalars
-    }
+// Answers a fresh dense Array of the Unicode scalars of a String.
+decodeScalars: Text.scalars
 
-    // Answers a fresh dense Array of the Unicode scalars of a String.
-    decodeScalars: (text) => {
-        decodeInto(Encoding.UTF8.encode(text), sized(text.size(), 0), null)
-    }
-
-    // Per-operation subject: the String is encoded once and its scalars are
-    // decoded once, so the matcher reads each one in constant time.
-    // `appendSpan` appends the octets of a half-open scalar span to a byte
-    // buffer and `slice` answers the exact String of such a span, both by
-    // copying the original octets, without normalization. An all-ASCII
-    // subject needs no octet offsets: they equal the scalar offsets.
-    newInput: (text) => {
-        bytes: Encoding.UTF8.encode(text)
-        count: text.size()
-        offsets: null
-        if(bytes.size() != count) {
-            offsets = sized(count + 1, 0)
-        }
-        scalars: decodeInto(bytes, sized(count, 0), offsets)
-        byteOffset: (index) => {
-            result: index
-            (offsets === null).ifFalse(() => {
-                result = offsets[index]
-            })
-            result
-        }
-        appendSpan: (output, first, last) => {
-            appendByteRange(output, bytes, byteOffset(first), byteOffset(last))
-        }
-        input: {
-            text: text
-            scalars: scalars
-            size: count
-            appendSpan: appendSpan
-            slice: (first, last) => {
-                result: ""
-                if(first < last) {
-                    if((first == 0) && (last == count)) {
-                        result = text
-                    } else {
-                        output: null
-                        if(scalars[first] == 65279) {
-                            output = newOutput()
-                        } else {
-                            output = Encoding.UTF8.encode("")
-                        }
-                        appendSpan(output, first, last)
-                        result = Encoding.UTF8.decode(output)
-                    }
-                }
-                result
-            }
-        }
-        input
-    }
-
+// Per-operation subject: the String is decoded once, so the matcher reads each
+// scalar in constant time. `slice` answers the exact String of a half-open
+// scalar span and `appendSpan` appends the octets of such a span to a byte
+// buffer, both without normalization.
+newInput: (text) => {
     {
-        decodeScalars: decodeScalars
-        newInput: newInput
+        text: text
+        scalars: decodeScalars(text)
+        size: text.size()
+        appendSpan: (output, first, last) => {
+            if(first < last) {
+                octets: Encoding.UTF8.encode(Text.slice(text, first, last))
+                appendByteRange(output, octets, 0, octets.size())
+            }
+            output
+        }
+        slice: (first, last) => {
+            Text.slice(text, first, last)
+        }
     }
 }
