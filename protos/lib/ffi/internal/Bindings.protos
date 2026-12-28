@@ -21,8 +21,10 @@ create: (Arrays, Interop, fail, isGroup, isOutTarget, isParameterDeclaration, is
     owned: null
     out: null
     publish: null
+    linkSymbol: null
     declareBinding: null
     bind: null
+    bindPointer: null
     bindPreserving: null
     bindVariadic: null
     bindVariadicPreserving: null
@@ -89,13 +91,18 @@ create: (Arrays, Interop, fail, isGroup, isOutTarget, isParameterDeclaration, is
             value
         }
 
-        // Shared by bind, bindPreserving, bindVariadic and bindVariadicPreserving: one
-        // declaration path, one Closure shape. A fixed declaration supplies an empty
-        // variadic part and `variadic` false; a variadic one marks its boundary even
-        // when the variadic part is empty.
-        declareBinding: (library, symbol, returnDescriptor, fixedDescriptors, variadicDescriptors,
-                variadic, preserving) => {
+        // The target of a declaration that names a symbol of its library.
+        linkSymbol: (library, symbol) => {
             requireString(symbol)
+            (signature) => operation(library, "bind", symbol, signature)
+        }
+
+        // Shared by every bind operation: one declaration path, one Closure shape.
+        // `link` answers the native target of the composed signature. A fixed
+        // declaration supplies an empty variadic part and `variadic` false; a
+        // variadic one marks its boundary even when the variadic part is empty.
+        declareBinding: (library, link, returnDescriptor, fixedDescriptors, variadicDescriptors,
+                variadic, preserving) => {
             Array.recognizes(fixedDescriptors).ifFalse(() => fail())
             Array.recognizes(variadicDescriptors).ifFalse(() => fail())
             parameters: Array(...fixedDescriptors)
@@ -142,7 +149,7 @@ create: (Arrays, Interop, fail, isGroup, isOutTarget, isParameterDeclaration, is
             parameters.freeze()
             tail.freeze()
             outputs.freeze()
-            binding: operation(library, "bind", symbol, signature)
+            binding: link(signature)
             (...arguments) => {
                 // Forward the exact vector; I085 admission owns arity, scalar ranges,
                 // resource type/session/generation/liveness and UTF-8 checks.
@@ -165,29 +172,40 @@ create: (Arrays, Interop, fail, isGroup, isOutTarget, isParameterDeclaration, is
 
         bind: (library, symbol, returnDescriptor, argumentDescriptors, ...extra) => {
             requireArity(extra)
-            declareBinding(library, symbol, returnDescriptor, argumentDescriptors, Array(), false,
+            declareBinding(library, linkSymbol(library, symbol), returnDescriptor,
+                argumentDescriptors, Array(), false, false)
+        }
+
+        bindPointer: (library: fail(), pointer: fail(), returnDescriptor: fail(),
+                argumentDescriptors: fail(), anchor: fail(), ...extra) => {
+            requireArity(extra)
+            // Only a live owned handle published by this MODULE instance can anchor.
+            // The provider then refuses an allocation root and an unsuitable pointer.
+            owners.containsKey(anchor).ifFalse(() => fail())
+            link: (signature) => operation(library, "bindPointer", pointer, signature, anchor)
+            declareBinding(library, link, returnDescriptor, argumentDescriptors, Array(), false,
                 false)
         }
 
         bindPreserving: (library: fail(), symbol: fail(), returnDescriptor: fail(),
                 argumentDescriptors: fail(), ...extra) => {
             requireArity(extra)
-            declareBinding(library, symbol, returnDescriptor, argumentDescriptors, Array(), false,
-                true)
+            declareBinding(library, linkSymbol(library, symbol), returnDescriptor,
+                argumentDescriptors, Array(), false, true)
         }
 
         bindVariadic: (library: fail(), symbol: fail(), returnDescriptor: fail(),
                 fixedDescriptors: fail(), variadicDescriptors: fail(), ...extra) => {
             requireArity(extra)
-            declareBinding(library, symbol, returnDescriptor, fixedDescriptors, variadicDescriptors,
-                true, false)
+            declareBinding(library, linkSymbol(library, symbol), returnDescriptor,
+                fixedDescriptors, variadicDescriptors, true, false)
         }
 
         bindVariadicPreserving: (library: fail(), symbol: fail(), returnDescriptor: fail(),
                 fixedDescriptors: fail(), variadicDescriptors: fail(), ...extra) => {
             requireArity(extra)
-            declareBinding(library, symbol, returnDescriptor, fixedDescriptors, variadicDescriptors,
-                true, true)
+            declareBinding(library, linkSymbol(library, symbol), returnDescriptor,
+                fixedDescriptors, variadicDescriptors, true, true)
         }
 
         // Shared by release and the temporary roots of writeFields: one custody path.
@@ -228,8 +246,10 @@ create: (Arrays, Interop, fail, isGroup, isOutTarget, isParameterDeclaration, is
     owned = methods.owned
     out = methods.out
     publish = methods.publish
+    linkSymbol = methods.linkSymbol
     declareBinding = methods.declareBinding
     bind = methods.bind
+    bindPointer = methods.bindPointer
     bindPreserving = methods.bindPreserving
     bindVariadic = methods.bindVariadic
     bindVariadicPreserving = methods.bindVariadicPreserving
@@ -245,6 +265,7 @@ create: (Arrays, Interop, fail, isGroup, isOutTarget, isParameterDeclaration, is
         publish: publish
         declareBinding: declareBinding
         bind: bind
+        bindPointer: bindPointer
         bindPreserving: bindPreserving
         bindVariadic: bindVariadic
         bindVariadicPreserving: bindVariadicPreserving

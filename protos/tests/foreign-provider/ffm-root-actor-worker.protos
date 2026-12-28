@@ -85,6 +85,18 @@ worker: () => {
             if(refused === null) { ^false }
             refused.parent() === Error
         }
+        // So does a declaration through a function pointer.
+        pointerDeclarationRefused: () => {
+            FFI: import("std:ffi")
+            refused: null
+            Error.handle(() => FFI.bindPointer(import("ffi:first"), null, FFI.void, Array(), null),
+                (error) => {
+                    refused = error
+                    error
+                })
+            if(refused === null) { ^false }
+            refused.parent() === Error
+        }
         echo: (value) => value
     }
     behavior

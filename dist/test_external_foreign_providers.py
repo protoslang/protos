@@ -42,7 +42,8 @@ typed native pointer program (``ffm-pointers.protos``) and the bounded native
 memory program (``ffm-native-memory.protos``) and the by-value group programs
 (``ffm-groups.protos``, ``ffm-groups-unregistered-jvm.protos``) and the
 explicit variadic programs (``variadic/ffm-variadic.protos``,
-``variadic/ffm-variadic-unregistered-jvm.protos``) under the same grants, and a
+``variadic/ffm-variadic-unregistered-jvm.protos``) and the function pointer
+program (``function-pointers/ffm-bind-pointer.protos``) under the same grants, and a
 native allocation program (``ffm-native-memory-no-library.protos``) with the
 provider configured and no library grant. The ``ffi-test`` ABI fixture (``ffm-abi.protos``) is run by
 the Java test host ``ProtosI144FfmFixtureAbiTest``. Missing platform support or
@@ -97,6 +98,13 @@ import terminal_screen_pty
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = ROOT / "protos" / "tests" / "foreign-provider"
+# I241 learning material, run like the I144 programs with the libc grant only.
+I241_LEARNING = (
+    ("I241_TUTORIAL_FUNCTION_POINTERS", ROOT / "protos" / "tutorials" / "08-language-interactions"
+     / "11-calling-c-function-pointers.protos"),
+    ("I241_EXAMPLE_FUNCTION_POINTERS", ROOT / "protos" / "examples" / "ffi"
+     / "function-pointers-public.protos"),
+)
 # I144 learning material: assertion-validated, no marker, run from real paths.
 I144_LEARNING = (
     ("I144_LIB028_PUBLIC_VERSION", ROOT / "protos" / "examples" / "ffi" / "sqlite-version-public.protos"),
@@ -167,6 +175,7 @@ TIMEOUT = 120
 USAGE_TIMEOUT = 30
 # Exact load name the host authorizes for SQLite cases; passed unchanged to the loader.
 SQLITE_GRANT = ("sqlite3=libsqlite3.so.0",)
+LIBC_GRANT = ("libc=libc.so.6",)
 SECOND_MARKER_TEXT = "PROTOS-FFI-SECOND-MARKER\n"
 R1_PUBLIC_API_MARKER = "FFM-R1-PUBLIC-API-PASS"
 
@@ -265,6 +274,8 @@ RESULT_KEYS = (
     "I174_FFM_GROUPS_UNREGISTERED_JVM",
     "I195_FFM_VARIADIC",
     "I195_FFM_VARIADIC_UNREGISTERED_JVM",
+    "I241_FFM_BIND_POINTER",
+    *(key for key, _ in I241_LEARNING),
     "LIB037_LLVM_DENIED",
     "LIB032_SCREEN_DENIED",
     "LIB032_SCREEN_NO_TTY",
@@ -680,7 +691,7 @@ def native_keys() -> list[str]:
     return [key for key in RESULT_KEYS
             if (key.startswith(("I144_", "I169_", "I174_", "I195_", "DOC024_", "LIB030_", "LIB031_",
                                 "LIB032_", "LIB034_", "LIB037_", "I201_", "I202_", "I205_", "I211_",
-                                "I213_", "I214_"))
+                                "I213_", "I214_", "I241_"))
                 or (key.startswith("LIB029_") and key != "LIB029_MISSING"))
             and key not in (*I169_PARSE_KEYS, *I211_NONTERMINAL_KEYS)]
 
@@ -1003,6 +1014,7 @@ COMPILED_FIXTURE_KEYS = (
     "I174_FFM_GROUPS_UNREGISTERED_JVM",
     "I195_FFM_VARIADIC",
     "I195_FFM_VARIADIC_UNREGISTERED_JVM",
+    "I241_FFM_BIND_POINTER",
 )
 
 
@@ -1034,6 +1046,10 @@ def plan_i169(runner: Runner, install: Path, provider: Path, plan: list) -> None
     # std:llvm describes IR without a library; its native operations are denied.
     plan.append(("LIB037_LLVM_DENIED", lambda: check_ffm_program(runner, "LIB037_LLVM_DENIED", install,
                   "llvm/denied.protos", provider, "LIB037-DENIED-PASS")))
+    # C functions found with dlsym and called through their pointers.
+    for key, source in I241_LEARNING:
+        plan.append((key, lambda key=key, source=source: check_ffm_silent(
+            runner, key, install, source, provider, LIBC_GRANT)))
     # Declarative layouts need no library grant at all.
     plan.append(("I174_FFM_LAYOUTS", lambda: check_ffm_program(runner, "I174_FFM_LAYOUTS", install,
                   "ffm-layouts.protos", provider, "FFM-LAYOUTS-PASS")))
@@ -1120,6 +1136,9 @@ def plan_i169(runner: Runner, install: Path, provider: Path, plan: list) -> None
     plan.append(("I195_FFM_VARIADIC_UNREGISTERED_JVM", lambda: check_ffm_program(runner, "I195_FFM_VARIADIC_UNREGISTERED_JVM", install,
                   "variadic/ffm-variadic-unregistered-jvm.protos", provider,
                   "FFM-UNREGISTERED-VARIADIC-JVM-PASS", grants)))
+    # C functions of both fixtures called through pointers, with an owned anchor.
+    plan.append(("I241_FFM_BIND_POINTER", lambda: check_ffm_program(runner, "I241_FFM_BIND_POINTER", install,
+                  "function-pointers/ffm-bind-pointer.protos", provider, "FFM-BIND-POINTER-PASS", grants)))
 
 
 def plan_i169_cli(runner: Runner, install: Path, plan: list) -> None:
@@ -1353,6 +1372,7 @@ FOREIGN_PARTITIONS = {
         "I169_UNAUTHORIZED_ALIAS",
         "I169_LIBRARY_UNAVAILABLE",
         "LIB037_LLVM_DENIED",
+        *(key for key, _ in I241_LEARNING),
         "I174_FFM_LAYOUTS",
         "I174_FFM_NATIVE_MEMORY_NO_LIBRARY",
         *COMPILED_FIXTURE_KEYS,

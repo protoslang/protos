@@ -17,6 +17,11 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.37
+
+- Add `FFI.bindPointer` to `std:ffi` (D328): it calls a C function through a pointer that came from C, such as a result of `dlsym`, and answers an ordinary Closure with the results of `FFI.bind`. An owned C handle is the anchor of the function: after its release, a call is an ordinary Error before native code.
+- Add a lesson and an example that find C functions with `dlsym` and call them through their pointers.
+
 ## 0.5.36
 
 - `print` shows Fractions as `1/2` and Complex numbers as `Complex(3, 4)`,

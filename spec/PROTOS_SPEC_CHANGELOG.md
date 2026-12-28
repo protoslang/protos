@@ -35,6 +35,15 @@ entry text:
 - [0.1.100–0.1.199](changelog/PROTOS_SPEC_CHANGELOG-0.1.100-0.1.199.md)
 - [0.1.041–0.1.099](changelog/PROTOS_SPEC_CHANGELOG-0.1.041-0.1.099.md)
 
+## [0.1.555] - 2026-12-28
+
+### D328 — Call a C function through a pointer with `FFI.bindPointer`
+
+- `semantics/FFI.md` Function pointer declarations: `FFI.bindPointer(library, pointer, returnDescriptor, argumentDescriptors, anchor)` declares a call to the C function at a pointer that came from C, with the declaration, invocation and results of `bind`. Every call requires the pointer and the anchor, an owned C handle, to be live; otherwise it is an ordinary Error before native entry.
+- `semantics/FFI.md` Public declarations: the MODULE exports thirteen scalar descriptors and thirty-two ordinary Closures, adding `bindPointer`.
+- `semantics/FFI.md` Typed native pointer capabilities: a capability can travel back as an argument, be accredited by `assumeExtent`, be viewed when its extent is known, or be bound by `bindPointer`.
+- `semantics/FFI.md` Exclusions: callbacks from C to Protos and Integer-to-pointer conversion stay excluded, as do variadic and preserving declarations of a function pointer.
+
 ## [0.1.554] - 2026-12-28
 
 ### D326-A — `std:llvm`: LLVM IR and object files

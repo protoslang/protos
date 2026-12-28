@@ -93,3 +93,7 @@ ffi_second_pair ffi_second_group_transform(ffi_second_pair value) {
     value.b = value.b - 2.0;
     return value;
 }
+
+/* ---- a function pointer of a second, independently authorized library */
+
+const void *ffi_second_function(void) { return (const void *)&ffi_second_triple; }

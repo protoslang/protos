@@ -971,3 +971,36 @@ int64_t ffi_test_variadic_layout(int64_t query) {
     default: return -1;
     }
 }
+
+/*
+ * ---- function pointers: functions of this file reached only through a pointer
+ *
+ * The selector chooses the function; 0 and any unknown selector answer NULL.
+ * The three entry points deliver the same pointer as a result, through a
+ * pointer slot and as a 64-bit integer. Only registered physical shapes are
+ * used: P(I), I(I,P). None of them counts an entry.
+ */
+
+const void *ffi_test_function(int32_t selector) {
+    switch (selector) {
+    case 1: return (const void *)&ffi_test_add_i32;
+    case 2: return (const void *)&ffi_test_divmod;
+    case 3: return (const void *)&ffi_test_counter_new;
+    case 4: return (const void *)&ffi_test_group_inner_transform;
+    case 5: return (const void *)&ffi_test_touch;
+    case 6: return (const void *)&ffi_test_pointer_first;
+    case 7: return (const void *)&ffi_test_scale;
+    case 8: return (const void *)&ffi_test_f32_add;
+    default: return NULL;
+    }
+}
+
+int32_t ffi_test_function_out(int32_t selector, const void **out) {
+    *out = ffi_test_function(selector);
+    return *out != NULL;
+}
+
+int32_t ffi_test_function_address(int32_t selector, uint64_t *out) {
+    *out = (uint64_t)(uintptr_t)ffi_test_function(selector);
+    return *out != 0;
+}

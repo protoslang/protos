@@ -388,6 +388,29 @@ class UnregisteredGroupSignatureTest(unittest.TestCase):
         self.assertIn("calls() == before", text)
 
 
+class BindPointerProgramTest(unittest.TestCase):
+    MARKER = validate_native.FFM_BIND_POINTER_MARKER
+    REFUSAL = validate_native.FFM_UNREGISTERED_BIND_POINTER_MARKER
+
+    def test_native_programs_exist_and_emit_one_unique_marker(self) -> None:
+        markers = {
+            "function-pointers/ffm-bind-pointer.protos": self.MARKER,
+            "function-pointers/ffm-bind-pointer-unregistered-native.protos": self.REFUSAL,
+        }
+        self.assertNotEqual(*markers.values())
+        for name, marker in markers.items():
+            text = (validate_native.FFM_CASES / name).read_text(encoding="utf-8")
+            self.assertEqual(1, text.count('print("' + marker + '")'), name)
+            self.assertEqual(1, text.count("print("), name)
+            self.assertIn('import("ffi:first")', text, name)
+
+    def test_refusal_requires_an_exact_ordinary_error(self) -> None:
+        text = (validate_native.FFM_CASES
+                / "function-pointers/ffm-bind-pointer-unregistered-native.protos").read_text(encoding="utf-8")
+        self.assertIn("error.parent() === Error", text)
+        self.assertIn("calls() == before", text)
+
+
 class VariadicProgramTest(unittest.TestCase):
     MARKER = validate_native.FFM_VARIADIC_MARKER
     REFUSAL = validate_native.FFM_UNREGISTERED_VARIADIC_MARKER

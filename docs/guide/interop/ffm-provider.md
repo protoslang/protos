@@ -347,7 +347,7 @@ descriptors are private provider machinery for `std:sqlite`, not public
 bound belong to the consuming library, not to the provider.
 
 ### Operations
-These `signature`, `param`, `preserving`, `bind` and `copy` operations are
+These `signature`, `param`, `preserving`, `bind`, `bindPointer` and `copy` operations are
 **private to the I144 provider**, retained for backend authors and boundaries
 that are provider-private. Protos applications should use
 [`std:ffi`](../library/ffi.md) for supported C declarations.
@@ -358,6 +358,7 @@ that are provider-private. Protos applications should use
 | `param(signature, type)` | answers a new signature with one more parameter |
 | `preserving(signature)` | marks a signature whose calls do not invalidate borrowed regions |
 | `bind(symbol, signature)` | resolves `symbol` in the authorized library once; answers a callable binding |
+| `bindPointer(pointer, signature, anchor)` | links the function at a C-origin `void` pointer; answers a callable binding that needs the pointer and the owned reference `anchor` to be live on every call; it is not cached |
 | `release(owned)` | releases an owned reference now; answers the destructor's C result |
 | `isLive(reference)` | whether a reference or borrowed region is still usable |
 | `copy(borrowed, length)` | bounded copy of a borrowed region into an independent indexed value of octets |

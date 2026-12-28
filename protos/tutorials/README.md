@@ -318,6 +318,10 @@ for output Arrays and owned handles, following the private
 lesson. These latter two programs require the applicable FFM provider (the
 external JAR on the portable JVM, integrated on Native) and a SQLite library
 authorized by the host; importing `std:ffi` grants no native authority.
+Then
+[`11-calling-c-function-pointers.protos`](08-language-interactions/11-calling-c-function-pointers.protos)
+calls a C function through its address with `FFI.bindPointer`. It needs the
+same provider and only the C library: `--allow-library libc=libc.so.6`.
 
 The public SQLite path builds on `std:sqlite` and is distinct from both the
 private provider lessons (`07-ffi-provider-basics`,

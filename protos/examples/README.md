@@ -30,6 +30,7 @@ instead.
 | Query the SQLite version with public `std:ffi` (`--foreign-provider-path`, see `ffi/README.md` and the [public guide](../../docs/guide/library/ffi.md)) | `ffi/sqlite-version-public.protos` |
 | Check whether a SQL statement is complete with public `std:ffi` (`--foreign-provider-path`) | `ffi/sqlite-complete-public.protos` |
 | Run a parameterized numeric SQLite query with public `std:ffi` (`--foreign-provider-path`) | `ffi/sqlite-numeric-query-public.protos` |
+| Choose C functions by name with `dlsym` and call them through their pointers with public `std:ffi` (`--foreign-provider-path`, `--allow-library libc=libc.so.6`) | `ffi/function-pointers-public.protos` |
 | Query and filter numeric SQLite records with prepared parameters (`std:sqlite`, `--foreign-provider-path`, see the [SQLite guide](../../docs/guide/library/sqlite.md)) | `ffi/sqlite-prepared-numeric.protos` |
 | Create and reopen a persistent SQLite database (`std:sqlite`) | `ffi/sqlite-durable.protos` |
 | Configure persistent database-wide WAL and `synchronous=FULL` on the writer connection (`std:sqlite`) | `ffi/sqlite-wal.protos` |
@@ -210,7 +211,9 @@ See the [HTTP guide](../../docs/guide/library/http.md).
 The `ffi/` examples are not runnable with a plain `bin/protos <file>`:
 they require the separately built FFM provider JAR, passed with
 `--foreign-provider-path`, the portable JVM distribution on Linux x86-64,
-JDK 25 and a shared SQLite library.
+JDK 25 and a shared SQLite library, except
+`ffi/function-pointers-public.protos`, which needs only
+`--allow-library libc=libc.so.6`.
 They signal success with exit status 0 and no output and contain no `print`
 call. The public
 C declaration examples use `std:ffi`; application examples use `std:sqlite`

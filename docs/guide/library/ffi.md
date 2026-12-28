@@ -180,7 +180,7 @@ The public sample is
 
 ## The public members
 
-The MODULE exports thirteen scalar descriptor values and thirty-one ordinary
+The MODULE exports thirteen scalar descriptor values and thirty-two ordinary
 Closures. The R1 binding members:
 
 | Member | Signature or value | Meaning and restrictions |
@@ -199,6 +199,7 @@ Closures. The R1 binding members:
 | `FFI.owned(opaqueDescriptor, releaseSymbol, releaseReturnDescriptor)` | Closure | Declares an owned opaque result and its one-reference destructor; destructor result descriptor is `void` or `i32`. |
 | `FFI.out(descriptor)` | Closure | Declares zero-initialized native output storage and consumes no Protos argument. Targets are the integral scalars, `f32`, `f64`, opaque, nullable opaque, owned opaque, typed pointers, nullable typed pointers and borrowed typed pointers; nested `out`, `void`, `utf8z`, aggregates, fields and non-descriptors are rejected. |
 | `FFI.bind(library, symbol, returnDescriptor, argumentDescriptors)` | Closure | Resolves a supported declaration through the already-authorized library and returns a new ordinary Protos Closure. The final parameter must be an ordinary Array of descriptors. |
+| `FFI.bindPointer(library, pointer, returnDescriptor, argumentDescriptors, anchor)` | Closure | Like `bind`, for the C function at a pointer that came from C, callable while the owned handle `anchor` is live (see [Calling a function through a pointer](#calling-a-function-through-a-pointer)). |
 | `FFI.bindPreserving(library, symbol, returnDescriptor, argumentDescriptors)` | Closure | Like `bind`, plus the trusted declaration that the C function leaves earlier borrowed native regions valid. |
 | `FFI.bindVariadic(library, symbol, returnDescriptor, fixedDescriptors, variadicDescriptors)` | Closure | Like `bind`, for a variadic C function with one explicit call shape: at least one fixed position and a possibly empty, explicitly typed variadic part (see [Explicit variadic calls](#explicit-variadic-calls)). |
 | `FFI.bindVariadicPreserving(library, symbol, returnDescriptor, fixedDescriptors, variadicDescriptors)` | Closure | Like `bindVariadic`, plus the preserving declaration of `bindPreserving`. |
@@ -241,7 +242,7 @@ The aggregate projection members (see
 | `FFI.readAs(prototype, region, arms)` | A fresh ordinary object whose parent is the prototype exactly associated with the region's layout (see [Ordinary object snapshots](#ordinary-object-snapshots)). |
 | `FFI.writeFrom(region, value, arms)` | Writes the local slots of an ordinary object whose parent is exactly associated with the region's layout, all or nothing, and answers the region. |
 
-In total the module publishes thirteen scalar descriptors and thirty-one
+In total the module publishes thirteen scalar descriptors and thirty-two
 Closures: every member listed in the tables above.
 
 These are the public members, not a public descriptor record layout. Descriptor
@@ -347,7 +348,8 @@ checksum(data)       // still valid: preserving calls do not revoke it
 ```
 
 This only lets C use the pointer. It does not let Protos dereference, copy or
-index the memory it points to.
+index the memory it points to. If the pointer is the address of a C function,
+[`FFI.bindPointer`](#calling-a-function-through-a-pointer) can call it.
 
 `FFI.addressOf(ownedHandle)` turns a live owned handle acquired through
 `std:ffi` into a `void` pointer capability, for C functions that take an
@@ -489,6 +491,61 @@ Protos Array:
 The first element is `null` for a `void` return. Outputs follow C parameter
 order. The provider's private indexed result is not exposed as the public
 result. Nonzero C status codes remain values that Protos code must inspect.
+
+## Calling a function through a pointer
+
+Use `FFI.bind` when the function has a name in an authorized library. Use
+`FFI.bindPointer` when C gives you the address of the function instead: a
+plugin found with `dlsym`, a table of functions, or code that a compiler has
+just produced.
+
+```protos
+FFI: import("std:ffi")
+libc: import("ffi:libc")
+
+handleType: FFI.opaque(libc, "library_handle")
+open: FFI.bind(libc, "dlopen", FFI.owned(handleType, "dlclose", FFI.i32),
+    Array(FFI.utf8z, FFI.i32))
+find: FFI.bind(libc, "dlsym", FFI.nullable(FFI.pointer(FFI.void)),
+    Array(handleType, FFI.utf8z))
+
+library: open("libc.so.6", 2)     // RTLD_NOW
+labs: FFI.bindPointer(libc, find(library, "labs"), FFI.i64, Array(FFI.i64), library)
+labs(-42)                         // 42
+FFI.release(library)
+labs(-42)                         // ordinary Error, before native code
+```
+
+The descriptors, the results and the errors are those of `FFI.bind`, including
+`out` positions, owned results and structs by value. Each declaration answers a
+different Closure.
+
+The **pointer** is an `FFI.void` pointer that C produced: a call result, an
+`out` value or a pointer read from native memory. `null`, Integers, opaque
+handles, borrowed pointers, pointers with a known extent and the results of
+`FFI.addressOf` are rejected.
+
+The **anchor** is the owned C handle that keeps the function alive, here the
+open library. It may belong to another authorized library. The Closure does not
+own the anchor or delay its release. A call is an ordinary Error before native
+code when:
+
+- the anchor was released;
+- the pointer was read from a native region that was released; or
+- the native session was closed.
+
+Protos cannot check that the pointer is a function, that it has that C
+signature, or that it really lives as long as the anchor. A mistake can corrupt
+memory or terminate the process. Two more limits apply:
+
+- there is no variadic or `bindPreserving` version, so every call revokes the
+  earlier borrowed pointers; and
+- C still cannot call Protos: this is not a callback.
+
+See the
+[function pointer tutorial](../../../protos/tutorials/08-language-interactions/11-calling-c-function-pointers.protos)
+and the
+[function pointer example](../../../protos/examples/ffi/function-pointers-public.protos).
 
 ## Explicit variadic calls
 

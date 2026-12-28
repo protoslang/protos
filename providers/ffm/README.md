@@ -304,6 +304,7 @@ provider-private support operations for Protos-source `std:ffi`
 | `out(type)` | output position: consumes no argument, zeroed, returned after the C result |
 | `signature(returnType)`, `param(signature, type)`, `preserving(signature)` | signatures composed one parameter at a time (no Array crosses the SPI) |
 | `bind(symbol, signature)` | resolves and links the symbol once; answers an executable binding |
+| `bindPointer(pointer, signature, anchor)` | links the function at a C-origin `void` pointer; the binding is callable while the pointer and the owned reference `anchor` are live |
 | `release(owned)` | marks released, then calls the destructor; answers its C result |
 | `isLive(reference)` | whether a reference or borrowed region is still usable |
 | `copy(borrowed, length)` | bounded copy of borrowed memory into an independent indexed value |
