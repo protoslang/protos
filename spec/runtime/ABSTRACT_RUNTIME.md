@@ -364,16 +364,19 @@ function bindIfMethod(value, receiver, methodHome):
     if not isClosure(value):
         return value
 
-    return BoundClosure(
+    bound = BoundClosure(
         closure = value,
         boundReceiver = receiver,
         boundMethodHome = methodHome
     )
+    copyLocalSlots(from = value, to = bound)
+    copyObjectState(from = value, to = bound)
+    return bound
 ```
 
 Binding a method does not copy its lexical environment.
 
-It only records the receiver and the home from which the method was obtained.
+It records the receiver and the home from which the method was obtained. The bound Closure has its own shallow copy of the local slots, and is open, closed or frozen as `value` is (`CALLABLES.md` §11).
 
 ---
 

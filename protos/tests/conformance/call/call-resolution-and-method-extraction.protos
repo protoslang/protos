@@ -46,6 +46,106 @@ tests: [
         }
         Assertions.require(tool009LegacyCase())
     }),
+    Test("extraction copies the names and the exact values of the slots", () => {
+        marker: {}
+        method: () => this.value
+        method.note: 7
+        method.marker: marker
+        base: { speak: method }
+        dog: base { value: 42 }
+
+        extracted: dog.speak
+        names: extracted.slotNames()
+        Assertions.require(names.size() == 2)
+        Assertions.require(names[0] == "marker")
+        Assertions.require(names[1] == "note")
+        Assertions.require(extracted.slotValue("note") == 7)
+        Assertions.require(extracted.slotValue("marker") === marker)
+        Assertions.require(extracted() == 42)
+
+        plain: { speak: () => 1 }
+        Assertions.require(plain.speak.slotNames().size() == 0)
+    }),
+    Test("changes to an extracted or stored Closure do not affect the other", () => {
+        method: () => 1
+        method.note: 7
+        method.removed: 1
+        dog: { speak: method }
+
+        first: dog.speak
+        first.note = 8
+        first.extra: 9
+        first.removeSlot("removed")
+        Assertions.require(method.note == 7)
+        Assertions.require(method.hasSlot("extra") === false)
+        Assertions.require(method.hasSlot("removed"))
+
+        method.note = 10
+        method.later: 11
+        Assertions.require(first.note == 8)
+        Assertions.require(first.hasSlot("later") === false)
+
+        second: dog.speak
+        Assertions.require(second.note == 10)
+        Assertions.require(second.later == 11)
+        Assertions.require(second.hasSlot("extra") === false)
+    }),
+    Test("extraction keeps an open, closed or frozen state", () => {
+        method: () => 1
+        method.note: 7
+        dog: { speak: method }
+
+        open: dog.speak
+        open.extra: 1
+        Assertions.require(open.extra == 1)
+
+        method.close()
+        closed: dog.speak
+        closed.note = 8
+        Assertions.require(closed.note == 8)
+        Assertions.signals(Error, () => { closed.extra: 1 })
+        Assertions.signals(Error, () => { closed.removeSlot("note") })
+
+        method.freeze()
+        frozen: dog.speak
+        Assertions.require(frozen.note == 7)
+        Assertions.signals(Error, () => { frozen.note = 8 })
+        Assertions.signals(Error, () => { frozen.extra: 1 })
+
+        // Each extraction has the state of its own moment.
+        open.later: 2
+        closed.note = 9
+        Assertions.require(open.later == 2)
+        Assertions.require(closed.note == 9)
+    }),
+    Test("a change to the state of an extracted Closure stays in it", () => {
+        method: () => 1
+        dog: { speak: method }
+        extracted: dog.speak
+        extracted.freeze()
+        Assertions.signals(Error, () => { extracted.note: 1 })
+        method.note: 2
+        Assertions.require(dog.speak.note == 2)
+    }),
+    Test("extracted Closures with slots keep Object as parent and their own identity", () => {
+        method: () => 1
+        method.note: 7
+        method.freeze()
+        dog: { speak: method }
+        a: dog.speak
+        b: dog.speak
+        Assertions.require(a.parent() === Object)
+        Assertions.require(a !== b)
+        Assertions.require(a !== method)
+    }),
+    Test("a copied call slot answers calls to the extracted Closure", () => {
+        method: () => "body"
+        method.call: () => "call slot"
+        dog: { speak: method }
+        Assertions.require(dog.speak() == "body")
+        f: dog.speak
+        Assertions.require(f() == "call slot")
+    }),
     Test("custom call takes precedence over construct", () => {
         trace: { constructs: 0 }
         callable: {

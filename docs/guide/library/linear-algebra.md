@@ -25,6 +25,10 @@ Bind the members first. `LA.Vector(1)` is a message send to the module's
 `Vector` slot, and that slot holds a prototype, not a Closure, so the send
 signals an Error under ordinary message-send rules.
 
+`Vector` and `Matrix` also construct values for objects that delegate to them:
+after `Velocity: Vector {}`, `Velocity(1, 2)` answers a Vector whose parent is
+`Velocity`. Any other receiver signals an Error, even with a copied `construct`.
+
 ## Vector
 
 | Operation | Answers |

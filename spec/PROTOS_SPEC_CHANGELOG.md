@@ -35,6 +35,15 @@ entry text:
 - [0.1.100–0.1.199](changelog/PROTOS_SPEC_CHANGELOG-0.1.100-0.1.199.md)
 - [0.1.041–0.1.099](changelog/PROTOS_SPEC_CHANGELOG-0.1.041-0.1.099.md)
 
+## [0.1.557] - 2026-12-28
+
+### D329 — Slots of extracted Closures and receivers of collection factories
+
+- `semantics/CALLABLES.md` §11: an extracted Closure has a shallow copy of the local slots of the stored Closure, and the same open, closed or frozen state. Later changes to either Closure do not affect the other.
+- `semantics/OBJECT_MODEL.md` §22: objects start open unless the rule that creates them says otherwise, as for an extracted Closure.
+- `semantics/VALUES_AND_COLLECTIONS.md`: the factories of `Array`, `Map`, `IdentityMap`, `Bytes`, `Vector` and `Matrix` require a receiver that is the standard factory object or delegates to it. Any other receiver signals an `Error`, also when it has a copied `construct`.
+- `semantics/VALUES_AND_COLLECTIONS.md`, Vector and Matrix: the delegation parent of the Vector or Matrix that a constructor creates is the receiver of that invocation.
+
 ## [0.1.556] - 2026-12-28
 
 ### D327-B — Run compiled code in the process with `LLVM.load`

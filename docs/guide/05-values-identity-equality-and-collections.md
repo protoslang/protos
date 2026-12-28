@@ -640,6 +640,15 @@ values.parent() === Labelled  // true
 values.size()                 // 2
 ```
 
+The factories of `Array`, `Map`, `IdentityMap` and `Bytes` require a receiver
+that delegates to them, directly or through other objects. Copying `construct`
+into another object is not enough:
+
+```protos
+other: { construct: Array.slotValue("construct") }
+other(1, 2)                   // signals an Error
+```
+
 `Range` and `InvertedRange` use the same mechanism to choose a direction. The
 two prototypes describe different traversals, so a construction request with
 descending bounds should produce an `InvertedRange` even when it was addressed

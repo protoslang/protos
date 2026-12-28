@@ -204,6 +204,13 @@ not create a standard `Closure` prototype. Under `OBJECT_MODEL.md`'s portable
 Core topology, every such extracted Closure delegates directly to `Object`, just
 like every other Core Closure.
 
+### Slots and state of extracted Closures
+
+The extracted Closure has its own local slots. At extraction they are a shallow
+copy of the local slots of the stored Closure, with the same names and the exact
+same values. It is open, closed or frozen as the stored Closure is at that
+moment. Later changes to either Closure do not affect the other.
+
 ### Standard Closure-specific behavior ownership
 
 Core v0.1 installs the standard Closure-specific selectors `future`, `parallel`,
