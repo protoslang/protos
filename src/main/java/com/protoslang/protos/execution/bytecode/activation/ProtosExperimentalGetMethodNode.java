@@ -19,6 +19,7 @@ package com.protoslang.protos.execution;
 
 import com.protoslang.protos.runtime.ProtosClosureValue;
 import com.protoslang.protos.runtime.ProtosCoreErrors;
+import com.protoslang.protos.runtime.ProtosExecutionContextValue;
 import com.protoslang.protos.runtime.ProtosFloatValue;
 import com.protoslang.protos.runtime.ProtosForeignProjectedReceiver;
 import com.protoslang.protos.runtime.ProtosLargeIntegerValue;
@@ -47,6 +48,7 @@ import com.oracle.truffle.api.dsl.NonIdempotent;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.nodes.Node;
+import com.oracle.truffle.api.object.DynamicObject;
 import com.oracle.truffle.api.object.PropertyGetter;
 import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -84,6 +86,9 @@ import com.oracle.truffle.api.strings.TruffleString;
  *       ordinary objects, so each entry also proves the exact class. The
  *       caches are independent, with the same own-slot reads, parent identity
  *       checks and binding as the ordinary receiver entries.
+ *   <li>{@link #doContextOwn}: an execution context whose bindings live in
+ *       independent storage, such as an imported module. Its own binding is
+ *       read from the current storage on every execution.
  *   <li>{@link #doLong}, {@link #doDouble}, {@link #doFloatValue},
  *       {@link #doString}: a SmallInteger, Float or String receiver, selected from the prototype of the
  *       observing Prelude's FROZEN binding, cached per Prelude identity and
@@ -107,7 +112,7 @@ import com.oracle.truffle.api.strings.TruffleString;
  * ({@link #doDoubleGeneral}), represented Float
  * ({@link #doFloatValueGeneral}), String ({@link #doStringGeneral}),
  * Boolean and null ({@link #doRootDelegatedGeneral}), and every remaining
- * representation (map-backed objects, large Integer, Fraction, Complex,
+ * representation (contexts without independent storage, large Integer, Fraction, Complex,
  * instance-retained prototypes, foreign projections) through
  * {@link #doOtherGeneral}, whose guard is the complement of the preceding
  * families. No general entry replaces a cached entry, and none admits a
@@ -264,6 +269,35 @@ abstract class ProtosExperimentalGetMethodNode extends Node {
                     Object frozenSelected) {
         return doInherited(frame, selector, direct, receiver, root, cachedSelector,
                 receiverShape, selection, frozen, frozenSelected);
+    }
+
+    /*
+     * An execution context whose bindings live in independent storage, such
+     * as an imported module: its own binding is read from the current storage
+     * through a cached property node, so a changed binding is observed. An
+     * absent or non-Closure binding takes the complete selection. The storage
+     * belongs to the actual receiver and is never cached, so shared
+     * executable roots use this entry too.
+     */
+    @Specialization(
+            excludeForUncached = true,
+            guards = {"storage != null", "selector == cachedSelector"},
+            limit = "3")
+    static Object doContextOwn(
+            VirtualFrame frame,
+            TruffleString selector,
+            boolean direct,
+            ProtosExecutionContextValue receiver,
+            @Bind("rootOf($node)") ProtosBytecodeRootNode root,
+            @Bind("receiver.independentLexicalStorageForRuntime()") DynamicObject storage,
+            @Cached("selector") TruffleString cachedSelector,
+            @Cached("selectorName(cachedSelector)") String cachedName,
+            @Cached DynamicObject.GetNode getNode) {
+        if (getNode.execute(storage, cachedName, null) instanceof ProtosClosureValue closure) {
+            // The receiver travels separately and is its own methodHome.
+            return direct ? closure : new ProtosBoundMethod(closure, receiver, receiver);
+        }
+        return selectComplete(frame, cachedSelector, receiver, root);
     }
 
     /*
@@ -936,7 +970,7 @@ abstract class ProtosExperimentalGetMethodNode extends Node {
     }
 
     @TruffleBoundary
-    private static String selectorName(TruffleString selector) {
+    static String selectorName(TruffleString selector) {
         return selector.toJavaStringUncached().intern();
     }
 

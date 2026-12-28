@@ -179,6 +179,51 @@ tests: [
         Assertions.require(source.readCounter() == 1)
         null
     }),
+    Test("sends to a source observe every later change of the binding", () => {
+        source: import("./fixtures/reflective/Dynamic.protos")
+        send: (value) => source.action(value)
+        expect: (offset) => {
+            round: 0
+            while(round < 1000) {
+                Assertions.require(send(round) == round + offset)
+                round = round + 1
+            }
+        }
+
+        Assertions.signals(SlotNotFound, () => send(1))
+        source.createSlot("action", (value) => value + 1)
+        expect(1)
+        source.updateSlot("action", (value) => value + 2)
+        expect(2)
+        source.updateSlot("action", 3)
+        Assertions.signals(Error, () => send(1))
+        source.removeSlot("action")
+        Assertions.signals(SlotNotFound, () => send(1))
+        source.createSlot("action", (value) => value + 4)
+        expect(4)
+        source.removeSlot("action")
+        null
+    }),
+    Test("functions sent to a source receive it as this", () => {
+        source: import("./fixtures/reflective/Dynamic.protos")
+        source.createSlot("receiver", (ignored) => this)
+        round: 0
+        while(round < 1000) {
+            Assertions.require(source.receiver(round) === source)
+            round = round + 1
+        }
+        source.removeSlot("receiver")
+        null
+    }),
+    Test("inherited messages sent to a source select the shared behavior", () => {
+        source: import("./fixtures/reflective/Dynamic.protos")
+        round: 0
+        while(round < 1000) {
+            Assertions.require(source.hasSlot("counter"))
+            round = round + 1
+        }
+        null
+    }),
     Test("extracted module closure rebinds its receiver normally", () => {
         Assertions: import("std:test/assertions")
         require: Assertions.require

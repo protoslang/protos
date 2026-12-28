@@ -17,6 +17,11 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.28
+
+- Calling a function of an imported source module, as in `Module.function(value)`,
+  takes less time. The behavior does not change.
+
 ## 0.5.27
 
 - `Bytes` has the new message `addRange(source, start, end)`. It appends the
