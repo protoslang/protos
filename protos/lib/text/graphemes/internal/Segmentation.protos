@@ -17,6 +17,7 @@
 //! One cached transition table drives both complete and incremental traversal.
 Classes: import("./GraphemeClasses.protos")
 Arrays: import("std:collections/array")
+Text: import("std:text")
 
 // Grapheme_Cluster_Break classes.
 OTHER: 0
@@ -47,6 +48,10 @@ INCB_EXTEND: 3
 CLASSES: 112
 START: 2016
 
+// A complete traversal advances in calls of this many scalars, so that a long
+// text continues in compiled code as soon as it exists.
+BLOCK: 4096
+
 /// A fresh open Array of count copies of value, built by doubling.
 filled: (count, value) => {
     result: Array()
@@ -60,43 +65,9 @@ filled: (count, value) => {
     result
 }
 
-/// The scalars of a String as a fresh Array of Integers, by strict UTF-8.
-/// A non-String or a String that is not valid Unicode is an ordinary Error.
-scalars: (text) => {
-    String.recognizes(text).ifFalse(() => Error().signal())
-    octets: null
-    Error.handle(() => { octets = Encoding.UTF8.encode(text) }, (error) => null)
-    if(octets === null) { Error().signal() }
-    result: filled(text.size(), 0)
-    offset: 0
-    index: 0
-    while(offset < octets.size()) {
-        lead: octets[offset]
-        value: lead
-        length: 1
-        if(lead >= 240) {
-            value = ((lead - 240) * 262144) + ((octets[offset + 1] - 128) * 4096) +
-                ((octets[offset + 2] - 128) * 64) + (octets[offset + 3] - 128)
-            length = 4
-        } else {
-            if(lead >= 224) {
-                value = ((lead - 224) * 4096) + ((octets[offset + 1] - 128) * 64) +
-                    (octets[offset + 2] - 128)
-                length = 3
-            } else {
-                if(lead >= 192) {
-                    value = ((lead - 192) * 64) + (octets[offset + 1] - 128)
-                    length = 2
-                }
-            }
-        }
-        result[index] = value
-        index = index + 1
-        offset = offset + length
-    }
-    if(index != result.size()) { Error().signal() }
-    result
-}
+/// The scalars of a String as a fresh Array of Integers. A non-String is an
+/// ordinary Error.
+scalars: Text.scalars
 
 /// The one-scalar String of a Unicode scalar value, or null when value is not
 /// a Unicode scalar. Decoding is behind one synthetic byte order mark, which
@@ -279,7 +250,14 @@ create: () => {
         result: filled(count + 1, 0)
         position: 1
         if(count > 0) {
-            progress: traverse(values, 0, count, cursor(), result, 0)
+            progress: cursor()
+            start: 0
+            while(start < count) {
+                stop: start + BLOCK
+                if(stop > count) { stop = count }
+                traverse(values, start, stop, progress, result, 0)
+                start = stop
+            }
             result[progress.count] = count
             position = progress.count + 1
         }

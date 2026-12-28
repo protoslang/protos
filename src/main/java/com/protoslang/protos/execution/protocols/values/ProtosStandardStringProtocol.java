@@ -17,6 +17,7 @@
 
 package com.protoslang.protos.execution;
 
+import com.protoslang.protos.runtime.ProtosArrayValue;
 import com.protoslang.protos.runtime.ProtosClosureValue;
 import com.protoslang.protos.runtime.ProtosNumericValueSupport;
 import com.protoslang.protos.runtime.ProtosObjectValue;
@@ -28,6 +29,7 @@ import java.util.List;
 import java.util.Objects;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.api.strings.TruffleStringBuilder;
+import com.oracle.truffle.api.strings.TruffleStringIterator;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.GenerateNodeFactory;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -120,6 +122,22 @@ public final class ProtosStandardStringProtocol {
         }
     }
 
+    @GenerateNodeFactory
+    abstract static class ScalarsNode extends ProtosBuiltinKernelNode {
+        @Specialization
+        static Object doScalars(
+                VirtualFrame frame,
+                ProtosNativeClosureBody body,
+                @Cached TruffleString.CodePointLengthNode length,
+                @Cached TruffleString.CreateCodePointIteratorNode createIterator,
+                @Cached TruffleStringIterator.NextNode next) {
+            Object[] arguments = frame.getArguments();
+            ProtosPrelude prelude = ProtosFrameArguments.preludeOrNull(arguments);
+            requireArity(prelude, argumentCount(arguments), 1);
+            return scalars(prelude, argument(arguments, 0), length, createIterator, next);
+        }
+    }
+
     private static final ProtosNativeClosureBody STANDARD_SIZE_BODY =
             (activation, supplied) -> size(activation, supplied, TruffleString.CodePointLengthNode.getUncached());
     private static final ProtosNativeClosureBody STANDARD_AT_BODY =
@@ -209,9 +227,10 @@ public final class ProtosStandardStringProtocol {
     }
 
     /**
-     * The private range extraction of {@code std:text}, which captures it and removes its
+     * The private text primitives of {@code std:text}, which captures them and removes their
      * bootstrap slot: {@code between(text, start, end)} answers the scalars at
-     * {@code [start, end)}. It is not a String message.
+     * {@code [start, end)}, and {@code scalars(text)} answers a new Array with the Integer of
+     * each scalar. They are not String messages.
      */
     public static ProtosObjectValue createRangeFacility() {
         ProtosObjectValue facility = new ProtosObjectValue(ProtosObjectValue.rootObject());
@@ -220,6 +239,11 @@ public final class ProtosStandardStringProtocol {
                 ProtosClosureValue.nativeClosure(
                         ProtosBuiltinDeclaration.STANDARD_STRING_PROTOCOL_RANGE,
                         ProtosStandardStringProtocol::range));
+        facility.createLocalSlot(
+                "scalars",
+                ProtosClosureValue.nativeClosure(
+                        ProtosBuiltinDeclaration.STANDARD_STRING_PROTOCOL_SCALARS,
+                        ProtosStandardStringProtocol::scalars));
         return facility.freeze();
     }
 
@@ -242,6 +266,24 @@ public final class ProtosStandardStringProtocol {
             throw ProtosBuiltinKernelNode.error(prelude);
         }
         return string.scalarRangeForRuntime((int) first, (int) last, substring);
+    }
+
+    private static Object scalars(ProtosActivation activation, List<?> supplied) {
+        requireArity(activation, supplied.size(), 1);
+        return scalars(activation.preludeOrNullForRuntime(), supplied.get(0),
+                TruffleString.CodePointLengthNode.getUncached(),
+                TruffleString.CreateCodePointIteratorNode.getUncached(),
+                TruffleStringIterator.NextNode.getUncached());
+    }
+
+    private static Object scalars(
+            ProtosPrelude prelude, Object text,
+            TruffleString.CodePointLengthNode length,
+            TruffleString.CreateCodePointIteratorNode createIterator,
+            TruffleStringIterator.NextNode next) {
+        long[] scalars =
+                requireStringReceiver(text, prelude).scalarsForRuntime(length, createIterator, next);
+        return new ProtosArrayValue(prelude.arrayPrototype(), scalars);
     }
 
     static Object concatenateAll(

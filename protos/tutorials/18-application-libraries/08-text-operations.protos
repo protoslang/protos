@@ -56,6 +56,17 @@ print(Text.integer("4 apples") === null)        // true
 names: Arrays.sort(["pear", "apple", "fig"], (left, right) => Text.precedes(left, right))
 print(Text.join(names, " "))                    // apple fig pear
 
+// scalars gives the Integer of each scalar, to test characters by range.
+// 48 is "0" and 57 is "9".
+digits: 0
+for(value in Text.scalars("Route 66, km 7")) {
+    if((value >= 48) && (value <= 57)) {
+        digits = digits + 1
+    }
+}
+print(digits)                                   // 3
+print(Text.scalars("\u{1F600}")[0])             // 128512
+
 // An accent can be its own scalar. Grapheme boundaries say where a cut keeps
 // each visible character whole.
 word: "e\u{301}a"

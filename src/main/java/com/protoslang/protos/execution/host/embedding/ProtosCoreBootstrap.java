@@ -836,7 +836,7 @@ public final class ProtosCoreBootstrap {
                         Map.of(
                                 ProtosRuntimeMetadataFacility.BOOTSTRAP_SLOT,
                                 ProtosRuntimeMetadataFacility::createFacility)),
-                // The private range extraction of std:text.
+                // The private text primitives of std:text.
                 Map.entry(
                         ProtosModuleKey.module("std:text"),
                         Map.of(

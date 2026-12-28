@@ -14,8 +14,8 @@ exact contract.
 
 ## Text operations
 
-`std:text` cuts, searches, splits, joins and orders Strings, and converts between
-Integers and text. It needs no authority.
+`std:text` cuts, searches, splits, joins and orders Strings, converts between
+Integers and text, and gives the number of each scalar. It needs no authority.
 
 | Operation | Answers |
 |---|---|
@@ -30,6 +30,7 @@ Integers and text. It needs no authority.
 | `decimal(value)` | The decimal text of an Integer of any size |
 | `integer(text)` | The Integer of a decimal text, or `null` when it is not one |
 | `precedes(left, right)` | Whether `left` comes before `right` in Unicode scalar order |
+| `scalars(text)` | An Array with the Integer of each Unicode scalar |
 
 ```protos
 Text: import("std:text")
@@ -46,13 +47,15 @@ Text.decimal(-42)                      // "-42"
 Text.integer("007")                    // 7
 Text.integer("7 apples")               // null
 Text.precedes("apple", "pear")         // true
+Text.scalars("A😀")                    // [65, 128512]
 ```
 
 - Positions count Unicode scalars, as `text[index]` does. A cut can therefore
   separate a letter from its combining accent; use
   [grapheme boundaries](#grapheme-boundaries) when that matters.
-- Only `decimal` and `integer` convert. A wrong type, a negative or out-of-range position, or an
-  empty separator in `split` or `splitFirst` signals an Error.
+- Only `decimal` and `integer` convert between Integers and decimal text. A wrong
+  type, a negative or out-of-range position, or an empty separator in `split` or
+  `splitFirst` signals an Error.
 - `lines` gives the same lines as repeated `readLine()` calls, so a final line
   ending adds no empty line.
 - `integer` accepts an optional `-` and ASCII digits, and nothing else: no `+`, no
@@ -60,6 +63,9 @@ Text.precedes("apple", "pear")         // true
 - `precedes` compares scalars, so `"B"` comes before `"a"`. It is not an
   alphabetical order for people. Sort an Array of Strings with
   `Arrays.sort(names, (left, right) => Text.precedes(left, right))`.
+- `scalars` helps when a program compares many characters with ranges, such as
+  "is it a digit?": it reads the whole text once and gives Integers. For a part of
+  the text, call `slice` first. No operation makes a String from the Integers.
 - `trim` removes every Unicode whitespace character, including the no-break
   space.
 

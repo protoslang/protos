@@ -17,6 +17,7 @@
 Assertions: import("std:test/assertions")
 Test: import("std:test/test")
 Graphemes: import("std:text/graphemes")
+Text: import("std:text")
 
 same: (text, expected) => {
     actual: Graphemes.boundaries(text)
@@ -54,6 +55,30 @@ tests: [
         same("\u{1F468}\u{200D}\u{1F469}", Array(0, 3))
         same("\u{600}a\u{903}", Array(0, 3))
         same("\u{FEFF}\u{0}\u{20000}", Array(0, 1, 2, 3))
+    }),
+    Test("long texts keep each cluster whole at every offset", () => {
+        plain: "a"
+        while(plain.size() < 8200) { plain = plain + plain }
+        // Clusters of several scalars around the offsets 4096 and 8192.
+        for(near in [4096, 8192]) {
+            for(cluster in ["\r\n", "e\u{301}", "\u{1F1FA}\u{1F1F8}", "\u{1F468}\u{200D}\u{1F469}", "\u{915}\u{94D}\u{937}"]) {
+                lead: near - 4
+                while(lead <= (near + 1)) {
+                    actual: Graphemes.boundaries(Text.slice(plain, 0, lead) + cluster + cluster)
+                    Assertions.require(actual.size() == (lead + 3))
+                    Assertions.require(actual[lead] == lead)
+                    Assertions.require(actual[lead + 1] == (lead + cluster.size()))
+                    Assertions.require(actual[lead + 2] == (lead + 2 * cluster.size()))
+                    lead = lead + 1
+                }
+            }
+            for(size in [near - 1, near, near + 1]) {
+                actual: Graphemes.boundaries(Text.slice(plain, 0, size))
+                Assertions.require(actual.size() == (size + 1))
+                Assertions.require(actual[size] == size)
+            }
+        }
+        null
     }),
     Test("non-String arguments signal ordinary Error", () => {
         for(value in Array(null, true, 1, 1.0, Array(), {})) {
