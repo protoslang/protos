@@ -17,6 +17,12 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.36
+
+- `print` shows Fractions as `1/2` and Complex numbers as `Complex(3, 4)`,
+  alone and inside Arrays, Maps and IdentityMaps, instead of `<object>`. The
+  text is the one the REPL already uses.
+
 ## 0.5.35
 
 - LIB037: `std:llvm` describes LLVM IR with ordinary Protos objects and needs no
