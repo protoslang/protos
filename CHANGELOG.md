@@ -17,6 +17,11 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.40
+
+- The specification now states two behaviors that Protos already had (D329). An extracted Closure, such as `dog.speak`, has a copy of the slots of the stored Closure and the same open, closed or frozen state. The factories of `Array`, `Map`, `IdentityMap`, `Bytes`, `Vector` and `Matrix` require a receiver that delegates to them.
+- Add conformance tests for both rules, a tutorial lesson and an example about Closures with slots, and explanations in the guides.
+
 ## 0.5.39
 
 - `std:llvm` can run compiled code in the process: `LLVM.load(source)` compiles a module or IR text, `code.function(function)` answers a Closure that calls a compiled function, and `code.close()` frees the code. It needs the authorized LLVM 23.1 library, on the JVM and on Native.
