@@ -1661,7 +1661,8 @@ module; those standard prototypes are frozen.
 
 The module members `Vector` and `Matrix` act as ordinary constructors invoked
 with ordinary call syntax. Their invocation, argument binding, and failure
-follow ordinary callable semantics.
+follow ordinary callable semantics. The delegation parent of the Vector or
+Matrix that a constructor creates is the receiver of that invocation.
 
 ### Numeric admission
 
