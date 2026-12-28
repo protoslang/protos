@@ -439,6 +439,50 @@ ordinary alias/copy     -> same Closure object
 This freshness does not introduce a `Method` type. The result of extraction is
 still a Closure.
 
+## An extracted Closure has its own copy of the slots
+
+A Closure is an ordinary object, so it can have slots. Extraction copies them:
+the new Closure has the same names and the exact same values, and is open, closed
+or frozen as the stored Closure is at that moment.
+
+```protos
+speak: () => { name }
+speak.volume: 3
+dog: { name: "Rex"; speak: speak }
+
+a: dog.speak
+a.volume             // 3
+a.volume = 10
+speak.volume         // 3: the stored Closure did not change
+```
+
+This makes it possible to give an operation a named variant in a slot. The
+Standard Library does it in `Server.serveOne` and `Server.serveOne.owning`.
+
+It also means that a change can be lost. Each `dog.speak` is a new copy, so this
+changes a Closure that nothing keeps:
+
+```protos
+dog.speak.volume = 10
+dog.speak.volume     // 3
+```
+
+To change the stored Closure, reach it without extraction. `slotValue` answers
+the exact value of a local slot:
+
+```protos
+dog.slotValue("speak").volume = 10
+dog.speak.volume     // 10
+```
+
+If the slots should not change, freeze the stored Closure. Its extractions are
+then frozen too, and `dog.speak.volume = 10` signals an Error instead of being
+lost.
+
+A slot named `call` is copied like any other, with a visible effect:
+`dog.speak()` runs the body of the Closure, but `f: dog.speak` followed by `f()`
+is an ordinary call to `f`, which finds and runs the copied `call`.
+
 ## Immediate invocation and extraction are different observations
 
 These two forms preserve compatible receiver semantics:
@@ -929,7 +973,7 @@ executes each case.
 5. Keep `this` and `context` separate: receiver state and activation-local state
    are different dimensions.
 6. Extracting a Closure-valued member preserves receiver semantics and creates a
-   fresh Closure identity.
+   fresh Closure identity, with its own copy of the slots.
 7. Ordinary aliasing of an already-extracted Closure preserves that exact
    identity.
 8. Treat `super` as a message-send lookup form, never as a value.
@@ -949,6 +993,8 @@ The corresponding introductory executable tutorial material is:
 - [`../../protos/tutorials/03-closures/01-closure.protos`](../../protos/tutorials/03-closures/01-closure.protos)
 - [`../../protos/tutorials/03-closures/02-captured-state.protos`](../../protos/tutorials/03-closures/02-captured-state.protos)
 - [`../../protos/tutorials/03-closures/03-return-home.protos`](../../protos/tutorials/03-closures/03-return-home.protos)
+- [`../../protos/tutorials/03-closures/04-slots-of-extracted-closures.protos`](../../protos/tutorials/03-closures/04-slots-of-extracted-closures.protos)
+- [`../../protos/examples/closures/operation-variants.protos`](../../protos/examples/closures/operation-variants.protos)
 - [`../../protos/examples/closures/non-local-return.protos`](../../protos/examples/closures/non-local-return.protos)
 - [`../../protos/tutorials/07-call-arguments/01-defaults-args-and-rest.protos`](../../protos/tutorials/07-call-arguments/01-defaults-args-and-rest.protos)
 - [`../../protos/examples/closures/rest-arguments.protos`](../../protos/examples/closures/rest-arguments.protos)

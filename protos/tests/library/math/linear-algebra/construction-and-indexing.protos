@@ -83,6 +83,49 @@ tests: [
         Assertions.signals(Error, () => { Vector(1, Vector(1)) })
         Assertions.signals(Error, () => { Matrix(1, 1, Float {}) })
     }),
+    Test("factories reject receivers that do not delegate to them", () => {
+        vectorConstruct: Vector.slotValue("construct")
+        matrixConstruct: Matrix.slotValue("construct")
+
+        ordinaryVector: { construct: vectorConstruct }
+        ordinaryMatrix: { construct: matrixConstruct }
+        Assertions.signals(Error, () => { ordinaryVector(1) })
+        Assertions.signals(Error, () => { ordinaryVector.construct(1) })
+        Assertions.signals(Error, () => { ordinaryMatrix(1, 1, 1) })
+        Assertions.signals(Error, () => { ordinaryMatrix.construct(1, 1, 1) })
+
+        matrixAsVector: Matrix { construct: vectorConstruct }
+        vectorAsMatrix: Vector { construct: matrixConstruct }
+        arrayAsVector: Array { construct: vectorConstruct }
+        vectorAsArray: Vector { construct: Array.slotValue("construct") }
+        Assertions.signals(Error, () => { matrixAsVector(1) })
+        Assertions.signals(Error, () => { vectorAsMatrix(1, 1, 1) })
+        Assertions.signals(Error, () => { arrayAsVector(1) })
+        Assertions.signals(Error, () => { vectorAsArray(1) })
+    }),
+    Test("factories admit receivers that delegate to them", () => {
+        checked: 0
+        DirectVector: Vector {}
+        IndirectVector: DirectVector {}
+        CopiedVector: Vector { construct: Vector.slotValue("construct") }
+        for(receiver in [DirectVector, IndirectVector, CopiedVector]) {
+            made: receiver(1, 2)
+            Assertions.require(made.parent() === receiver)
+            Assertions.require(made.size() == 2)
+            checked = checked + 1
+        }
+
+        DirectMatrix: Matrix {}
+        IndirectMatrix: DirectMatrix {}
+        CopiedMatrix: Matrix { construct: Matrix.slotValue("construct") }
+        for(receiver in [DirectMatrix, IndirectMatrix, CopiedMatrix]) {
+            made: receiver(1, 2, 3, 4)
+            Assertions.require(made.parent() === receiver)
+            Assertions.require(made.columns() == 2)
+            checked = checked + 1
+        }
+        Assertions.require(checked == 6)
+    }),
     Test("indexes are exact in-range Integers", () => {
         v: Vector(10, 20, 30)
         m: Matrix(2, 2, 1, 2, 3, 4)

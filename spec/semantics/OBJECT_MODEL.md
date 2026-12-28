@@ -539,7 +539,7 @@ Each operation either signals before producing a normal result or returns the co
 Their results are ordinary objects; `...` has no knowledge that `without` or `alias` was used. These operations therefore remain ordinary utilities built on the local-slot structure already exposed by Core reflection rather than a separate trait, method-cloning, or composition mechanism.
 ## 22. Open Objects
 
-Objects created through ordinary program execution are initially open and mutable. A standard object may instead have a normative publication contract that makes its bootstrap-construction phase unobservable and fixes a later guest-observable structural state.
+Objects created through ordinary program execution are initially open and mutable, unless the rule that creates them says otherwise. For example, an extracted Closure has the state of the stored Closure (`CALLABLES.md` §11). A standard object may instead have a normative publication contract that makes its bootstrap-construction phase unobservable and fixes a later guest-observable structural state.
 
 ### Standard shared-object publication
 

@@ -67,6 +67,7 @@ instead.
 | Summarize threshold alerts and reconcile forward/reverse stride samples | `algorithms/stride-sampling-summary.protos` |
 | Store, compose and invert first-class functions | `closures/first-class-functions.protos` |
 | Capture independent values in a collection of Closures | `closures/value-capture.protos` |
+| Give an operation a named variant, as in `service.open` and `service.open.owning` | `closures/operation-variants.protos` |
 | Delegate optional behavior to a helper object | `objects/rosetta-delegates.protos` |
 | Work with exact Fractions, Float mixing, Complex numbers and square roots | `numbers/exact-and-complex.protos` |
 | Set, clear, test and toggle Integer flags with an explicit 32-bit mask | `numbers/bit-flags-and-masks.protos` |

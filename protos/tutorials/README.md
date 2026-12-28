@@ -19,6 +19,9 @@ introduces normal final-expression results and the equivalence of `^value` and
 contextual `return value`. The third lesson demonstrates an early exit through
 nested callbacks and records the visited elements in an explicit counter, so the
 skipped remainder of the enclosing function is observable.
+[`03-closures/04-slots-of-extracted-closures.protos`](03-closures/04-slots-of-extracted-closures.protos)
+shows that reading a method copies the slots of its Closure, why a change to that
+copy can be lost, and how to change the stored Closure instead.
 
 [`01-values-and-slots/04-bitwise-operators.protos`](01-values-and-slots/04-bitwise-operators.protos)
 teaches the six bitwise and shift operators (`&`, `|`, binary `~`, prefix `~`,

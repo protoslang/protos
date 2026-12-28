@@ -1,0 +1,102 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// D329: the receiver of a standard collection factory must be that factory or
+// an object that delegates to it. Copying `construct` does not change this.
+
+Assertions: import("std:test/assertions")
+Test: import("std:test/test")
+
+Bytes: Encoding.UTF8.encode("").parent()
+
+copiedConstructIsRejected: (factory) => {
+    ordinary: {
+        construct: factory.slotValue("construct")
+    }
+    Assertions.signals(Error, () => { ordinary() })
+    Assertions.signals(Error, () => { ordinary.construct() })
+}
+
+delegatingReceiversAreAdmitted: (factory) => {
+    Direct: factory {}
+    Indirect: Direct {}
+    Copied: factory {
+        construct: factory.slotValue("construct")
+    }
+    checked: 0
+    for(receiver in [factory, Direct, Indirect, Copied]) {
+        made: receiver()
+        Assertions.require(made.parent() === receiver)
+        Assertions.require(made.size() == 0)
+        checked = checked + 1
+    }
+    Assertions.require(checked == 4)
+}
+
+// An object that delegates to one factory is no receiver for the other three.
+otherFactoriesAreRejected: (factory) => {
+    checked: 0
+    for(other in [Array, Map, IdentityMap, Bytes]) {
+        if(other !== factory) {
+            Crossed: factory {
+                construct: other.slotValue("construct")
+            }
+            Assertions.signals(Error, () => { Crossed() })
+            Assertions.signals(Error, () => { Crossed.construct() })
+            checked = checked + 1
+        }
+    }
+    Assertions.require(checked == 3)
+}
+
+tests: [
+    Test("a copied construct rejects an object that does not delegate to Array", () => {
+        copiedConstructIsRejected(Array)
+    }),
+    Test("a copied construct rejects an object that does not delegate to Map", () => {
+        copiedConstructIsRejected(Map)
+    }),
+    Test("a copied construct rejects an object that does not delegate to IdentityMap", () => {
+        copiedConstructIsRejected(IdentityMap)
+    }),
+    Test("a copied construct rejects an object that does not delegate to Bytes", () => {
+        copiedConstructIsRejected(Bytes)
+    }),
+    Test("the Array factory admits direct and indirect delegation", () => {
+        delegatingReceiversAreAdmitted(Array)
+    }),
+    Test("the Map factory admits direct and indirect delegation", () => {
+        delegatingReceiversAreAdmitted(Map)
+    }),
+    Test("the IdentityMap factory admits direct and indirect delegation", () => {
+        delegatingReceiversAreAdmitted(IdentityMap)
+    }),
+    Test("the Bytes factory admits direct and indirect delegation", () => {
+        delegatingReceiversAreAdmitted(Bytes)
+    }),
+    Test("an object that delegates to Array rejects the other factories", () => {
+        otherFactoriesAreRejected(Array)
+    }),
+    Test("an object that delegates to Map rejects the other factories", () => {
+        otherFactoriesAreRejected(Map)
+    }),
+    Test("an object that delegates to IdentityMap rejects the other factories", () => {
+        otherFactoriesAreRejected(IdentityMap)
+    }),
+    Test("an object that delegates to Bytes rejects the other factories", () => {
+        otherFactoriesAreRejected(Bytes)
+    })
+]
+tests.freeze()

@@ -508,6 +508,18 @@ object.foo[index]: value
 ```
 
 `object.foo` and `object["foo"]` are not equivalent unless the object's own `at` implementation deliberately makes them behave that way. Reflection facilities, if they provide dynamic slot access or creation, remain separate from `[]`.
+## Receivers of the standard collection factories
+
+This rule applies to the standard factory `construct` of `Array`, `Map`,
+`IdentityMap`, `Bytes`, `Vector` and `Matrix`. The receiver must be the standard
+factory object itself or an object that delegates to it, directly or indirectly.
+Any other receiver signals an `Error`, and no object is created. Copying
+`construct` does not change this rule.
+
+The condition is to delegate to the factory, not to have inherited `construct`:
+an object that delegates to `Map` and has a copied `construct` is admitted. The
+eligibility of `%{...}` is a separate rule, defined below.
+
 ## Map Construction and Initial Association Definition
 
 The `%{...}` syntax defined by `../PROTOS_GRAMMAR.md` constructs initial
@@ -704,8 +716,8 @@ ordinary call:
 ```
 
 Consequently the standard factory semantics in this section apply only when
-ordinary invocation reaches the standard `Array` factory `construct`, on the
-standard `Array` or an object inheriting that ordinary factory behavior. Shadowing `Array` affects bracket construction
+ordinary invocation reaches the standard `Array` factory `construct`, on a
+receiver admitted by **Receivers of the standard collection factories**. Shadowing `Array` affects bracket construction
 exactly as it affects an explicit `Array(...)` call; a non-invokable selected
 value fails by the ordinary invocation rules.
 
