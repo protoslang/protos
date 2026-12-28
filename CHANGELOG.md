@@ -17,6 +17,11 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.39
+
+- `std:llvm` can run compiled code in the process: `LLVM.load(source)` compiles a module or IR text, `code.function(function)` answers a Closure that calls a compiled function, and `code.close()` frees the code. It needs the authorized LLVM 23.1 library, on the JVM and on Native.
+- New lesson `22-llvm/03-running-code.protos` and example `llvm/run-formula.protos`.
+
 ## 0.5.38
 
 - Reduce the time of the first parse with `std:source/parser` in a process: on

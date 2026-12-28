@@ -35,6 +35,14 @@ entry text:
 - [0.1.100–0.1.199](changelog/PROTOS_SPEC_CHANGELOG-0.1.100-0.1.199.md)
 - [0.1.041–0.1.099](changelog/PROTOS_SPEC_CHANGELOG-0.1.041-0.1.099.md)
 
+## [0.1.556] - 2026-12-28
+
+### D327-B — Run compiled code in the process with `LLVM.load`
+
+- `semantics/LLVM.md` §1: `std:llvm` exports the native operation `load`.
+- `semantics/LLVM.md` §6: `load(source)` compiles a module or IR text and keeps the code in the process until `close()`. `function` answers an ordinary Closure that calls a compiled function. The section states the types, the lifetime, the external symbols and the limits, and the exception to the rule that every operation releases its native resources.
+- `semantics/LLVM.md` §7: `operation` can also be `"load"` or `"link"`.
+
 ## [0.1.555] - 2026-12-28
 
 ### D328 — Call a C function through a pointer with `FFI.bindPointer`
