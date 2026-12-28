@@ -119,14 +119,14 @@ decodeMarked: (bytes, first, last) => {
 decodeInterval: (bytes, first, last) => {
     result: ""
     if(last > first) {
-        if(startsWithMark(bytes, first, last)) {
+        if((bytes[first] == 239) && startsWithMark(bytes, first, last)) {
             result = decodeMarked(bytes, first, last)
         } else {
             if((first == 0) && (last == bytes.size())) {
                 result = Encoding.UTF8.decode(bytes)
             } else {
-                buffer: emptyBytes()
-                appendInterval(buffer, bytes, first, last)
+                buffer: Encoding.UTF8.encode("")
+                buffer.addRange(bytes, first, last)
                 result = Encoding.UTF8.decode(buffer)
             }
         }

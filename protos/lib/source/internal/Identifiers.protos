@@ -61,11 +61,14 @@ isNfc: (scalars) => {
     unicode().isNfc(scalars)
 }
 
-// Derived from the identifier predicate itself, including underscore.
+// Derived from the identifier predicates themselves, including underscore.
+asciiIdentifierStart: Builder.sized(128, false)
 asciiIdentifierContinue: Builder.sized(128, false)
 asciiScalar: 0
 while(asciiScalar < 128) {
+    asciiIdentifierStart[asciiScalar] = isIdentifierStart(asciiScalar)
     asciiIdentifierContinue[asciiScalar] = isIdentifierContinue(asciiScalar)
     asciiScalar = asciiScalar + 1
 }
+asciiIdentifierStart.freeze()
 asciiIdentifierContinue.freeze()

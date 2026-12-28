@@ -216,9 +216,9 @@ failed: (diagnosticCode, offset, message) => {
 // Ordinary single-line literal delimited by `quote` (39 or 34).
 scanQuoted: (cursor, quote, withEscapes: true) => {
     bytes: cursor.bytes()
-    literalStart: cursor.scalarOffset()
+    literalStart: cursor.scalarOffset
     cursor.advanceAscii(1)
-    contentStart: cursor.byteOffset()
+    contentStart: cursor.byteOffset
     contentEnd: contentStart
     // Both are created by the first valid escape; until then the content is
     // an untouched source interval.
@@ -247,13 +247,13 @@ scanQuoted: (cursor, quote, withEscapes: true) => {
             done = true
         } else {
             if(current == quote) {
-                contentEnd = cursor.byteOffset()
+                contentEnd = cursor.byteOffset
                 cursor.advanceAscii(1)
                 done = true
             } else {
                 // The run stopped at a backslash.
-                escapeStart: cursor.scalarOffset()
-                escapeByte: cursor.byteOffset()
+                escapeStart: cursor.scalarOffset
+                escapeByte: cursor.byteOffset
                 decoded: readEscape(cursor)
                 if(decoded >= 0) {
                     if(diagnosticCode === null) {
@@ -266,7 +266,7 @@ scanQuoted: (cursor, quote, withEscapes: true) => {
                         Utf8.appendInterval(buffer, bytes, runStart, escapeByte)
                         Utf8.appendScalar(buffer, decoded)
                         if(withEscapes) {
-                            spans.add(escapeSpan(escapeStart, cursor.scalarOffset()))
+                            spans.add(escapeSpan(escapeStart, cursor.scalarOffset))
                         }
                     }
                 } else {
@@ -277,7 +277,7 @@ scanQuoted: (cursor, quote, withEscapes: true) => {
                         diagnosticMessage = observed.hostMessage
                     }
                 }
-                runStart = cursor.byteOffset()
+                runStart = cursor.byteOffset
             }
         }
     }
@@ -444,9 +444,9 @@ normalizeIndentation: (bytes, first, last, escaped) => {
 // Triple-double-quoted multiline literal; the cursor is at its `"""`.
 scanTriple: (cursor, withEscapes: true) => {
     bytes: cursor.bytes()
-    literalStart: cursor.scalarOffset()
+    literalStart: cursor.scalarOffset
     cursor.advanceAscii(3)
-    contentStart: cursor.byteOffset()
+    contentStart: cursor.byteOffset
     contentEnd: -1
     // Created by the first valid escape, and only when intervals are read.
     spans: null
@@ -469,7 +469,7 @@ scanTriple: (cursor, withEscapes: true) => {
         } else {
             if(current == 34) {
                 if((cursor.byteAhead(1) == 34) && (cursor.byteAhead(2) == 34)) {
-                    contentEnd = cursor.byteOffset()
+                    contentEnd = cursor.byteOffset
                     cursor.advanceAscii(3)
                     done = true
                 } else {
@@ -478,7 +478,7 @@ scanTriple: (cursor, withEscapes: true) => {
                 }
             } else {
                 // The run stopped at a backslash.
-                escapeStart: cursor.scalarOffset()
+                escapeStart: cursor.scalarOffset
                 decoded: readEscape(cursor)
                 if(decoded >= 0) {
                     escaped = true
@@ -486,7 +486,7 @@ scanTriple: (cursor, withEscapes: true) => {
                         if(spans === null) {
                             spans = Builder.create()
                         }
-                        spans.add(escapeSpan(escapeStart, cursor.scalarOffset()))
+                        spans.add(escapeSpan(escapeStart, cursor.scalarOffset))
                     }
                 } else {
                     if(diagnosticCode === null) {
