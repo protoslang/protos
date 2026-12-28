@@ -221,6 +221,54 @@ final class ProtosCliTest {
     }
 
     @Test
+    void printShowsFractionsAndComplexNumbers() {
+        assertPrints("1/2", "1 / 2");
+        assertPrints("-1/2", "-1 / 2");
+        assertPrints("-1/2", "1 / -2");
+        assertPrints("1", "1 / 5 + 4 / 5");
+        assertPrints(
+                "-123456789012345678901234567890/11", "-123456789012345678901234567890 / 11");
+        assertPrints(
+                "1/123456789012345678901234567890", "1 / 123456789012345678901234567890");
+
+        assertPrints("Complex(3, 4)", "Complex(3, 4)");
+        assertPrints("Complex(-1/2, 2/3)", "Complex(-1 / 2, 2 / 3)");
+        assertPrints("Complex(0.5, -0.0)", "Complex(0.5, -0.0)");
+        assertPrints("Complex(-0.0, 0.0)", "Complex(-0.0, 0.0)");
+        assertPrints("Complex(NaN, Infinity)", "Complex(0.0 / 0.0, 1.0 / 0.0)");
+        assertPrints("Complex(-Infinity, 1)", "Complex(-1.0 / 0.0, 1)");
+    }
+
+    @Test
+    void printShowsFractionsAndComplexNumbersInsideCollections() {
+        assertPrints("[1/2, 0.5, Complex(3, 4)]", "[1 / 2, 0.5, Complex(3, 4)]");
+        assertPrints("{1/2: Complex(0, 1)}", "%{(1 / 2): Complex(0, 1)}");
+
+        R identityMap =
+                run("-e", "m: IdentityMap(); m[1 / 2] = Complex(0, 1); print(m)");
+        assertEquals(0, identityMap.c, identityMap.e);
+        assertEquals("IdentityMap{1/2: Complex(0, 1)}\n", identityMap.o);
+
+        // The same Fraction twice is not a cycle.
+        R repeated = run("-e", "half: 1 / 2; print([half, half, Complex(half, half)])");
+        assertEquals(0, repeated.c, repeated.e);
+        assertEquals("[1/2, 1/2, Complex(1/2, 1/2)]\n", repeated.o);
+    }
+
+    @Test
+    void printKeepsTheTextOfOrdinaryObjectsAndNumericPrototypes() {
+        assertPrints("<object>", "Object()");
+        assertPrints("[<object>, <object>]", "[Fraction, Complex]");
+    }
+
+    private void assertPrints(String expected, String expression) {
+        R result = run("-e", "print(" + expression + ")");
+        assertEquals(0, result.c, result.e);
+        assertEquals(expected + "\n", result.o);
+        assertTrue(result.e.isBlank(), result.e);
+    }
+
+    @Test
     void printArityFailuresAreOrdinaryProtosErrors() {
         R zero = run("-e", "print()");
         assertEquals(1, zero.c);
