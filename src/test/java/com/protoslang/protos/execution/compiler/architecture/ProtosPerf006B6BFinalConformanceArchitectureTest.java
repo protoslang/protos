@@ -112,11 +112,8 @@ final class ProtosPerf006B6BFinalConformanceArchitectureTest {
 
         assertTrue(objectProtocol.contains("isStandardCallImplementation("));
         assertTrue(objectProtocol.contains("isCanonicalStandardCallSelection("));
-        assertTrue(bytecodeRoot.contains("prepareStructuredObjectCall"));
-        assertTrue(
-                bytecodeRoot.contains(
-                        "prepared Closure call has no PLAT032 Object.call capability"));
-        assertTrue(bytecodeRoot.contains("ProtosCallRequest.selectedBody("));
+        assertTrue(objectProtocol.contains("ProtosFunctionCallDispatchers.SelectedBodyCallNode"));
+        assertFalse(bytecodeRoot.contains("prepareStructuredObjectCall"));
         String builtin = readMain("execution/bytecode/activation/ProtosBuiltinCallRootNode.java");
         assertTrue(builtin.contains("StructuredNativeInvocation.forBodyOrNull("));
         assertTrue(builtin.contains("structuredDispatchTargetForEnteredContext(structured.declaration())"));

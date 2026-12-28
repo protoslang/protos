@@ -354,16 +354,24 @@ public final class ProtosStandardMapProtocol {
  static ProtosMapValue standardConstructionOrNull(
          Object receiver,
          ProtosPrelude prelude) {
-  Object canonical =
-          prelude == null
-                  ? null
-                  : prelude.bindings().readLocalSlot("Map").orElse(null);
-  if (!(canonical instanceof ProtosObjectValue p)
+  if (prelude == null
           || !(receiver instanceof ProtosObjectValue r)
-          || !delegatesTo(r, p)) {
+          || !delegatesToMapPrototype(r, prelude)) {
    return null;
   }
   return newStandardMap(r);
+ }
+
+ private static boolean delegatesToMapPrototype(
+         ProtosObjectValue receiver, ProtosPrelude prelude) {
+  Object current = receiver;
+  while (current instanceof ProtosObjectValue object) {
+   if (prelude.isMapPrototypeForRuntime(object)) {
+    return true;
+   }
+   current = object.parent().orElse(null);
+  }
+  return false;
  }
 
  /**
@@ -662,6 +670,5 @@ public final class ProtosStandardMapProtocol {
    throw err(a);
   }
  }
- private static boolean delegatesTo(ProtosObjectValue r,ProtosObjectValue p){Object c=r;while(c instanceof ProtosObjectValue o){if(o==p)return true;c=o.parent().orElse(null);}return false;}
  private static ProtosSignalException err(ProtosActivation a){return new ProtosSignalException(ProtosCoreErrors.newError(a));}
 }

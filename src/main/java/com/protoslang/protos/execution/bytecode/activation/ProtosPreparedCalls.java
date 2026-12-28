@@ -23,7 +23,6 @@ import com.protoslang.protos.execution.ProtosStructuredControlCalls.PreparedEnsu
 import com.protoslang.protos.execution.ProtosStructuredControlCalls.PreparedErrorHandlerCall;
 import com.protoslang.protos.execution.ProtosStructuredControlCalls.PreparedLoopCall;
 import com.protoslang.protos.execution.ProtosStructuredControlCalls.PreparedStandardImportCall;
-import com.protoslang.protos.execution.ProtosStructuredControlCalls.PreparedStandardObjectCall;
 import com.protoslang.protos.execution.ProtosStructuredEachCalls.PreparedArrayEachCall;
 import com.protoslang.protos.execution.ProtosStructuredEachCalls.PreparedArrayMatchCall;
 import com.protoslang.protos.execution.ProtosStructuredEachCalls.PreparedBytesEachCall;
@@ -88,7 +87,6 @@ final class ProtosPreparedCalls {
         final boolean mapAtPut;
         final boolean mapRemove;
         final boolean directControlNative;
-        final boolean objectCall;
         final ProtosModuleRuntime importRuntime;
 
         private StructuredCallCapabilities(
@@ -108,7 +106,6 @@ final class ProtosPreparedCalls {
                 boolean mapAtPut,
                 boolean mapRemove,
                 boolean directControlNative,
-                boolean objectCall,
                 ProtosModuleRuntime importRuntime) {
             this.ensure = ensure;
             this.errorHandler = errorHandler;
@@ -126,7 +123,6 @@ final class ProtosPreparedCalls {
             this.mapAtPut = mapAtPut;
             this.mapRemove = mapRemove;
             this.directControlNative = directControlNative;
-            this.objectCall = objectCall;
             this.importRuntime = importRuntime;
             int controlCapabilities =
                     (ensure ? 1 : 0)
@@ -145,7 +141,6 @@ final class ProtosPreparedCalls {
                             + (mapAtPut ? 1 : 0)
                             + (mapRemove ? 1 : 0)
                             + (directControlNative ? 1 : 0)
-                            + (objectCall ? 1 : 0)
                             + (importRuntime != null ? 1 : 0);
             if (controlCapabilities > 1) {
                 throw new IllegalArgumentException(
@@ -171,7 +166,6 @@ final class ProtosPreparedCalls {
                 boolean mapAtPut,
                 boolean mapRemove,
                 boolean directControlNative,
-                boolean objectCall,
                 ProtosModuleRuntime importRuntime) {
             boolean any =
                     ensure
@@ -190,7 +184,6 @@ final class ProtosPreparedCalls {
                             || mapAtPut
                             || mapRemove
                             || directControlNative
-                            || objectCall
                             || importRuntime != null;
             if (!any) {
                 return null;
@@ -212,7 +205,6 @@ final class ProtosPreparedCalls {
                     mapAtPut,
                     mapRemove,
                     directControlNative,
-                    objectCall,
                     importRuntime);
         }
     }
@@ -321,13 +313,10 @@ final class ProtosPreparedCalls {
                     ProtosStandardMapProtocol.isStandardAtPutImplementation(closure),
                     ProtosStandardMapProtocol.isStandardRemoveImplementation(closure),
                     ProtosStandardErrorProtocol.isStandardSignalImplementation(closure),
-                    ProtosStandardObjectProtocol.isStandardCallImplementation(closure),
                     ProtosStandardImportProtocol.structuredImportRuntimeForImplementation(closure));
         }
 
         ProtosActivation activation() { return activation; }
-
-        boolean isStructuredObjectCall() { return structured != null && structured.objectCall; }
 
         boolean isStructuredCaseOf() {
             return ProtosStandardObjectProtocol.isStandardCaseOfImplementation(nativeBody);
@@ -450,7 +439,6 @@ final class ProtosPreparedCalls {
          */
         private static final java.util.Set<ProtosBuiltinDeclaration> STRUCTURED_DECLARATIONS =
                 java.util.EnumSet.of(
-                        ProtosBuiltinDeclaration.STANDARD_OBJECT_PROTOCOL_STANDARD_CALL,
                         ProtosBuiltinDeclaration.IMPORT_BRIDGE_EXECUTE,
                         ProtosBuiltinDeclaration.STANDARD_OBJECT_PROTOCOL_STANDARD_ENSURE,
                         ProtosBuiltinDeclaration.STANDARD_ERROR_PROTOCOL_HANDLE,
@@ -491,9 +479,6 @@ final class ProtosPreparedCalls {
                 ProtosNativeClosureBody nativeBody,
                 StructuredCallCapabilities structured) {
             if (structured != null) {
-                if (structured.objectCall) {
-                    return ProtosBuiltinDeclaration.STANDARD_OBJECT_PROTOCOL_STANDARD_CALL;
-                }
                 if (structured.importRuntime != null) {
                     return ProtosBuiltinDeclaration.IMPORT_BRIDGE_EXECUTE;
                 }
@@ -596,36 +581,6 @@ final class ProtosPreparedCalls {
                     activation.receiver(),
                     supplied,
                     activation);
-        }
-
-        PreparedStandardObjectCall prepareStructuredObjectCall() {
-            if (structured == null || !structured.objectCall) {
-                throw new IllegalStateException(
-                        "prepared Closure call has no PLAT032 Object.call capability");
-            }
-
-            Object receiver = activation.receiver();
-            if (receiver instanceof ProtosClosureValue targetClosure) {
-                // The Closure branch is terminal: it executes the Closure's own
-                // body and never looks up `call` again (CALLABLES.md).
-                return PreparedStandardObjectCall.forward(
-                        ProtosCallRequest.selectedBody(
-                                targetClosure,
-                                supplied,
-                                activation));
-            }
-            if (receiver instanceof ProtosObjectValue
-                    && !ProtosNumericValueSupport.isCurrentNumber(receiver)) {
-                return PreparedStandardObjectCall.forward(
-                        ProtosCallRequest.send(
-                                receiver,
-                                "construct",
-                                activation,
-                                supplied));
-            }
-            throw ProtosCoreErrors.signal(
-                    activation,
-                    ProtosCoreErrors.newError(activation));
         }
 
         PreparedStandardImportCall prepareStructuredImportCall() {

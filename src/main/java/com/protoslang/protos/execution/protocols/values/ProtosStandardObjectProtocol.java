@@ -34,7 +34,10 @@ import com.protoslang.protos.runtime.ProtosStringValue;
 import com.protoslang.protos.runtime.ProtosTask;
 import com.protoslang.protos.runtime.ProtosValueLookup;
 import com.oracle.truffle.api.Assumption;
+import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.dsl.Bind;
+import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.GenerateNodeFactory;
 import com.oracle.truffle.api.dsl.NonIdempotent;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -42,17 +45,22 @@ import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.object.DynamicObject;
 import com.oracle.truffle.api.object.Property;
 import com.oracle.truffle.api.object.Shape;
+import com.oracle.truffle.api.strings.TruffleString;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 public final class ProtosStandardObjectProtocol {
     private static final ProtosNativeClosureBody STANDARD_CALL_BODY =
-            ProtosStandardObjectProtocol::call;
+            (activation, supplied) -> {
+                throw CompilerDirectives.shouldNotReachHere("the kernel executes this body");
+            };
     private static final ProtosClosureValue STANDARD_CALL =
             ProtosClosureValue.nativeClosure(ProtosBuiltinDeclaration.STANDARD_OBJECT_PROTOCOL_STANDARD_CALL, STANDARD_CALL_BODY);
     private static final ProtosNativeClosureBody STANDARD_CONSTRUCT_BODY =
-            ProtosStandardObjectProtocol::construct;
+            (activation, supplied) -> {
+                throw CompilerDirectives.shouldNotReachHere("the kernel executes this body");
+            };
     private static final ProtosClosureValue STANDARD_CONSTRUCT =
             ProtosClosureValue.nativeClosure(ProtosBuiltinDeclaration.STANDARD_OBJECT_PROTOCOL_STANDARD_CONSTRUCT, STANDARD_CONSTRUCT_BODY);
     private static final ProtosClosureValue STANDARD_PARENT =
@@ -396,62 +404,75 @@ public final class ProtosStandardObjectProtocol {
     }
 
     /**
-     * D013 / D239-C1 standard {@code Object.call}: a Closure receiver executes
-     * under the D013 rules; any other ordinary receiver forwards the exact
-     * evaluated packet to an ordinary {@code construct} send on the original
-     * receiver and returns that send's exact normal result. No child is
-     * allocated here.
+     * Standard {@code Object.call}: a Closure receiver executes its own body;
+     * any other ordinary receiver forwards the evaluated arguments to an
+     * ordinary {@code construct} send on itself and answers its exact result.
      */
-    private static Object call(
-            ProtosActivation activation,
-            List<?> supplied) {
-        Object receiver = activation.receiver();
-        if (receiver instanceof ProtosClosureValue closure) {
-            // The Closure branch is terminal: it executes the Closure's own
-            // body and never looks up `call` again (CALLABLES.md).
-            return ProtosClosureInvoker.invokeSelected(
-                    closure,
-                    supplied,
-                    activation);
+    @GenerateNodeFactory
+    abstract static class ObjectCallNode extends ProtosBuiltinKernelNode {
+        static final TruffleString CONSTRUCT = selector("construct");
+
+        // Terminal: `call` is never looked up again (CALLABLES.md).
+        @Specialization(guards = "closure != null")
+        static Object doClosure(VirtualFrame frame, ProtosNativeClosureBody body,
+                @Bind("closureOrNull(frame)") ProtosClosureValue closure,
+                @Cached ProtosFunctionCallDispatchers.SelectedBodyCallNode call) {
+            return call.execute(
+                    frame, false, closure, forwardedArguments(frame), null, null);
         }
-        if (!isOrdinaryConstructionReceiver(receiver)) {
-            throw new ProtosSignalException(
-                    ProtosCoreErrors.newError(activation));
+
+        @Specialization(guards = "closureOrNull(frame) == null")
+        static Object doConstruct(VirtualFrame frame, ProtosNativeClosureBody body,
+                @Cached ProtosExperimentalGetMethodNode getMethod,
+                @Cached ProtosFunctionCallDispatchers.CallNode call) {
+            Object method = getMethod.execute(
+                    frame, CONSTRUCT, false, constructionReceiver(frame));
+            return call.execute(
+                    frame, false, method, forwardedArguments(frame), null, null);
         }
-        return ProtosInvocation.invokeMessage(
-                receiver,
-                "construct",
-                supplied,
-                activation);
+
+        static ProtosClosureValue closureOrNull(VirtualFrame frame) {
+            return ProtosFrameArguments.currentReceiver(frame.getArguments())
+                    instanceof ProtosClosureValue closure ? closure : null;
+        }
     }
 
     /**
-     * D239-C1 standard {@code Object.construct}: allocate a fresh child whose
-     * immediate parent is the invocation receiver, send {@code init} to it
-     * with the forwarded packet, ignore init's normal result and return the
-     * child. Errors and control transfers from init propagate unchanged.
+     * Standard {@code Object.construct}: allocates a fresh child of the
+     * receiver, sends {@code init} to it with the same arguments, ignores the
+     * normal result of init and answers the child.
      */
-    private static Object construct(
-            ProtosActivation activation,
-            List<?> supplied) {
-        Object receiver = activation.receiver();
-        if (!(receiver instanceof ProtosObjectValue prototype) || !ordinaryReceiver(receiver)) {
-            throw new ProtosSignalException(
-                    ProtosCoreErrors.newError(activation));
-        }
-        ProtosObjectValue instance =
-                new ProtosObjectValue(prototype);
-        ProtosCallRequest initializer =
-                ProtosCallRequest.send(
-                        instance,
-                        "init",
-                        activation,
-                        supplied.toArray());
+    @GenerateNodeFactory
+    abstract static class ObjectConstructNode extends ProtosBuiltinKernelNode {
+        static final TruffleString INIT = selector("init");
 
-        // D239-C1: init's normal value is ignored, but its Error and control
-        // transfers are preserved.
-        initializer.callUncached();
-        return instance;
+        @Specialization
+        static Object doConstruct(VirtualFrame frame, ProtosNativeClosureBody body,
+                @Cached ProtosExperimentalGetMethodNode getMethod,
+                @Cached ProtosFunctionCallDispatchers.CallNode call) {
+            ProtosObjectValue instance = new ProtosObjectValue(constructionReceiver(frame));
+            Object method = getMethod.execute(frame, INIT, false, instance);
+            call.execute(frame, false, method, forwardedArguments(frame), null, null);
+            return instance;
+        }
+    }
+
+    private static TruffleString selector(String name) {
+        return TruffleString.fromJavaStringUncached(name, TruffleString.Encoding.UTF_16);
+    }
+
+    private static ProtosObjectValue constructionReceiver(VirtualFrame frame) {
+        Object[] arguments = frame.getArguments();
+        Object receiver = ProtosFrameArguments.currentReceiver(arguments);
+        if (!isOrdinaryConstructionReceiver(receiver)) {
+            throw ProtosBuiltinKernelNode.error(ProtosFrameArguments.preludeOrNull(arguments));
+        }
+        return (ProtosObjectValue) receiver;
+    }
+
+    private static Object[] forwardedArguments(VirtualFrame frame) {
+        return ProtosFrameArguments.functionCallArguments(
+                ProtosBuiltinKernelNode.argumentArray(frame.getArguments()));
     }
 
     /*

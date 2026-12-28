@@ -57,6 +57,7 @@ import com.oracle.truffle.api.nodes.RootNode;
 import com.oracle.truffle.api.object.PropertyGetter;
 import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
+import com.oracle.truffle.api.strings.TruffleString;
 
 /**
  * The single callable dispatcher of Protos
@@ -122,6 +123,8 @@ final class ProtosFunctionCallDispatchers {
 
     /** The ordinary slot name whose selection defines invocation. */
     static final String CALL_SLOT_NAME = "call";
+    private static final TruffleString CALL_SELECTOR =
+            TruffleString.fromJavaStringUncached(CALL_SLOT_NAME, TruffleString.Encoding.UTF_16);
 
     /**
      * The property getter for the local {@code call} slot of {@code shape},
@@ -367,6 +370,32 @@ final class ProtosFunctionCallDispatchers {
             ProtosFrameArguments.bindMethod(arguments, method.receiver(), method.methodHome());
             return selectedCall.execute(
                     frame, terminal, method.callable(), arguments, callerReference, root);
+        }
+
+        /*
+         * An ordinary object: its `call` behavior through the cached selection.
+         * Every ordinary object inherits `call` from the root, so the only
+         * selection Error is a non-Closure value.
+         */
+        @Specialization(
+                guards = {"frame != null", "isOrdinaryObject(callable)"},
+                excludeForUncached = true)
+        static Object ordinaryObjectCall(
+                VirtualFrame frame,
+                boolean terminal,
+                ProtosObjectValue callable,
+                Object[] arguments,
+                Object callerReference,
+                ProtosBytecodeRootNode root,
+                @Cached ProtosExperimentalGetMethodNode getMethod,
+                @Exclusive @Cached CallNode selectedCall) {
+            Object method = getMethod.execute(frame, CALL_SELECTOR, false, callable);
+            return selectedCall.execute(
+                    frame, terminal, method, arguments, callerReference, root);
+        }
+
+        static boolean isOrdinaryObject(Object callable) {
+            return ProtosValueLookup.isOrdinaryObject(callable);
         }
 
         /*
@@ -1225,9 +1254,15 @@ final class ProtosFunctionCallDispatchers {
                 && frame != null
                 && !(explicitCaller instanceof ProtosActivation)
                 && inliningTarget != null
-                && inliningTarget.getRootNode() instanceof ProtosBytecodeRootNode callerRoot
-                && callerRoot.isSemanticActivationRoot()
-                && frame.getFrameDescriptor() == callerRoot.getFrameDescriptor();
+                && isRecoverableCaller(frame, inliningTarget.getRootNode());
+    }
+
+    /** Whether the active stack can recover the caller that runs in {@code frame}. */
+    private static boolean isRecoverableCaller(VirtualFrame frame, RootNode root) {
+        return (root instanceof ProtosBuiltinCallRootNode
+                        || root instanceof ProtosBytecodeRootNode source
+                                && source.isSemanticActivationRoot())
+                && frame.getFrameDescriptor() == root.getFrameDescriptor();
     }
 
     private static Object prepareCallerForBuiltin(
