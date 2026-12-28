@@ -35,6 +35,15 @@ entry text:
 - [0.1.100–0.1.199](changelog/PROTOS_SPEC_CHANGELOG-0.1.100-0.1.199.md)
 - [0.1.041–0.1.099](changelog/PROTOS_SPEC_CHANGELOG-0.1.041-0.1.099.md)
 
+## [0.1.553] - 2026-12-28
+
+### D325-C — Scalar values of a String
+
+- `semantics/VALUES_AND_COLLECTIONS.md`, "Standard Library text operations":
+  `std:text` also exports `scalars(text)`, which answers a new open standard Array
+  with one semantic Integer for each Unicode scalar of `text`, in order. A value
+  that is not a String signals an ordinary `Error`. Core `String` does not change.
+
 ## [0.1.552] - 2026-12-27
 
 ### D324-F — Append a range of Bytes

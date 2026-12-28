@@ -17,6 +17,13 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.33
+
+- Added `Text.scalars(text)` to `std:text`: a new open Array with the Integer of
+  each Unicode scalar of a String.
+- `std:text/graphemes`, the terminal widgets and `std:regex/regex` use it instead
+  of their own UTF-8 decoders.
+
 ## 0.5.32
 
 - The first SHA-256 digests of a process take less time with `std:crypto/sha256`.
