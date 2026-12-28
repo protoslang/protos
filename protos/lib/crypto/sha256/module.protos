@@ -15,29 +15,16 @@
 
 //! The SHA-256 message digest over standard Bytes values.
 
-// Compresses the 64-octet block of `message` at `blockOffset` into the eight
-// chaining words of `state`. It is separate from `digest` so that its compiled
-// code is ready, and used, before a long message ends.
-compress: (message, blockOffset, schedule, roundConstants, state) => {
-    // Schedule, chaining and working words are nonnegative 32-bit Integers.
-    // Retain the high bits of the sigma expressions and temporary sums
-    // until the next schedule or working-word reduction modulo 2^32.
-    // The largest left shift is 30. Compression sigma values are below
-    // 2^62 and 2^58 respectively; their combined sums fit signed 64 bits.
+// Fills `schedule` with the message schedule of the 64-octet block of `message`
+// at `blockOffset`. It is separate from `compress` so that each function is
+// smaller and its compiled code is ready earlier.
+expand: (message, blockOffset, schedule) => {
+    // Schedule words are nonnegative 32-bit Integers. The high bits of the
+    // sigma expressions are kept until the reduction modulo 2^32.
     mask32: 4294967295
-
-    a: state[0]
-    b: state[1]
-    c: state[2]
-    d: state[3]
-    e: state[4]
-    f: state[5]
-    g: state[6]
-    h: state[7]
 
     round: 0
     while(round < 64) {
-        // Generate each schedule word immediately before consumption.
         // Expansion depends only on previously generated words.
         word: if(round < 16) {
             offset: blockOffset + round * 4
@@ -65,19 +52,46 @@ compress: (message, blockOffset, schedule, roundConstants, state) => {
 
         schedule[round] = word
 
+        round = round + 1
+    }
+}
+
+// Compresses the block expanded in `schedule` into the eight chaining words of
+// `state`. It is separate from `digest` so that its compiled code is ready, and
+// used, before a long message ends.
+compress: (schedule, roundConstants, state) => {
+    // Schedule, chaining and working words are nonnegative 32-bit Integers.
+    // Retain the high bits of the sigma expressions and temporary sums
+    // until the next working-word reduction modulo 2^32.
+    // `wideE` and `wideA` repeat the low bits of the word above its 32 bits, so
+    // a right shift gives the low 32 bits of a rotation. They keep only the 25
+    // and 22 bits that the largest rotation needs, so they are below 2^57 and
+    // 2^54, and the sums fit signed 64 bits.
+    mask32: 4294967295
+
+    a: state[0]
+    b: state[1]
+    c: state[2]
+    d: state[3]
+    e: state[4]
+    f: state[5]
+    g: state[6]
+    h: state[7]
+
+    round: 0
+    while(round < 64) {
+        word: schedule[round]
+        wideE: e | ((e & 33554431) << 32)
         sigma1:
-            ((e >> 6) | (e << 26)) ~
-            ((e >> 11) | (e << 21)) ~
-            ((e >> 25) | (e << 7))
+            (wideE >> 6) ~ (wideE >> 11) ~ (wideE >> 25)
         // g ~ (e & (f ~ g)) is the standard choose without a complement.
         choose: g ~ (e & (f ~ g))
         temporary1:
             h + sigma1 + choose + roundConstants[round] + word
 
+        wideA: a | ((a & 4194303) << 32)
         sigma0:
-            ((a >> 2) | (a << 30)) ~
-            ((a >> 13) | (a << 19)) ~
-            ((a >> 22) | (a << 10))
+            (wideA >> 2) ~ (wideA >> 13) ~ (wideA >> 22)
         majority: (a & b) | (c & (a | b))
         temporary2: sigma0 + majority
 
@@ -224,7 +238,8 @@ this.digest: (bytes) => {
     blockOffset: 0
 
     while(blockOffset < paddedSize) {
-        compress(message, blockOffset, schedule, roundConstants, state)
+        expand(message, blockOffset, schedule)
+        compress(schedule, roundConstants, state)
         blockOffset = blockOffset + 64
     }
 
