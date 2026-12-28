@@ -108,15 +108,19 @@ elementNames.freeze()
 globalPolicy: () => { globalAttributes }
 noRestriction: () => { unrestricted }
 
+// Prepared markup: the frozen UTF-8 octets of `text`.
+markup: (text) => { Encoding.UTF8.encode(text).freeze() }
+
 // The single private element authority: admitted name -> frozen descriptor
-// with its attribute policy, context flags and prepared ASCII markup. The
+// with its attribute policy, context flags and prepared markup octets. The
 // descriptors are never stored in nodes.
 prepareElements: () => {
     result: Map()
     for(name in elementNames) {
-        opening: "<".concat(name)
-        bareOpening: opening.concat(">")
-        closing: "</".concat(name, ">")
+        opening: markup("<".concat(name))
+        bareOpening: markup("<".concat(name, ">"))
+        closing: markup("</".concat(name, ">"))
+        restriction: restrictions.atIfAbsent(name, noRestriction)
         descriptor: {
             name: name
             nameSize: name.size()
@@ -124,7 +128,8 @@ prepareElements: () => {
             titleElement: name == "title"
             preElement: name == "pre"
             table: specificAttributes.atIfAbsent(name, globalPolicy)
-            restriction: restrictions.atIfAbsent(name, noRestriction)
+            restriction: restriction
+            requiresAttributes: (restriction == metadataElement) || (restriction == inputElement)
             opening: opening
             openingSize: opening.size()
             bareOpening: bareOpening
