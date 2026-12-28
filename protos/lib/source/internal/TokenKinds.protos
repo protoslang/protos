@@ -73,6 +73,17 @@ LINE_COMMENT: "LINE_COMMENT"
 BLOCK_COMMENT: "BLOCK_COMMENT"
 ERROR: "ERROR"
 
+// Every kind, for the tables that classify them.
+all: [
+    IDENTIFIER, NUMBER, STRING, THIS, CONTEXT, NULL, TRUE, FALSE, SUPER, LPAREN, RPAREN, LBRACE,
+    RBRACE, LBRACKET, RBRACKET, DOT, COMMA, COLON, SEMICOLON, EQUALS, FAT_ARROW, PLUS, MINUS,
+    STAR, SLASH, PERCENT, BANG, LESS, LESS_EQUAL, GREATER, GREATER_EQUAL, DOUBLE_EQUALS,
+    TRIPLE_EQUALS, NOT_EQUALS, NOT_EQUALS_2, AND, OR, AMPERSAND, PIPE, TILDE, SHIFT_LEFT,
+    SHIFT_RIGHT, ELLIPSIS, CARET, NEWLINE, EOF, HORIZONTAL_WHITESPACE, LINE_COMMENT,
+    BLOCK_COMMENT, ERROR
+]
+all.freeze()
+
 // Exactly the six reserved spellings; every other identifier stays IDENTIFIER.
 reservedWords: Map()
 reservedWords["this"] = THIS
@@ -112,10 +123,11 @@ symbolicTokens.freeze()
 symbolicKeys.freeze()
 
 // Structural punctuation: the single definition of each kind and its fixed
-// ASCII spelling, keyed by that scalar. `...` is recognized first.
+// ASCII spelling. The table holds the entry of each ASCII scalar, or null.
+// `...` is recognized first.
 punctuationDefinitions: [["(", LPAREN], [")", RPAREN], ["{", LBRACE], ["}", RBRACE],
     ["[", LBRACKET], ["]", RBRACKET], [".", DOT], [",", COMMA], [":", COLON], [";", SEMICOLON]]
-structuralPunctuation: Map()
+structuralPunctuation: Builder.sized(128)
 for(definition in punctuationDefinitions) {
     structuralPunctuation[Encoding.UTF8.encode(definition[0])[0]] = {
         kind: definition[1]

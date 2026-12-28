@@ -60,6 +60,7 @@ tests: [
         while(scalar < 128) {
             Assertions.require(Kinds.horizontalWhitespaceTable[scalar] === Kinds.isHorizontalWhitespace(scalar))
             Assertions.require(Kinds.operatorCharacterTable[scalar] === Kinds.isOperatorCharacter(scalar))
+            Assertions.require(Identifiers.asciiIdentifierStart[scalar] === Identifiers.isIdentifierStart(scalar))
             Assertions.require(Identifiers.asciiIdentifierContinue[scalar] === Identifiers.isIdentifierContinue(scalar))
             scalar = scalar + 1
         }
@@ -83,26 +84,27 @@ tests: [
         Cursor: import("../../../../lib/source/internal/Cursor.protos")
         Kinds: import("../../../../lib/source/internal/TokenKinds.protos")
         whitespace: Cursor.create(" \t é")
-        whitespace.skipAscii(Kinds.horizontalWhitespaceTable)
-        Assertions.require((whitespace.byteOffset() == 3) && (whitespace.scalarOffset() == 3))
+        // The answer is the lead byte that ends the run, or -1 at the end.
+        Assertions.require(whitespace.skipAscii(Kinds.horizontalWhitespaceTable) == 195)
+        Assertions.require((whitespace.byteOffset == 3) && (whitespace.scalarOffset == 3))
         Assertions.require(whitespace.peek() == 233)
         whitespace.skipAscii(Kinds.horizontalWhitespaceTable)
-        Assertions.require((whitespace.byteOffset() == 3) && (whitespace.scalarOffset() == 3))
+        Assertions.require((whitespace.byteOffset == 3) && (whitespace.scalarOffset == 3))
         operators: Cursor.create("+-😀a")
         operators.skipAscii(Kinds.operatorCharacterTable)
-        Assertions.require((operators.byteOffset() == 2) && (operators.scalarOffset() == 2))
+        Assertions.require((operators.byteOffset == 2) && (operators.scalarOffset == 2))
         Assertions.require(operators.peek() == 128512)
         identifiers: Cursor.create("ab_19éZ")
         identifiers.skipAscii(Identifiers.asciiIdentifierContinue)
-        Assertions.require((identifiers.byteOffset() == 5) && (identifiers.scalarOffset() == 5))
+        Assertions.require((identifiers.byteOffset == 5) && (identifiers.scalarOffset == 5))
         identifiers.advance()
+        Assertions.require(identifiers.skipAscii(Identifiers.asciiIdentifierContinue) == -1)
+        Assertions.require(identifiers.atEnd() && (identifiers.byteOffset == 8) && (identifiers.scalarOffset == 7))
         identifiers.skipAscii(Identifiers.asciiIdentifierContinue)
-        Assertions.require(identifiers.atEnd() && (identifiers.byteOffset() == 8) && (identifiers.scalarOffset() == 7))
-        identifiers.skipAscii(Identifiers.asciiIdentifierContinue)
-        Assertions.require((identifiers.byteOffset() == 8) && (identifiers.scalarOffset() == 7))
+        Assertions.require((identifiers.byteOffset == 8) && (identifiers.scalarOffset == 7))
         punctuation: Cursor.create(".")
         punctuation.skipAscii(Kinds.operatorCharacterTable)
-        Assertions.require((punctuation.byteOffset() == 0) && (punctuation.scalarOffset() == 0))
+        Assertions.require((punctuation.byteOffset == 0) && (punctuation.scalarOffset == 0))
     }),
     Test("byte comment traversal preserves newline and first closing boundaries", () => {
         Cursor: import("../../../../lib/source/internal/Cursor.protos")
@@ -110,18 +112,18 @@ tests: [
                 ["//é😀\rx", 13, 1], ["//é😀", -1, 0]]) {
             cursor: Cursor.create(example[0])
             cursor.skipLine()
-            Assertions.require((cursor.byteOffset() == 8) && (cursor.scalarOffset() == 4))
+            Assertions.require((cursor.byteOffset == 8) && (cursor.scalarOffset == 4))
             Assertions.require((cursor.peek() == example[1]) && (cursor.newlineLength() == example[2]))
             Assertions.require(cursor.text(0, 8) == "//é😀")
             cursor.skipLine()
-            Assertions.require((cursor.byteOffset() == 8) && (cursor.scalarOffset() == 4))
+            Assertions.require((cursor.byteOffset == 8) && (cursor.scalarOffset == 4))
         }
         for(example in [["/**/", 4, 4, true, -1], ["/*é😀*/x", 10, 6, true, 120],
                 ["/*a/*b*/c*/", 8, 8, true, 99], ["/*é😀*", 9, 5, false, -1], ["/*", 2, 2, false, -1]]) {
             cursor: Cursor.create(example[0])
             cursor.advanceAscii(2)
             Assertions.require(cursor.skipBlockComment() === example[3])
-            Assertions.require((cursor.byteOffset() == example[1]) && (cursor.scalarOffset() == example[2]))
+            Assertions.require((cursor.byteOffset == example[1]) && (cursor.scalarOffset == example[2]))
             Assertions.require(cursor.peek() == example[4])
         }
     }),
@@ -286,10 +288,10 @@ tests: [
         Assertions.require((empty.peek() == -1) && (empty.peekAt(0) == -1) && (empty.peekAt(1) == -1))
         Assertions.require((empty.leadByte() == -1) && (empty.byteAhead(0) == -1))
         empty.advance()
-        Assertions.require((empty.byteOffset() == 0) && (empty.scalarOffset() == 0))
+        Assertions.require((empty.byteOffset == 0) && (empty.scalarOffset == 0))
         cursor: Cursor.create("ABC")
         for(index in [0, 1, 2]) {
-            Assertions.require((cursor.byteOffset() == index) && (cursor.scalarOffset() == index))
+            Assertions.require((cursor.byteOffset == index) && (cursor.scalarOffset == index))
             Assertions.require((cursor.peek() == (65 + index)) && (cursor.leadByte() == (65 + index)))
             Assertions.require((cursor.peekAt(2 - index) == 67) && (cursor.peekAt(3 - index) == -1))
             Assertions.require((cursor.byteAhead(2 - index) == 67) && (cursor.byteAhead(3 - index) == -1))
@@ -297,7 +299,7 @@ tests: [
         }
         cursor.advance()
         Assertions.require(cursor.atEnd() && (cursor.peek() == -1) && (cursor.leadByte() == -1))
-        Assertions.require((cursor.byteOffset() == 3) && (cursor.scalarOffset() == 3))
+        Assertions.require((cursor.byteOffset == 3) && (cursor.scalarOffset == 3))
     }),
     Test("mixed UTF-8 traversal keeps byte offsets separate from scalar offsets", () => {
         cursor: Cursor.create("Aé水😀Z")
@@ -307,7 +309,7 @@ tests: [
         Assertions.require((cursor.byteAhead(1) == 195) && (cursor.peekAt(1) == 233))
         index: 0
         while(index < scalars.size()) {
-            Assertions.require((cursor.byteOffset() == offsets[index]) && (cursor.scalarOffset() == index))
+            Assertions.require((cursor.byteOffset == offsets[index]) && (cursor.scalarOffset == index))
             Assertions.require((cursor.peek() == scalars[index]) && (cursor.leadByte() == cursor.bytes()[offsets[index]]))
             Assertions.require(cursor.text(offsets[index], offsets[index + 1]) == text[index])
             distance: 0
@@ -322,36 +324,36 @@ tests: [
             cursor.advance()
             index = index + 1
         }
-        Assertions.require(cursor.atEnd() && (cursor.byteOffset() == 11) && (cursor.scalarOffset() == 5))
+        Assertions.require(cursor.atEnd() && (cursor.byteOffset == 11) && (cursor.scalarOffset == 5))
         Assertions.require((cursor.peekAt(0) == -1) && (cursor.peekAt(3) == -1))
         Assertions.require((cursor.leadByte() == -1) && (cursor.byteAhead(0) == -1))
         cursor.advance()
-        Assertions.require((cursor.byteOffset() == 11) && (cursor.scalarOffset() == 5))
+        Assertions.require((cursor.byteOffset == 11) && (cursor.scalarOffset == 5))
     }),
     Test("newline and leading BOM traversal preserve exact scalar coordinates", () => {
         cursor: Cursor.create("A\r\né\n😀\r")
         Assertions.require(cursor.newlineLength() == 0)
         cursor.advance()
-        Assertions.require((cursor.byteOffset() == 1) && (cursor.scalarOffset() == 1))
+        Assertions.require((cursor.byteOffset == 1) && (cursor.scalarOffset == 1))
         Assertions.require((cursor.newlineLength() == 2) && (cursor.peekAt(1) == 10))
         Assertions.require((cursor.byteAhead(1) == 10) && (cursor.text(1, 3) == "\r\n"))
         cursor.advanceAscii(2)
-        Assertions.require((cursor.byteOffset() == 3) && (cursor.scalarOffset() == 3) && (cursor.peek() == 233))
+        Assertions.require((cursor.byteOffset == 3) && (cursor.scalarOffset == 3) && (cursor.peek() == 233))
         Assertions.require(cursor.byteAhead(1) == 169)
         cursor.advance()
-        Assertions.require((cursor.byteOffset() == 5) && (cursor.scalarOffset() == 4) && (cursor.newlineLength() == 1))
+        Assertions.require((cursor.byteOffset == 5) && (cursor.scalarOffset == 4) && (cursor.newlineLength() == 1))
         cursor.advanceAscii(1)
-        Assertions.require((cursor.byteOffset() == 6) && (cursor.scalarOffset() == 5) && (cursor.peek() == 128512))
+        Assertions.require((cursor.byteOffset == 6) && (cursor.scalarOffset == 5) && (cursor.peek() == 128512))
         cursor.advance()
-        Assertions.require((cursor.byteOffset() == 10) && (cursor.scalarOffset() == 6) && (cursor.newlineLength() == 1))
+        Assertions.require((cursor.byteOffset == 10) && (cursor.scalarOffset == 6) && (cursor.newlineLength() == 1))
         cursor.advance()
-        Assertions.require(cursor.atEnd() && (cursor.newlineLength() == 0) && (cursor.scalarOffset() == 7))
+        Assertions.require(cursor.atEnd() && (cursor.newlineLength() == 0) && (cursor.scalarOffset == 7))
         marked: Cursor.create("\u{FEFF}x")
         Assertions.require((marked.peek() == 65279) && (marked.leadByte() == 239))
         Assertions.require((marked.peekAt(1) == 120) && (marked.byteAhead(3) == 120))
         Assertions.require(marked.text(0, 3) == "\u{FEFF}")
         marked.advance()
-        Assertions.require((marked.byteOffset() == 3) && (marked.scalarOffset() == 1) && (marked.peek() == 120))
+        Assertions.require((marked.byteOffset == 3) && (marked.scalarOffset == 1) && (marked.peek() == 120))
     }),
     Test("generated Unicode tables: version and dimensions", () => {
         require(Data.version == "17.0.0")

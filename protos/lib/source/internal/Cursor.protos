@@ -24,8 +24,6 @@ Utf8: import("./Utf8.protos")
 create: (source) => {
     sourceBytes: Encoding.UTF8.encode(source)
     byteLimit: sourceBytes.size()
-    bytePosition: 0
-    scalarPosition: 0
 
     // Byte offset `count` scalars after byte offset `from`, or -1 past the end.
     // An ASCII lead byte is stepped over without consulting its width.
@@ -47,7 +45,8 @@ create: (source) => {
         position
     }
 
-    cursor: {
+    cursor: null
+    cursor = {
         bytes: () => {
             sourceBytes
         }
@@ -55,22 +54,19 @@ create: (source) => {
             byteLimit
         }
         atEnd: () => {
-            bytePosition >= byteLimit
+            cursor.byteOffset >= byteLimit
         }
-        byteOffset: () => {
-            bytePosition
-        }
-        scalarOffset: () => {
-            scalarPosition
-        }
+        // Position of the current scalar; only the operations below change it.
+        byteOffset: 0
+        scalarOffset: 0
         // Current scalar, or -1 at the end of the source.
         peek: () => {
             result: -1
-            if(bytePosition < byteLimit) {
-                lead: sourceBytes[bytePosition]
+            if(cursor.byteOffset < byteLimit) {
+                lead: sourceBytes[cursor.byteOffset]
                 result = lead
                 if(lead >= 128) {
-                    result = Utf8.scalarAt(sourceBytes, bytePosition)
+                    result = Utf8.scalarAt(sourceBytes, cursor.byteOffset)
                 }
             }
             result
@@ -80,8 +76,8 @@ create: (source) => {
         // decoded.
         leadByte: () => {
             result: -1
-            if(bytePosition < byteLimit) {
-                result = sourceBytes[bytePosition]
+            if(cursor.byteOffset < byteLimit) {
+                result = sourceBytes[cursor.byteOffset]
             }
             result
         }
@@ -90,7 +86,7 @@ create: (source) => {
         // `distance` scalars ahead, and so equals that scalar exactly when the
         // scalar is ASCII: a multi-byte scalar never has an ASCII byte.
         byteAhead: (distance) => {
-            position: bytePosition + distance
+            position: cursor.byteOffset + distance
             result: -1
             if(position < byteLimit) {
                 result = sourceBytes[position]
@@ -99,7 +95,7 @@ create: (source) => {
         }
         // Scalar `distance` scalars ahead (bounded lookahead), or -1.
         peekAt: (distance) => {
-            position: skipFrom(bytePosition, distance)
+            position: skipFrom(cursor.byteOffset, distance)
             result: -1
             if((position >= 0) && (position < byteLimit)) {
                 result = sourceBytes[position]
@@ -110,38 +106,41 @@ create: (source) => {
             result
         }
         advance: () => {
-            if(bytePosition < byteLimit) {
-                lead: sourceBytes[bytePosition]
+            if(cursor.byteOffset < byteLimit) {
+                lead: sourceBytes[cursor.byteOffset]
                 if(lead < 128) {
-                    bytePosition = bytePosition + 1
+                    cursor.byteOffset = cursor.byteOffset + 1
                 } else {
-                    bytePosition = bytePosition + Utf8.width(lead)
+                    cursor.byteOffset = cursor.byteOffset + Utf8.width(lead)
                 }
-                scalarPosition = scalarPosition + 1
+                cursor.scalarOffset = cursor.scalarOffset + 1
             }
             null
         }
         // Consumes the maximal run admitted by a frozen 128-entry Boolean
-        // ASCII table, then updates both offsets once.
+        // ASCII table, then updates both offsets once. Answers the lead byte
+        // that ends the run, or -1 at the end of the source.
         skipAscii: (table) => {
-            position: bytePosition
+            position: cursor.byteOffset
+            stop: -1
             running: true
             while(running && (position < byteLimit)) {
                 value: sourceBytes[position]
                 if((value < 128) && table[value]) {
                     position = position + 1
                 } else {
+                    stop = value
                     running = false
                 }
             }
-            scalarPosition = scalarPosition + (position - bytePosition)
-            bytePosition = position
-            null
+            cursor.scalarOffset = cursor.scalarOffset + (position - cursor.byteOffset)
+            cursor.byteOffset = position
+            stop
         }
         // Stops before CR, LF or EOF. Only ASCII and multibyte lead bytes
         // count as scalars; continuation bytes are in 128..191.
         skipLine: () => {
-            position: bytePosition
+            position: cursor.byteOffset
             scalars: 0
             running: true
             while(running && (position < byteLimit)) {
@@ -155,15 +154,15 @@ create: (source) => {
                     position = position + 1
                 }
             }
-            scalarPosition = scalarPosition + scalars
-            bytePosition = position
+            cursor.scalarOffset = cursor.scalarOffset + scalars
+            cursor.byteOffset = position
             null
         }
         // After the opening delimiter, consumes through the first closing
         // */ and answers true, or through EOF and answers false. ASCII
         // delimiter bytes cannot occur inside a valid multibyte scalar.
         skipBlockComment: () => {
-            position: bytePosition
+            position: cursor.byteOffset
             scalars: 0
             closed: false
             while(!closed && (position < byteLimit)) {
@@ -179,8 +178,8 @@ create: (source) => {
                     position = position + 1
                 }
             }
-            scalarPosition = scalarPosition + scalars
-            bytePosition = position
+            cursor.scalarOffset = cursor.scalarOffset + scalars
+            cursor.byteOffset = position
             closed
         }
         // Consumes the longest run of ordinary String content: every scalar
@@ -190,7 +189,7 @@ create: (source) => {
         // multi-byte scalar, so the bytes are examined directly and scalars
         // are counted by their lead bytes; both offsets are updated once.
         skipStringRun: (quote, multiline) => {
-            position: bytePosition
+            position: cursor.byteOffset
             scalars: 0
             running: true
             while(running && (position < byteLimit)) {
@@ -207,27 +206,27 @@ create: (source) => {
                     position = position + 1
                 }
             }
-            scalarPosition = scalarPosition + scalars
-            bytePosition = position
+            cursor.scalarOffset = cursor.scalarOffset + scalars
+            cursor.byteOffset = position
             null
         }
         // Advances over `count` single-byte (ASCII) scalars already inspected.
         advanceAscii: (count) => {
-            bytePosition = bytePosition + count
-            scalarPosition = scalarPosition + count
+            cursor.byteOffset = cursor.byteOffset + count
+            cursor.scalarOffset = cursor.scalarOffset + count
             null
         }
         // Scalar length (0, 1 or 2) of the logical newline at the cursor.
         newlineLength: () => {
             result: 0
-            if(bytePosition < byteLimit) {
-                lead: sourceBytes[bytePosition]
+            if(cursor.byteOffset < byteLimit) {
+                lead: sourceBytes[cursor.byteOffset]
                 if(lead == 10) {
                     result = 1
                 }
                 if(lead == 13) {
                     result = 1
-                    if(((bytePosition + 1) < byteLimit) && (sourceBytes[bytePosition + 1] == 10)) {
+                    if(((cursor.byteOffset + 1) < byteLimit) && (sourceBytes[cursor.byteOffset + 1] == 10)) {
                         result = 2
                     }
                 }

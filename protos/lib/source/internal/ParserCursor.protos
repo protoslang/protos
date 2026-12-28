@@ -61,6 +61,22 @@ for(kind in [Kinds.IDENTIFIER, Kinds.NUMBER, Kinds.STRING, Kinds.THIS, Kinds.CON
 }
 directReturnOperands.freeze()
 
+// What each kind is to the delimiter index. Every kind that a strict lexer
+// answers is present.
+ORDINARY: 0
+OPENER: 1
+CLOSER: 2
+TRIVIA: 3
+roles: Map()
+for(kind in Kinds.all) {
+    role: ORDINARY
+    if(closers.containsKey(kind)) { role = OPENER }
+    if(isCloser(kind)) { role = CLOSER }
+    if(isTrivia(kind)) { role = TRIVIA }
+    roles[kind] = role
+}
+roles.freeze()
+
 isMemberName: (kind) => {
     memberNameKinds.containsKey(kind)
 }
@@ -69,46 +85,47 @@ isMemberName: (kind) => {
 // significant tokens, as answered by significant-token scanning; that Array
 // is then used directly instead of being filtered into another one.
 create: (pieces, significantOnly: false) => {
+    limit: pieces.size()
     tokens: pieces
     if(!significantOnly) {
-        collected: ArrayBuilder.create()
-        for(piece in pieces) {
-            isTrivia(piece.kind).ifFalse(() => {
-                collected.add(piece)
-            })
-        }
-        tokens = collected.toArray()
+        tokens = ArrayBuilder.sized(limit)
     }
-    count: tokens.size()
-    last: count - 1
-
-    // partners[i] is the matching delimiter of token i, or -1. Both index
-    // Arrays are homogeneous Integer Arrays from the start.
-    partners: ArrayBuilder.sized(count, -1)
-    pending: ArrayBuilder.sized(count, 0)
+    // Only the first `count` elements of these Arrays are used. partners[i] is
+    // the matching delimiter of token i, or -1. Both index Arrays are
+    // homogeneous Integer Arrays from the start.
+    partners: ArrayBuilder.sized(limit, -1)
+    pending: ArrayBuilder.sized(limit, 0)
+    count: 0
     depth: 0
     scan: 0
-    while(scan < count) {
-        kind: tokens[scan].kind
-        if(closers.containsKey(kind)) {
-            pending[depth] = scan
-            depth = depth + 1
-        } else {
-            if(isCloser(kind)) {
-                if((depth > 0) && (closers[tokens[pending[depth - 1]].kind] == kind)) {
+    while(scan < limit) {
+        piece: pieces[scan]
+        role: roles[piece.kind]
+        if(role != TRIVIA) {
+            if(!significantOnly) {
+                tokens[count] = piece
+            }
+            if(role == OPENER) {
+                pending[depth] = count
+                depth = depth + 1
+            }
+            if(role == CLOSER) {
+                if((depth > 0) && (closers[tokens[pending[depth - 1]].kind] == piece.kind)) {
                     depth = depth - 1
                     opener: pending[depth]
-                    partners[opener] = scan
-                    partners[scan] = opener
+                    partners[opener] = count
+                    partners[count] = opener
                 } else {
                     // Every pending opener encloses this mismatched closer and
                     // therefore stays unmatched.
                     depth = 0
                 }
             }
+            count = count + 1
         }
         scan = scan + 1
     }
+    last: count - 1
 
     // EOF is always present. Position and cached token/kind move together.
     index: 0

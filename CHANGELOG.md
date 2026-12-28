@@ -17,6 +17,14 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.38
+
+- Reduce the time of the first parse with `std:source/parser` in a process: on
+  Native, 10 sources with 97,513 characters take about 20% less, and about 35%
+  less after several rounds. The lexer makes fewer calls for each piece and the
+  parser prepares its tokens in one pass. Pieces, trees, positions, errors and
+  limits do not change (PERF107).
+
 ## 0.5.37
 
 - Add `FFI.bindPointer` to `std:ffi` (D328): it calls a C function through a pointer that came from C, such as a result of `dlsym`, and answers an ordinary Closure with the results of `FFI.bind`. An owned C handle is the anchor of the function: after its release, a call is an ordinary Error before native code.
