@@ -1370,6 +1370,10 @@ run_ffm_case MISSING_LIBRARY 0 'library-unavailable' \
 ForeignError.handle(() => import("ffi:missing"), (e) => { error = e })
 print(error.foreignCategory)'
 
+# std:llvm under another alias's grant only: IR is described, LLVM is denied.
+run_ffm_case LLVM_DENIED 0 'LIB037-DENIED-PASS' \
+    --allow-library other=libsqlite3.so.0 "${ffm_cases_dir}/llvm/denied.protos"
+
 # Declarative std:ffi layouts: no library grant, no SQLite or C compiler needed.
 run_ffm_case LAYOUTS 0 'FFM-LAYOUTS-PASS' "${ffm_cases_dir}/ffm-layouts.protos"
 

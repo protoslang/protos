@@ -1,0 +1,73 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! LIB037: admission and exact text of constants.
+
+Assertions: import("std:test/assertions")
+Test: import("std:test/test")
+LLVM: import("std:llvm")
+Text: import("std:text")
+
+// Answers the operand text that a returned constant produces.
+written: (type, content) => {
+    module: LLVM.module("m")
+    module.function("f", type, Array()).block("b").ret(LLVM.constant(type, content))
+    line: Text.lines(module.text())[4]
+    Text.slice(line, Text.indexOf(line, " ", 6) + 1, line.size())
+}
+
+expect: (type, content, text) => Assertions.require(written(type, content) == text)
+
+tests: [
+    Test("integers are one bit pattern with one spelling", () => {
+        expect(LLVM.i8, 0, "0")
+        expect(LLVM.i8, 127, "127")
+        expect(LLVM.i8, 128, "-128")
+        expect(LLVM.i8, 255, "-1")
+        expect(LLVM.i8, 0 - 128, "-128")
+        expect(LLVM.i64, 9223372036854775807, "9223372036854775807")
+        expect(LLVM.i64, 18446744073709551615, "-1")
+        expect(LLVM.i1, true, "true")
+        expect(LLVM.i1, false, "false")
+        expect(LLVM.pointer, null, "null")
+    }),
+    Test("floating-point values are exact", () => {
+        expect(LLVM.f64, 0.0, "0.0")
+        expect(LLVM.f64, 0.0 * (0.0 - 1.0), "-0.0")
+        expect(LLVM.f64, 1.0, "0x10000000000000.0p-52")
+        expect(LLVM.f64, 0.0 - 2.5, "-0x14000000000000.0p-51")
+        expect(LLVM.f64, 0.1, "0x1999999999999a.0p-56")
+        expect(LLVM.f64, 1.0e300, "0x17e43c8800759c.0p944")
+        // The least subnormal value.
+        expect(LLVM.f64, 5.0e-324, "0x10000000000000.0p-1126")
+        expect(LLVM.f32, 0.5, "0x10000000000000.0p-53")
+        infinity: 1.0 / 0.0
+        expect(LLVM.f64, infinity, "+inf")
+        expect(LLVM.f64, 0.0 - infinity, "-inf")
+        expect(LLVM.f64, infinity - infinity, "+qnan")
+    }),
+    Test("other content is rejected", () => {
+        for(pair in Array(
+            Array(LLVM.i8, 256), Array(LLVM.i8, 0 - 129), Array(LLVM.i8, 1.0), Array(LLVM.i8, null),
+            Array(LLVM.i64, 18446744073709551616), Array(LLVM.i1, 1), Array(LLVM.i1, null),
+            Array(LLVM.f64, 1), Array(LLVM.f32, "1.0"), Array(LLVM.pointer, 0),
+            Array(LLVM.void, null), Array("i32", 1), Array(null, 1)
+        )) {
+            Assertions.signals(Error, () => LLVM.constant(pair[0], pair[1]))
+        }
+        true
+    })
+]
+tests.freeze()

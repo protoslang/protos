@@ -17,6 +17,14 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.35
+
+- LIB037: `std:llvm` describes LLVM IR with ordinary Protos objects and needs no
+  grant for it. With an authorized LLVM 23.1 library on Linux x86-64, `verify`
+  checks a module or IR text and `compileObject` answers an object file as
+  Bytes. The Native executable registers the two additional C signatures that
+  the module calls. The guide, two tutorial lessons and one example are included.
+
 ## 0.5.34
 
 - DOC035: Correct the informative pseudocode of `ABSTRACT_RUNTIME.md` §14 for

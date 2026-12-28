@@ -1,0 +1,112 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// Run by hand with a real LLVM 23.1 library, on both distributions:
+//   --allow-library llvm=/path/to/libLLVM.so.23.1
+// Verifies and compiles built modules and IR text, and checks each failure.
+Assertions: import("std:test/assertions")
+LLVM: import("std:llvm")
+Text: import("std:text")
+
+Assertions.require(Text.startsWith(LLVM.version(), "23.1."))
+
+// Uses every kind of instruction that std:llvm can write.
+module: LLVM.module("every \"kind\"")
+sink: module.function("sink", LLVM.void, Array(LLVM.f32))
+f: module.function("sum ñ", LLVM.i64, Array(LLVM.i64, LLVM.f64, LLVM.pointer))
+entry: f.block("entry")
+loop: f.block("0")
+done: f.block("done")
+never: f.block("never")
+n: f.parameter(0)
+x: f.parameter(1)
+total: entry.alloca(LLVM.i64)
+entry.store(LLVM.constant(LLVM.i64, 18446744073709551615), total)
+infinity: 1.0 / 0.0
+for(number in Array(0.0, 0.1, 1.0e300, 5.0e-324, infinity, 0.0 - infinity, infinity - infinity)) {
+    entry.fadd(x, LLVM.constant(LLVM.f64, number))
+}
+for(predicate in Array("false", "oeq", "ogt", "oge", "olt", "ole", "one", "ord",
+        "ueq", "ugt", "uge", "ult", "ule", "une", "uno", "true")) {
+    entry.fcmp(predicate, x, x)
+}
+for(predicate in Array("eq", "ne", "ugt", "uge", "ult", "ule", "sgt", "sge", "slt", "sle")) {
+    entry.icmp(predicate, n, n)
+}
+entry.icmp("ne", f.parameter(2), LLVM.constant(LLVM.pointer, null))
+single: entry.convert("fptrunc", x, LLVM.f32)
+entry.convert("fpext", single, LLVM.f64)
+entry.convert("fptosi", x, LLVM.i32)
+entry.convert("fptoui", x, LLVM.i16)
+entry.convert("uitofp", n, LLVM.f32)
+entry.convert("sitofp", n, LLVM.f64)
+small: entry.convert("trunc", n, LLVM.i8)
+entry.convert("zext", small, LLVM.i32)
+entry.convert("sext", small, LLVM.i32)
+number: entry.convert("ptrtoint", f.parameter(2), LLVM.i64)
+entry.convert("inttoptr", number, LLVM.pointer)
+entry.fdiv(entry.fmul(x, x), entry.fsub(x, x))
+entry.load(LLVM.i8, entry.offset(f.parameter(2), n))
+entry.call(sink, Array(LLVM.constant(LLVM.f32, 0.1)))
+entry.br(loop)
+old: loop.load(LLVM.i64, total)
+next: loop.xor(loop.or(loop.and(loop.sub(loop.mul(old, n), n), n), n), n)
+shifted: loop.ashr(loop.lshr(loop.shl(next, n), n), n)
+divided: loop.urem(loop.srem(loop.udiv(loop.sdiv(shifted, n), n), n), n)
+loop.store(loop.add(divided, n), total)
+loop.condBr(loop.icmp("slt", divided, n), loop, done)
+done.ret(done.load(LLVM.i64, total))
+never.unreachable()
+
+Assertions.require(LLVM.verify(module) === null)
+Assertions.require(LLVM.verify(module.text()) === null)
+
+// A relocatable ELF object for x86-64.
+requireObject: (bytes) => {
+    Assertions.require((bytes[0] == 127) && (bytes[1] == 69) && (bytes[2] == 76) && (bytes[3] == 70))
+    Assertions.require(bytes[16] == 1)
+    Assertions.require(bytes[18] == 62)
+}
+object: LLVM.compileObject(module)
+requireObject(object)
+again: LLVM.compileObject(module)
+Assertions.require(again !== object)
+Assertions.require(again.size() == object.size())
+requireObject(LLVM.compileObject("define i32 @one() {\n  ret i32 1\n}\n"))
+// Inline assembly needs LLVM's assembly parser.
+requireObject(LLVM.compileObject("define void @nop() {\n  call void asm \"nop\", \"\"()\n  ret void\n}\n"))
+
+requireFailure: (operation, source) => {
+    for(action in Array(() => LLVM.verify(source), () => LLVM.compileObject(source))) {
+        failure: Assertions.signals(LLVM.LLVMError, action)
+        Assertions.require(failure.operation == operation)
+        Assertions.require(failure.diagnostic.size() > 0)
+    }
+}
+requireFailure("parse", "define i32 @f( {")
+// A block without an end.
+unfinished: LLVM.module("unfinished")
+unfinished.function("f", LLVM.void, Array()).block("entry")
+requireFailure("parse", unfinished)
+// A value used where its definition has not run.
+misplaced: LLVM.module("misplaced")
+g: misplaced.function("g", LLVM.i32, Array(LLVM.i32))
+first: g.block("first")
+second: g.block("second")
+later: second.add(g.parameter(0), g.parameter(0))
+second.ret(later)
+first.ret(later)
+requireFailure("verify", misplaced)
+print("LIB037-OBJECT-FILES-PASS")

@@ -1,0 +1,177 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! LIB037: the exact text of every instruction, declarations, numbering and
+//! names.
+
+Assertions: import("std:test/assertions")
+Test: import("std:test/test")
+LLVM: import("std:llvm")
+Text: import("std:text")
+
+lines: (...parts) => Text.join(parts, "\n") + "\n"
+
+tests: [
+    Test("a module without functions", () => {
+        Assertions.require(LLVM.module("empty").text() == "source_filename = \"empty\"\n")
+    }),
+    Test("a function, a declaration and equal text for equal descriptions", () => {
+        build: () => {
+            module: LLVM.module("math")
+            module.function("puts", LLVM.i32, Array(LLVM.pointer))
+            module.function("abort", LLVM.void, Array())
+            add: module.function("add", LLVM.i32, Array(LLVM.i32, LLVM.i32))
+            entry: add.block("entry")
+            Assertions.require(entry.ret(entry.add(add.parameter(0), add.parameter(1))) === null)
+            module
+        }
+        module: build()
+        Assertions.require(module.text() == lines(
+            "source_filename = \"math\"",
+            "",
+            "declare i32 @\"puts\"(ptr)",
+            "",
+            "declare void @\"abort\"()",
+            "",
+            "define i32 @\"add\"(i32 %0, i32 %1) {",
+            "\"entry\":",
+            "  %2 = add i32 %0, %1",
+            "  ret i32 %2",
+            "}"
+        ))
+        Assertions.require(module.text() == module.text())
+        Assertions.require(module.text() == build().text())
+    }),
+    Test("integer, bit and floating-point operations", () => {
+        module: LLVM.module("m")
+        f: module.function("f", LLVM.void, Array(LLVM.i64, LLVM.f64))
+        b: f.block("b")
+        i: f.parameter(0)
+        x: f.parameter(1)
+        for(result in Array(b.add(i, i), b.sub(i, i), b.mul(i, i), b.sdiv(i, i), b.udiv(i, i),
+                b.srem(i, i), b.urem(i, i), b.and(i, i), b.or(i, i), b.xor(i, i), b.shl(i, i),
+                b.lshr(i, i), b.ashr(i, i), b.fadd(x, x), b.fsub(x, x), b.fmul(x, x), b.fdiv(x, x),
+                b.icmp("slt", i, i), b.fcmp("oeq", x, x))) {
+            Assertions.require(result !== null)
+        }
+        b.ret()
+        Assertions.require(module.text() == lines(
+            "source_filename = \"m\"",
+            "",
+            "define void @\"f\"(i64 %0, double %1) {",
+            "\"b\":",
+            "  %2 = add i64 %0, %0",
+            "  %3 = sub i64 %0, %0",
+            "  %4 = mul i64 %0, %0",
+            "  %5 = sdiv i64 %0, %0",
+            "  %6 = udiv i64 %0, %0",
+            "  %7 = srem i64 %0, %0",
+            "  %8 = urem i64 %0, %0",
+            "  %9 = and i64 %0, %0",
+            "  %10 = or i64 %0, %0",
+            "  %11 = xor i64 %0, %0",
+            "  %12 = shl i64 %0, %0",
+            "  %13 = lshr i64 %0, %0",
+            "  %14 = ashr i64 %0, %0",
+            "  %15 = fadd double %1, %1",
+            "  %16 = fsub double %1, %1",
+            "  %17 = fmul double %1, %1",
+            "  %18 = fdiv double %1, %1",
+            "  %19 = icmp slt i64 %0, %0",
+            "  %20 = fcmp oeq double %1, %1",
+            "  ret void",
+            "}"
+        ))
+    }),
+    Test("conversions, memory and calls", () => {
+        module: LLVM.module("m")
+        log: module.function("log", LLVM.void, Array(LLVM.i8, LLVM.f32))
+        f: module.function("f", LLVM.i32, Array(LLVM.i32, LLVM.pointer))
+        b: f.block("b")
+        n: f.parameter(0)
+        p: f.parameter(1)
+        small: b.convert("trunc", n, LLVM.i8)
+        wide: b.convert("sext", small, LLVM.i64)
+        real: b.convert("sitofp", n, LLVM.f64)
+        single: b.convert("fptrunc", real, LLVM.f32)
+        place: b.alloca(LLVM.i32)
+        Assertions.require(b.store(n, place) === null)
+        b.store(LLVM.constant(LLVM.i32, 7), b.offset(p, wide))
+        Assertions.require(b.call(log, Array(small, single)) === null)
+        b.ret(b.call(f, Array(b.load(LLVM.i32, place), LLVM.constant(LLVM.pointer, null))))
+        Assertions.require(module.text() == lines(
+            "source_filename = \"m\"",
+            "",
+            "declare void @\"log\"(i8, float)",
+            "",
+            "define i32 @\"f\"(i32 %0, ptr %1) {",
+            "\"b\":",
+            "  %2 = trunc i32 %0 to i8",
+            "  %3 = sext i8 %2 to i64",
+            "  %4 = sitofp i32 %0 to double",
+            "  %5 = fptrunc double %4 to float",
+            "  %6 = alloca i32",
+            "  store i32 %0, ptr %6",
+            "  %7 = getelementptr i8, ptr %1, i64 %3",
+            "  store i32 7, ptr %7",
+            "  call void @\"log\"(i8 %2, float %5)",
+            "  %8 = load i32, ptr %6",
+            "  %9 = call i32 @\"f\"(i32 %8, ptr null)",
+            "  ret i32 %9",
+            "}"
+        ))
+    }),
+    Test("numbers follow block order, not the order of construction", () => {
+        module: LLVM.module("m")
+        f: module.function("f", LLVM.i32, Array(LLVM.i1))
+        first: f.block("first")
+        yes: f.block("yes")
+        no: f.block("no")
+        one: LLVM.constant(LLVM.i32, 1)
+        no.unreachable()
+        yes.ret(yes.add(one, one))
+        copy: first.xor(f.parameter(0), LLVM.constant(LLVM.i1, true))
+        first.condBr(copy, yes, no)
+        Assertions.require(module.text() == lines(
+            "source_filename = \"m\"",
+            "",
+            "define i32 @\"f\"(i1 %0) {",
+            "\"first\":",
+            "  %1 = xor i1 %0, true",
+            "  br i1 %1, label %\"yes\", label %\"no\"",
+            "\"yes\":",
+            "  %2 = add i32 1, 1",
+            "  ret i32 %2",
+            "\"no\":",
+            "  unreachable",
+            "}"
+        ))
+    }),
+    Test("names keep every character", () => {
+        module: LLVM.module("a \"b\" \\ c")
+        f: module.function("ñ \"x\"", LLVM.void, Array())
+        loop: f.block("0")
+        loop.br(loop)
+        Assertions.require(module.text() == lines(
+            "source_filename = \"a \\22b\\22 \\5C c\"",
+            "",
+            "define void @\"ñ \\22x\\22\"() {",
+            "\"0\":",
+            "  br label %\"0\"",
+            "}"
+        ))
+    })
+]
+tests.freeze()

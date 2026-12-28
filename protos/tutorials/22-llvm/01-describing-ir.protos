@@ -1,0 +1,64 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// Describing LLVM IR with std:llvm.
+//
+// LLVM IR is the input language of the LLVM compiler. A module holds functions,
+// a function holds blocks, and a block holds instructions that run in order and
+// ends by returning or by continuing in another block. This lesson only builds
+// the description, so it needs neither LLVM nor any grant. Run from the product
+// root:
+//
+//     bin/protos protos/tutorials/22-llvm/01-describing-ir.protos
+
+LLVM: import("std:llvm")
+
+module: LLVM.module("lesson")
+
+// larger(a, b): two i32 parameters and an i32 result.
+larger: module.function("larger", LLVM.i32, Array(LLVM.i32, LLVM.i32))
+a: larger.parameter(0)
+b: larger.parameter(1)
+
+entry: larger.block("entry")
+first: larger.block("first")
+second: larger.block("second")
+
+// Each operation adds one instruction and answers its value.
+isLarger: entry.icmp("sgt", a, b)
+entry.condBr(isLarger, first, second)
+first.ret(a)
+second.ret(b)
+
+print(module.text())
+// source_filename = "lesson"
+//
+// define i32 @"larger"(i32 %0, i32 %1) {
+// "entry":
+//   %2 = icmp sgt i32 %0, %1
+//   br i1 %2, label %"first", label %"second"
+// "first":
+//   ret i32 %0
+// "second":
+//   ret i32 %1
+// }
+
+// A mistake is an ordinary Error at the operation that makes it, and the
+// module does not change. Here, the constant has another type.
+before: module.text()
+wide: LLVM.constant(LLVM.i64, 1)
+third: larger.block("third")
+Error.handle(() => third.add(a, wide), (failure) => print("rejected"))  // rejected
+Error.handle(() => first.ret(b), (failure) => print("already ended"))   // already ended

@@ -1,0 +1,83 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! Builds LLVM IR with ordinary objects, verifies it and compiles object files.
+//! `LLVM: import("std:llvm")`. Describing IR needs neither LLVM nor any grant.
+//! `version`, `verify` and `compileObject` are synchronous and call the LLVM
+//! 23.1 shared library that the host authorized as `ffi:llvm`, only from the
+//! RootActor. No native handle is public: each operation releases its own.
+//! Invalid descriptions signal an ordinary Error and change nothing.
+
+IR: import("./internal/IR.protos")
+
+/// Failure reported by LLVM. `operation` is "version", "parse", "verify",
+/// "target" or "emit"; `diagnostic` is LLVM's text, or "".
+this.LLVMError: Error {}
+LLVMError: this.LLVMError
+
+/// Result type of a function without a result. It types no value.
+this.void: IR.voidType
+/// The 1-bit integer type, whose constants are Booleans.
+this.i1: IR.i1
+// Signedness belongs to each instruction, not to the integer type.
+/// The 8-bit integer type, without signedness.
+this.i8: IR.i8
+/// The 16-bit integer type, without signedness.
+this.i16: IR.i16
+/// The 32-bit integer type, without signedness.
+this.i32: IR.i32
+/// The 64-bit integer type, without signedness.
+this.i64: IR.i64
+/// The binary32 floating-point type.
+this.f32: IR.f32
+/// The binary64 floating-point type.
+this.f64: IR.f64
+/// The untyped pointer type.
+this.pointer: IR.pointerType
+
+/// Answers a constant. `i1` takes a Boolean; other integer types take an
+/// Integer that fits as signed or unsigned; `f32` and `f64` take a Float, which
+/// LLVM rounds to the type; `pointer` takes only null.
+this.constant: (type, value) => IR.constant(type, value)
+
+/// Answers a new empty module. See its `function` and `text` operations.
+this.module: (name) => IR.module(name)
+
+// The native part is loaded on first use, so importing this module is inert.
+native: () => import("./internal/Native.protos")
+
+failure: (operationName, text) => {
+    (LLVMError {
+        operation: operationName
+        diagnostic: text
+    }).signal()
+}
+
+/// Answers the version of the authorized library, such as "23.1.8".
+this.version: () => native().version()
+
+/// Answers null when `source`, a module of this library or a String of LLVM IR,
+/// is valid. Otherwise signals LLVMError.
+this.verify: (source) => {
+    text: IR.sourceText(source)
+    native().verify(text, failure)
+}
+
+/// Verifies `source` and answers fresh Bytes with an object file for the host:
+/// generic CPU, position-independent code and LLVM's default code generation.
+this.compileObject: (source) => {
+    text: IR.sourceText(source)
+    native().compileObject(text, failure)
+}
