@@ -35,6 +35,16 @@ entry text:
 - [0.1.100–0.1.199](changelog/PROTOS_SPEC_CHANGELOG-0.1.100-0.1.199.md)
 - [0.1.041–0.1.099](changelog/PROTOS_SPEC_CHANGELOG-0.1.041-0.1.099.md)
 
+## [0.1.554] - 2026-12-28
+
+### D326-A — `std:llvm`: LLVM IR and object files
+
+- Added `spec/semantics/LLVM.md`, the normative owner of the ordinary Standard
+  Library MODULE `std:llvm`: types, constants, modules, functions, blocks and
+  instructions; `version`, `verify` and `compileObject` over an authorized LLVM
+  23.1 library; and `LLVMError`.
+- `spec/PROTOS_LANGUAGE_SPEC.md` names that owner.
+
 ## [0.1.553] - 2026-12-28
 
 ### D325-C — Scalar values of a String
