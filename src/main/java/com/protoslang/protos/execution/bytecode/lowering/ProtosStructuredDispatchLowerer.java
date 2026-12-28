@@ -1059,8 +1059,10 @@ final class ProtosStructuredDispatchLowerer {
 
     /**
      * One key comparison of a prepared Map protocol, of the builder-fixed
-     * {@code HASH} or {@code EQUALITY} phase, under the protocol's comparison
-     * scope. {@code StructuredTryStandardKeyOperation} first attempts the
+     * {@code HASH} or {@code EQUALITY} phase. Only the equality runs under the
+     * protocol's comparison scope: the hash of the query key completes before
+     * the search compares any candidate.
+     * {@code StructuredTryStandardKeyOperation} first attempts the
      * admitted standard hash or equality, which stores its exact result in
      * {@code callbackResult}; only when it declines is the ordinary send
      * prepared into {@code request} and dispatched by {@code invocation},
@@ -1078,16 +1080,18 @@ final class ProtosStructuredDispatchLowerer {
             BytecodeLocal callbackResult,
             Runnable admitted,
             Runnable invocation) {
-        builder.beginStructuredAdvance(ProtosStructuredPhase.ENTER_COMPARISON);
-        builder.emitLoadLocal(prepared);
-        builder.endStructuredAdvance();
+        if (phase == ProtosStructuredPhase.EQUALITY) {
+            builder.beginStructuredAdvance(ProtosStructuredPhase.ENTER_COMPARISON);
+            builder.emitLoadLocal(prepared);
+            builder.endStructuredAdvance();
 
-        builder.beginTryFinally(
-                () -> {
-                    builder.beginStructuredAdvance(ProtosStructuredPhase.LEAVE_COMPARISON);
-                    builder.emitLoadLocal(prepared);
-                    builder.endStructuredAdvance();
-                });
+            builder.beginTryFinally(
+                    () -> {
+                        builder.beginStructuredAdvance(ProtosStructuredPhase.LEAVE_COMPARISON);
+                        builder.emitLoadLocal(prepared);
+                        builder.endStructuredAdvance();
+                    });
+        }
         builder.beginIfThenElse();
 
         builder.beginStructuredTryStandardKeyOperation(phase, callbackResult);
@@ -1122,7 +1126,9 @@ final class ProtosStructuredDispatchLowerer {
         builder.endBlock();
 
         builder.endIfThenElse();
-        builder.endTryFinally();
+        if (phase == ProtosStructuredPhase.EQUALITY) {
+            builder.endTryFinally();
+        }
     }
 
     /** {@link #emitMapKeyComparison} dispatched through {@link #emitCallRequest}. */

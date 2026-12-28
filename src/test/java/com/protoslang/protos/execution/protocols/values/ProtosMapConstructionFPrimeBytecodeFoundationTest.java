@@ -2,12 +2,14 @@
 package com.protoslang.protos.execution;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.protoslang.protos.runtime.ProtosActivation;
+import com.protoslang.protos.runtime.ProtosClosureValue;
 import com.protoslang.protos.runtime.ProtosMapValue;
 import com.protoslang.protos.runtime.ProtosObjectValue;
 import com.protoslang.protos.runtime.ProtosPrelude;
@@ -116,10 +118,7 @@ class ProtosMapConstructionFPrimeBytecodeFoundationTest {
                                 Boolean.FALSE);
 
         ProtosNumericHashKey hash =
-                ProtosStandardMapProtocol.queryHash(
-                        map,
-                        query,
-                        activation);
+                ProtosStandardMapProtocol.queryHash(query, activation);
 
         prepared.acceptHash(ProtosInvocation.invokeMessage(
                 query, "hash", java.util.List.of(), activation));
@@ -164,10 +163,7 @@ class ProtosMapConstructionFPrimeBytecodeFoundationTest {
                                 Boolean.TRUE);
 
         ProtosNumericHashKey hash =
-                ProtosStandardMapProtocol.queryHash(
-                        map,
-                        key,
-                        activation);
+                ProtosStandardMapProtocol.queryHash(key, activation);
 
         prepared.acceptHash(ProtosInvocation.invokeMessage(
                 key, "hash", java.util.List.of(), activation));
@@ -181,6 +177,56 @@ class ProtosMapConstructionFPrimeBytecodeFoundationTest {
         assertSame(
                 Boolean.TRUE,
                 map.keyedSnapshot().get(0).value());
+    }
+
+    @Test
+    void hashOutsideAComparisonMayMutateTheSearchedMap() throws Exception {
+        ProtosPrelude prelude = prelude();
+        ProtosActivation activation = prelude.newModuleActivation();
+        ProtosMapValue map =
+                ProtosStandardMapProtocol.constructForMapConstruction(
+                        prelude.mapPrototype(),
+                        activation);
+        ProtosStringValue added = new ProtosStringValue("added");
+        ProtosObjectValue query = new ProtosObjectValue(ProtosObjectValue.rootObject());
+        query.createLocalSlot(
+                "hash",
+                ProtosClosureValue.externalClosure(
+                        (hashActivation, supplied) -> {
+                            ProtosInvocation.invokeMessage(
+                                    map,
+                                    "atPut",
+                                    java.util.List.of(added, Boolean.TRUE),
+                                    activation);
+                            return ProtosInvocation.invokeMessage(
+                                    added, "hash", java.util.List.of(), activation);
+                        }));
+        query.createLocalSlot(
+                "==",
+                ProtosClosureValue.externalClosure(
+                        (equalityActivation, supplied) -> {
+                            assertTrue(map.comparisonActive());
+                            return supplied.get(0) == added;
+                        }));
+
+        assertSame(
+                Boolean.TRUE,
+                ProtosInvocation.invokeMessage(
+                        map, "containsKey", java.util.List.of(query), activation));
+        assertEquals(1, map.keyedSize());
+        assertFalse(map.comparisonActive());
+
+        map.enterComparison();
+        try {
+            assertThrows(
+                    ProtosSignalException.class,
+                    () ->
+                            ProtosInvocation.invokeMessage(
+                                    map, "containsKey", java.util.List.of(query), activation));
+        } finally {
+            map.leaveComparison();
+        }
+        assertEquals(1, map.keyedSize());
     }
 
     private static ProtosPrelude prelude() throws Exception {

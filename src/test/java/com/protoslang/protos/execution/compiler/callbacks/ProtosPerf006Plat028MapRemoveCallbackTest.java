@@ -49,7 +49,7 @@ final class ProtosPerf006Plat028MapRemoveCallbackTest {
             LanguageReference.create(ProtosLanguage.class);
 
     @Test
-    void hashSuspensionKeepsSameMapMutationRestrictedAndReturnsExactValue() throws Exception {
+    void hashSuspensionAllowsSameMapMutationAndReturnsExactValue() throws Exception {
         try (LanguageScope scope = languageScope()) {
             ProtosPrelude prelude = core();
             ProtosActorExecutionDomain domain = new ProtosActorExecutionDomain();
@@ -59,14 +59,14 @@ final class ProtosPerf006Plat028MapRemoveCallbackTest {
             ProtosObjectValue stored = key();
             ProtosObjectValue query = key();
             ProtosObjectValue marker = key();
-            ProtosObjectValue conflictingKey = key();
+            ProtosObjectValue siblingKey = key();
             AtomicInteger hashCalls = new AtomicInteger();
 
             map.append(stored, ProtosNumericHashKey.ofLong(7), marker);
             module.context().createLocalSlot("map", map);
             module.context().createLocalSlot("gate", gate);
             module.context().createLocalSlot("query", query);
-            module.context().createLocalSlot("conflictingKey", conflictingKey);
+            module.context().createLocalSlot("siblingKey", siblingKey);
             module.context().createLocalSlot(
                     "hashProbe",
                     ProtosClosureValue.externalClosure(
@@ -99,36 +99,37 @@ final class ProtosPerf006Plat028MapRemoveCallbackTest {
                                     "perf006-plat028-map-remove-suspend.protos"));
             assertTrue(domain.dispatchOne());
             assertEquals(ProtosTask.State.SUSPENDED, remove.state());
-            assertTrue(map.comparisonActive());
+            assertFalse(map.comparisonActive());
             assertEquals(1, hashCalls.get());
             assertEquals(1, map.keyedSize());
 
-            ProtosActivation conflictModule = siblingActivation(module);
-            ProtosTask conflict =
+            ProtosActivation siblingModule = siblingActivation(module);
+            ProtosTask sibling =
                     execute(
                             domain,
-                            conflictModule,
+                            siblingModule,
                             lowerRoot(
                                     scope.language(),
-                                    "map.atPut(conflictingKey, 99)",
-                                    "perf006-plat028-map-remove-conflict.protos"));
+                                    "map.atPut(siblingKey, 99)",
+                                    "perf006-plat028-map-remove-sibling.protos"));
             assertTrue(domain.dispatchOne());
-            assertEquals(ProtosTask.State.FAILED, conflict.state());
-            assertEquals(1, map.keyedSize());
-            assertTrue(map.comparisonActive());
+            assertEquals(ProtosTask.State.COMPLETED, sibling.state());
+            assertEquals(2, map.keyedSize());
+            assertFalse(map.comparisonActive());
 
             assertTrue(gate.resolve(ProtosNullValue.INSTANCE, module));
             assertTrue(domain.dispatchOne());
             assertEquals(ProtosTask.State.COMPLETED, remove.state());
             assertSame(marker, remove.result().orElseThrow());
             assertEquals(1, hashCalls.get());
-            assertEquals(0, map.keyedSize());
+            assertEquals(1, map.keyedSize());
+            assertSame(siblingKey, map.keyedSnapshot().get(0).key());
             assertFalse(map.comparisonActive());
         }
 
         System.out.println("PERF006_PLAT028_MAP_REMOVE_HASH_SUSPENSION=PASS");
         System.out.println("PERF006_PLAT028_MAP_REMOVE_HASH_SINGLE_INVOCATION=PASS");
-        System.out.println("PERF006_PLAT028_MAP_REMOVE_SAME_MAP_CONFLICT=ERROR");
+        System.out.println("PERF006_PLAT028_MAP_REMOVE_SAME_MAP_MUTATION_DURING_HASH=PASS");
         System.out.println("PERF006_PLAT028_MAP_REMOVE_EXACT_VALUE=PASS");
     }
 
