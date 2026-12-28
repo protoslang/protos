@@ -21,9 +21,8 @@
 //! Escaping has two phases over one encoded source. Measurement (`scan`, then
 //! `measure` from the first replacement) screens the complete input, rejects
 //! U+0000 and answers the exact escaped octet count without materializing
-//! anything; an input with no replacement is answered unchanged. Materialization
-//! (`materialize`) builds only a changed fragment, after its caller has admitted
-//! the measured contribution.
+//! anything. Emission (`append`) adds the escaped octets to an output, after its
+//! caller has admitted the measured contribution.
 
 // Replacement codes: 0 keeps the octet; every other code indexes the prepared
 // replacement tables below.
@@ -56,33 +55,46 @@ prepareGrowth: () => {
 growth: prepareGrowth()
 
 // Every octet that may require attention is at most 62 (">"), so the callers
-// classify only octets in that range; larger octets are always kept.
+// look up only octets in that range; larger octets are always kept.
 highest: 62
 
-// The single replacement classification authority for an octet in its
-// context. Answers a replacement code; U+0000 signals an ordinary Error.
-classify: (octet, attribute) => {
-    if(octet > highest) { ^0 }
-    if(octet == 38) { ^1 }
-    if(octet == 60) { ^2 }
-    if(octet == 62) { ^3 }
-    if(octet == 13) { ^4 }
-    if(octet == 0) { fail() }
+// The replacement classification authority: a frozen table per context from an
+// octet up to `highest` to its replacement code. U+0000 has the code `rejected`.
+rejected: 7
+prepareCodes: (attribute) => {
+    result: Array(0)
+    while(result.size() <= highest) { result = Array(...result, ...result) }
+    result[0] = rejected
+    result[38] = 1
+    result[60] = 2
+    result[62] = 3
+    result[13] = 4
     if(attribute) {
-        if(octet == 34) { ^5 }
-        if(octet == 39) { ^6 }
+        result[34] = 5
+        result[39] = 6
     }
-    0
+    result.freeze()
+}
+textCodes: prepareCodes(false)
+attributeCodes: prepareCodes(true)
+codesOf: (attribute) => {
+    if(attribute) { ^attributeCodes }
+    textCodes
 }
 
 // Answers the position of the first octet that requires a replacement, or -1.
 // When it answers -1 the complete input has been screened for U+0000.
 scan: (source, count, attribute) => {
+    codes: codesOf(attribute)
     index: 0
     while(index < count) {
         octet: source[index]
         if(octet <= highest) {
-            if(classify(octet, attribute) != 0) { ^index }
+            code: codes[octet]
+            if(code != 0) {
+                if(code == rejected) { fail() }
+                ^index
+            }
         }
         index = index + 1
     }
@@ -93,48 +105,61 @@ scan: (source, count, attribute) => {
 // is at `first`, screening the remaining input. The count starts from the
 // source size and grows only by the expansion of each replacement.
 measure: (source, count, first, attribute) => {
+    codes: codesOf(attribute)
     total: count
     index: first
     while(index < count) {
         octet: source[index]
-        if(octet <= highest) { total = total + growth[classify(octet, attribute)] }
+        if(octet <= highest) {
+            code: codes[octet]
+            if(code != 0) {
+                if(code == rejected) { fail() }
+                total = total + growth[code]
+            }
+        }
         index = index + 1
     }
     total
 }
 
-// Answers the escaped String of a measured `source` whose first replacement is
-// at `first`. The ordinary prefix is copied without reclassification. A
-// synthetic BOM is consumed by the ordinary UTF-8 decoder: it is private state,
-// never counted as emitted output or logical work, and any supplied U+FEFF
-// follows it and therefore survives, even at the beginning.
-materialize: (source, count, first, attribute) => {
-    output: Encoding.UTF8.encode("\u{feff}")
-    output.addRange(source, 0, first)
+// Appends to `output` the escaped octets of a measured `source` whose first
+// replacement is at `first`, copying every unchanged run in one operation.
+append: (output, source, count, first, attribute) => {
+    codes: codesOf(attribute)
+    start: 0
     index: first
     while(index < count) {
         octet: source[index]
-        code: 0
-        if(octet <= highest) { code = classify(octet, attribute) }
-        if(code == 0) {
-            output.add(octet)
-        } else {
-            replaced: replacementOctets[code]
-            output.addRange(replaced, 0, replaced.size())
+        if(octet <= highest) {
+            code: codes[octet]
+            if(code != 0) {
+                output.addRange(source, start, index)
+                replaced: replacementOctets[code]
+                output.addRange(replaced, 0, replaced.size())
+                start = index + 1
+            }
         }
         index = index + 1
     }
-    Encoding.UTF8.decode(output)
+    output.addRange(source, start, count)
 }
+
+// Output octets start with a synthetic BOM. The ordinary UTF-8 decoder consumes
+// it: it is private state, never counted as emitted output or logical work, and
+// any supplied U+FEFF follows it and therefore survives, even at the beginning.
+create: () => { Encoding.UTF8.encode("\u{feff}") }
+finish: (output) => { Encoding.UTF8.decode(output) }
 
 // Public escaping: the complete input is screened, and an input that needs no
 // replacement is answered unchanged.
 escape: (text, attribute) => {
-    String.recognizes(text).ifFalse(() => { fail() })
+    if(!String.recognizes(text)) { fail() }
     source: Encoding.UTF8.encode(text)
     count: source.size()
     first: scan(source, count, attribute)
     if(first < 0) { ^text }
     measure(source, count, first, attribute)
-    materialize(source, count, first, attribute)
+    output: create()
+    append(output, source, count, first, attribute)
+    finish(output)
 }

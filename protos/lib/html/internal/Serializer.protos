@@ -17,24 +17,27 @@
 //! linked frames that advance through child Arrays by index, so depth never
 //! depends on host recursion. Every reachable value is validated before it is
 //! interpreted, every contribution is admitted before its output is
-//! materialized, and the output accumulates as render-local String fragments.
+//! materialized, and the output accumulates as render-local UTF-8 octets.
 Nodes: import("./Nodes.protos")
 Rules: import("./Rules.protos")
 Escape: import("./Escape.protos")
 Limits: import("./Limits.protos")
-Output: import("./Output.protos")
 
 textNode: Nodes.textNode
 elementNode: Nodes.elementNode
 doctypeNode: Nodes.doctypeNode
 
-doctypeMarkup: "<!DOCTYPE html>"
+doctypeMarkup: Rules.markup("<!DOCTYPE html>")
 doctypeSize: doctypeMarkup.size()
+space: Rules.markup(" ")
+valueStart: Rules.markup("=\"")
+valueEnd: Rules.markup("\"")
+tagEnd: Rules.markup(">")
 
 render: (root, limits, prototype) => {
     captured: Limits.capture(limits)
     state: Limits.create(captured, prototype)
-    output: Output.create()
+    output: Escape.create()
     // The active traversal path, created with the first frame.
     active: null
     // The innermost active frame, and released frames kept for reuse.
@@ -43,17 +46,16 @@ render: (root, limits, prototype) => {
     // Output octet count immediately after the most recent pre opening tag.
     preStart: -1
 
-    // Admits and emits prepared ASCII markup of exactly `octets` octets.
-    markup: (text, octets) => {
-        Limits.output(state, octets)
-        Output.add(output, text)
+    // Admits and emits prepared markup of exactly `size` octets.
+    markup: (octets, size) => {
+        Limits.output(state, size)
+        output.addRange(octets, 0, size)
     }
 
     // Every scalar emits at least one octet, so the String scalar length is an
     // exact work contribution for text and a lower bound on output; both are
     // checked before the String is encoded. The exact escaped octet count is
-    // admitted before a changed fragment is materialized; an unchanged String
-    // is emitted as it is.
+    // admitted before anything is emitted.
     escaped: (text, attribute) => {
         scalars: text.size()
         // Attribute value scalars are charged when the entry is prepared.
@@ -68,13 +70,13 @@ render: (root, limits, prototype) => {
         // An HTML parser drops one newline that directly follows <pre>.
         if((preStart == state.bytes) && (count > 0) && (source[0] == 10)) {
             Limits.output(state, 1)
-            Output.add(output, "\n")
+            output.add(10)
         }
         Limits.output(state, octets)
         if(first < 0) {
-            Output.add(output, text)
+            output.addRange(source, 0, count)
         } else {
-            Output.add(output, Escape.materialize(source, count, first, attribute))
+            Escape.append(output, source, count, first, attribute)
         }
     }
 
@@ -101,23 +103,24 @@ render: (root, limits, prototype) => {
             index: 0
             while(index < count) {
                 entry: entries[index]
-                name: entry[1]
+                name: Rules.keyOf(entry)
+                nameSize: name.size()
                 value: entry[2]
                 if(value === true) {
-                    Limits.output(state, 1 + name.size())
-                    Output.add(output, " ")
-                    Output.add(output, name)
+                    Limits.output(state, 1 + nameSize)
+                    output.addRange(space, 0, 1)
+                    output.addRange(name, 0, nameSize)
                 } else {
-                    Limits.output(state, 3 + name.size())
-                    Output.add(output, " ")
-                    Output.add(output, name)
-                    Output.add(output, "=\"")
+                    Limits.output(state, 3 + nameSize)
+                    output.addRange(space, 0, 1)
+                    output.addRange(name, 0, nameSize)
+                    output.addRange(valueStart, 0, 2)
                     escaped(value, true)
-                    markup("\"", 1)
+                    markup(valueEnd, 1)
                 }
                 index = index + 1
             }
-            markup(">", 1)
+            markup(tagEnd, 1)
         }
         if(descriptor.preElement) { preStart = state.bytes }
     }
@@ -192,5 +195,5 @@ render: (root, limits, prototype) => {
             if(descriptor !== null) { markup(descriptor.closing, descriptor.closingSize) }
         }
     }
-    Output.finish(output)
+    Escape.finish(output)
 }

@@ -116,14 +116,19 @@ element: (name, items) => {
     children: items
     if(count > 0) {
         leading: items[0]
-        if(isMap(leading)) {
-            attributes = Map()
+        if(!String.recognizes(leading) && isMap(leading)) {
+            attributes = %{}
             leading.each((key, value) => { attributes[key] = value })
             children = remainder(items, count)
         }
     }
-    if(attributes === null) { attributes = Map() }
-    Rules.validate(descriptor, attributes)
+    if(attributes === null) {
+        // Only an element that requires attributes can reject their absence.
+        attributes = %{}
+        if(descriptor.requiresAttributes) { fail() }
+    } else {
+        Rules.validate(descriptor, attributes)
+    }
     admitChildren(descriptor, children)
     attributes.freeze()
     children.freeze()

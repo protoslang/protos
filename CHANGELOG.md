@@ -17,6 +17,11 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.31
+
+- `std:html` takes less time to build and render the first large page of a
+  process. Output, validation, errors and limits do not change.
+
 ## 0.5.30
 
 - Reading an existing String or Integer key of a `Map` with `map[key]`,
