@@ -59,6 +59,7 @@ canonicalOwners: Array(
     "io/files",
     "ui",
     "observable",
+    "llvm",
     "i18n"
 )
 canonicalOwners.freeze()

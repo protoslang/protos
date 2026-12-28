@@ -30,6 +30,9 @@ need authority that already exists:
   and the [persistent transactions tutorial](../../../protos/tutorials/12-system-resources/07-sqlite-durable-transactions.protos).
   Application developers who want SQLite should use `std:sqlite`; use
   [`std:ffi`](ffi.md) only to declare your own supported C functions.
+- `std:llvm` acquires nothing by import, and describing IR needs no grant;
+  `version()`, `verify()` and `compileObject()` need the RootActor and the
+  host-authorized `llvm` library. See [LLVM](../interop/llvm.md).
 - `std:terminal/screen` acquires nothing by import; `openControlling()` needs
   the RootActor and the host-authorized `ncursesw` and `libc` libraries. See
   [Terminal screens](terminal.md).
@@ -99,6 +102,7 @@ is not a module; import `std:datetime/date`, `std:datetime/instant`, and so on.
 | [Command-line specifications](cli.md) | `std:cli/command_line` | Named-parameter options and positionals, command trees, argument parsing, and help text |
 | [TLS client](tls.md) | `std:tls/client` | Authenticating a connected duplex with explicit trust and the original hostname |
 | [SQLite](sqlite.md) | `std:sqlite` | Memory/file connections, manual transactions, native lock waits, prepared parameters and copied rows over the authorized FFM provider; examples: [durable transactions](../../../protos/examples/ffi/sqlite-durable.protos), [numeric queries](../../../protos/examples/ffi/sqlite-prepared-numeric.protos), [copied TEXT/BLOB values](../../../protos/examples/ffi/sqlite-copied-values.protos) |
+| [LLVM IR and object files](../interop/llvm.md) | `std:llvm` | Describe LLVM IR with ordinary objects (no grant), then verify it and compile object files with an authorized LLVM 23.1 library; tutorials: [describing IR](../../../protos/tutorials/22-llvm/01-describing-ir.protos), [object files](../../../protos/tutorials/22-llvm/02-object-files.protos); example: [a loop compiled to `sum.o`](../../../protos/examples/llvm/object-file.protos) |
 | [Terminal screens](terminal.md) | `std:terminal/screen` | Explicit controlling-terminal acquisition, pending logical cells with explicit `present()`, Unicode logical widths and `textWidth()`, independent foreground/background colors and reverse video, text, key and resize events, and explicitly requested elementary mouse reporting over the authorized system ncursesw; tutorials: [terminal and UI lessons 02–04](../../../protos/tutorials/19-terminal-and-ui/README.md); examples: [interactive screen](../../../protos/examples/terminal/screen.protos), [mouse events](../../../protos/examples/terminal/mouse-events.protos) |
 | [Semantic widgets and terminal dialogs](ui.md) | `std:ui`, `std:ui/editor`, `std:ui/terminal` | Authority-free Label, Button, TextBox, CheckBox, Row, Column, Dialog, Panel and ProgressBar objects (`std:ui`); keyboard-only modal presentation on an owned Screen (`showModal`, `confirm`, `message`) or on a borrowed one (`showOn`), plus non-modal borrowed regions (`presentationOn`) and ordinary exact-text editors (`Editor`, `editorOn`), and reusable menus/windows/scrollbars with `EditorView` and borrowed `desktopOn` (`std:ui/terminal`); tutorials: [semantic widgets](../../../protos/tutorials/19-terminal-and-ui/01-semantic-widgets.protos), [modal dialog](../../../protos/tutorials/19-terminal-and-ui/05-modal-dialog.protos); examples: [confirmation](../../../protos/examples/ui/confirmation.protos), [server configuration](../../../protos/examples/ui/server-configuration.protos), [borrowed Screen](../../../protos/examples/ui/borrowed-screen.protos) |
 | [Wayland clipboard](clipboard/README.md) | `std:clipboard` | Explicit synchronous text exchange with the CLIPBOARD selection of a Wayland seat (`openWayland`, `readText`, `writeText`), cooperative `poll()` service and idempotent `close()`, over the authorized system libc; tutorial: [clipboard](../../../protos/tutorials/19-terminal-and-ui/06-clipboard.protos); examples: [clipboard](../../../protos/examples/clipboard/clipboard.protos), [terminal clipboard](../../../protos/examples/clipboard/terminal-clipboard.protos) |
@@ -167,13 +171,13 @@ optimization, each under its own runtime contract.
 embedded in the Native executable, so `import("std:regex/regex")` works in both
 distributions.
 
-The modules whose usefulness depends on the host are `std:interop`, `std:ffi`
-and `std:sqlite`. The portable JVM accepts external provider JARs through
+The modules whose usefulness depends on the host are `std:interop`, `std:ffi`,
+`std:llvm` and `std:sqlite`. The portable JVM accepts external provider JARs through
 `--foreign-provider-path`; the installed Native executable has an integrated
 generic FFM provider instead and loads no external Java providers.
 `std:interop` operates on supported foreign values from whichever provider the
-host makes available, including the integrated Native provider. `std:ffi` and
-`std:sqlite` additionally require an explicit host native-library
+host makes available, including the integrated Native provider. `std:ffi`,
+`std:llvm` and `std:sqlite` additionally require an explicit host native-library
 authorization (`--allow-library alias=target`) in both distributions; importing
 these modules grants no native authority. See
 [Explicit foreign operations](interop.md) and the

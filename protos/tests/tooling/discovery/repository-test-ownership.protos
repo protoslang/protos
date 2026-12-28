@@ -93,6 +93,16 @@ requireAssignment: (leaf, keys, expectedNames, expectedCaseNames) => {
 }
 
 tests: Array(
+    Test("llvm has canonical Standard Library ownership", () => {
+        Assertions.require(Ownership.knownOwner("llvm"))
+        for(name in Array("ImportContract", "ModuleText", "Constant", "Admission")) {
+            path: "library/llvm/" + name + "Test.protos"
+            Assertions.require(Ownership.classify(conformance, path) == "llvm")
+            Assertions.require(Ownership.sourceInScope("library:llvm", conformance, path))
+            Assertions.require(!Ownership.sourceInScope("core", conformance, path))
+        }
+        true
+    }),
     Test("observable has canonical Standard Library ownership", () => {
         Assertions.require(Ownership.knownOwner("observable"))
         Assertions.require(Ownership.normalizeScope("library:observable") == "library:observable")

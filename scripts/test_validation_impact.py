@@ -60,6 +60,14 @@ class ValidationImpactTest(unittest.TestCase):
         ):
             self.assertEqual("observable", IMPACT.library_owner(path))
 
+    def test_llvm_library_ownership(self):
+        for path in (
+            "protos/lib/llvm/module.protos",
+            "protos/lib/llvm/internal/IR.protos",
+            "protos/tests/conformance/library/llvm/ModuleTextTest.protos",
+        ):
+            self.assertEqual("llvm", IMPACT.library_owner(path))
+
     def test_clipboard_paths_remain_full(self):
         # std:clipboard has foreign-provider coverage only, no library owner:
         # each of its paths keeps the conservative FULL classification.

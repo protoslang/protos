@@ -265,6 +265,7 @@ RESULT_KEYS = (
     "I174_FFM_GROUPS_UNREGISTERED_JVM",
     "I195_FFM_VARIADIC",
     "I195_FFM_VARIADIC_UNREGISTERED_JVM",
+    "LIB037_LLVM_DENIED",
     "LIB032_SCREEN_DENIED",
     "LIB032_SCREEN_NO_TTY",
     "LIB032_SCREEN_PTY",
@@ -678,7 +679,7 @@ def native_keys() -> list[str]:
     """Result keys that need the native FFM provider (Linux x86_64, JDK 25)."""
     return [key for key in RESULT_KEYS
             if (key.startswith(("I144_", "I169_", "I174_", "I195_", "DOC024_", "LIB030_", "LIB031_",
-                                "LIB032_", "LIB034_", "I201_", "I202_", "I205_", "I211_",
+                                "LIB032_", "LIB034_", "LIB037_", "I201_", "I202_", "I205_", "I211_",
                                 "I213_", "I214_"))
                 or (key.startswith("LIB029_") and key != "LIB029_MISSING"))
             and key not in (*I169_PARSE_KEYS, *I211_NONTERMINAL_KEYS)]
@@ -1030,6 +1031,9 @@ def plan_i169(runner: Runner, install: Path, provider: Path, plan: list) -> None
                    *library_options((f"sqlite3={missing}",)), sqlite_program],
                   "i169-library-unavailable", "I144-FFM-SQLITE-PASS", [])))
 
+    # std:llvm describes IR without a library; its native operations are denied.
+    plan.append(("LIB037_LLVM_DENIED", lambda: check_ffm_program(runner, "LIB037_LLVM_DENIED", install,
+                  "llvm/denied.protos", provider, "LIB037-DENIED-PASS")))
     # Declarative layouts need no library grant at all.
     plan.append(("I174_FFM_LAYOUTS", lambda: check_ffm_program(runner, "I174_FFM_LAYOUTS", install,
                   "ffm-layouts.protos", provider, "FFM-LAYOUTS-PASS")))
@@ -1348,6 +1352,7 @@ FOREIGN_PARTITIONS = {
         "I169_ALLOWLIST_DENIED",
         "I169_UNAUTHORIZED_ALIAS",
         "I169_LIBRARY_UNAVAILABLE",
+        "LIB037_LLVM_DENIED",
         "I174_FFM_LAYOUTS",
         "I174_FFM_NATIVE_MEMORY_NO_LIBRARY",
         *COMPILED_FIXTURE_KEYS,

@@ -1,0 +1,142 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! LIB037: every invalid description signals an ordinary Error and leaves the
+//! module unchanged.
+
+Assertions: import("std:test/assertions")
+Test: import("std:test/test")
+LLVM: import("std:llvm")
+
+module: LLVM.module("m")
+f: module.function("f", LLVM.i32, Array(LLVM.i32, LLVM.i64, LLVM.f64, LLVM.pointer))
+b: f.block("b")
+int: f.parameter(0)
+long: f.parameter(1)
+real: f.parameter(2)
+address: f.parameter(3)
+other: module.function("other", LLVM.void, Array())
+otherBlock: other.block("b")
+otherValue: otherBlock.alloca(LLVM.i32)
+foreign: LLVM.module("m").function("f", LLVM.void, Array())
+
+rejects: (actions) => {
+    before: module.text()
+    for(action in actions) {
+        Assertions.signals(Error, action)
+        Assertions.require(module.text() == before)
+    }
+    true
+}
+
+tests: [
+    Test("names", () => rejects(Array(
+        () => LLVM.module(null),
+        () => LLVM.module("a\u{0}b"),
+        () => module.function("f", LLVM.void, Array()),
+        () => module.function("", LLVM.void, Array()),
+        () => module.function(1, LLVM.void, Array()),
+        () => module.function("a\u{0}", LLVM.void, Array()),
+        () => f.block("b"),
+        () => f.block("")
+    ))),
+    Test("types and parameters", () => rejects(Array(
+        () => module.function("g", "i32", Array()),
+        () => module.function("g", LLVM.i32, LLVM.i32),
+        () => module.function("g", LLVM.i32, Array(LLVM.void)),
+        () => module.function("g", LLVM.i32, Array(null)),
+        () => f.parameter(0 - 1),
+        () => f.parameter(4),
+        () => f.parameter("0"),
+        () => b.alloca(LLVM.void),
+        () => b.load(LLVM.void, address)
+    ))),
+    Test("operands", () => rejects(Array(
+        () => b.add(int, long),
+        () => b.add(real, real),
+        () => b.add(int, 1),
+        () => b.add(int, null),
+        () => b.fadd(int, int),
+        () => b.icmp("slt", int, long),
+        () => b.icmp("oeq", int, int),
+        () => b.icmp("eq", real, real),
+        () => b.icmp(null, int, int),
+        () => b.fcmp("eq", real, real),
+        () => b.fcmp("oeq", int, int),
+        () => b.load(LLVM.i32, int),
+        () => b.store(int, long),
+        () => b.offset(address, int),
+        () => b.offset(int, long)
+    ))),
+    Test("conversions", () => rejects(Array(
+        () => b.convert("trunc", int, LLVM.i64),
+        () => b.convert("trunc", int, LLVM.i32),
+        () => b.convert("zext", long, LLVM.i32),
+        () => b.convert("fpext", real, LLVM.f32),
+        () => b.convert("fptosi", int, LLVM.i32),
+        () => b.convert("sitofp", int, LLVM.i64),
+        () => b.convert("ptrtoint", int, LLVM.i64),
+        () => b.convert("inttoptr", long, LLVM.i64),
+        () => b.convert("bitcast", long, LLVM.f64),
+        () => b.convert("sext", int, LLVM.void),
+        () => b.convert(null, int, LLVM.i64)
+    ))),
+    Test("calls", () => rejects(Array(
+        () => b.call(foreign, Array()),
+        () => b.call(other, Array(int)),
+        () => b.call(other, null),
+        () => b.call(f, Array(int, long, real)),
+        () => b.call(f, Array(long, long, real, address)),
+        () => b.call("other", Array())
+    ))),
+    Test("other functions", () => rejects(Array(
+        () => b.load(LLVM.i32, otherValue),
+        () => otherBlock.add(int, int),
+        () => b.br(otherBlock),
+        () => b.condBr(LLVM.constant(LLVM.i1, true), b, otherBlock)
+    ))),
+    Test("ends", () => rejects(Array(
+        () => b.ret(),
+        () => b.ret(long),
+        () => b.ret(int, int),
+        () => otherBlock.ret(otherValue),
+        () => b.br("b"),
+        () => b.condBr(int, b, b)
+    ))),
+    Test("nothing follows the end of a block", () => {
+        ended: f.block("ended")
+        value: ended.add(int, int)
+        ended.ret(value)
+        rejects(Array(
+            () => ended.add(int, int),
+            () => ended.alloca(LLVM.i32),
+            () => ended.store(int, address),
+            () => ended.call(other, Array()),
+            () => ended.ret(value),
+            () => ended.br(b),
+            () => ended.unreachable()
+        ))
+    }),
+    Test("prototypes and descendants own no description", () => rejects(Array(
+        () => module.parent().text(),
+        () => f.parent().block("x"),
+        () => b.parent().unreachable(),
+        () => LLVM.verify(module.parent()),
+        () => LLVM.verify(f),
+        () => LLVM.verify(null),
+        () => LLVM.compileObject("a\u{0}")
+    )))
+]
+tests.freeze()

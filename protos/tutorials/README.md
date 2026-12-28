@@ -102,6 +102,7 @@ Current progression:
 19. [`19-terminal-and-ui/`](19-terminal-and-ui/README.md)
 20. [`20-interactive-tools/`](20-interactive-tools/README.md)
 21. `21-observables/`
+22. `22-llvm/`
 
 ## Lessons added for the current Standard Library and Core
 
@@ -164,6 +165,8 @@ are all in the 0.4.387 prerelease; an older installed version may lack some.
 | [`21-observables/02-subscriptions.protos`](21-observables/02-subscriptions.protos) | Two observers, registration order, removing one then the other, idempotent removal | none | [observables](../../docs/guide/library/observable.md) |
 | [`21-observables/03-computed-values.protos`](21-observables/03-computed-values.protos) | Explicit sources, calculation only on request, invalidation without calculation | none | [observables](../../docs/guide/library/observable.md) |
 | [`21-observables/04-composite-state.protos`](21-observables/04-composite-state.protos) | Intermediate states from separate writes versus one composite replacement | none | [observables](../../docs/guide/library/observable.md) |
+| [`22-llvm/01-describing-ir.protos`](22-llvm/01-describing-ir.protos) | Modules, functions, blocks, values, readable IR text and rejected mistakes | none | [LLVM](../../docs/guide/interop/llvm.md) |
+| [`22-llvm/02-object-files.protos`](22-llvm/02-object-files.protos) | Verifying a module, compiling an object file and reading LLVM's diagnostics | `--allow-library llvm=/path/to/libLLVM.so.23.1`; on the portable JVM also `--foreign-provider-path` | [LLVM](../../docs/guide/interop/llvm.md) |
 
 After the tests-and-assertions lesson, continue with a real external project:
 the [pricing package](../examples/modules/public-module-pricing/README.md#testing-the-package)

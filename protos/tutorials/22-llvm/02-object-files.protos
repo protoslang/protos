@@ -1,0 +1,48 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// Verifying IR and compiling an object file with std:llvm.
+//
+// This lesson calls LLVM, so the host must authorize an LLVM 23.1 shared
+// library for Linux x86-64. On the Native distribution, from the product root:
+//
+//     bin/protos --allow-library llvm=/path/to/libLLVM.so.23.1 \
+//         protos/tutorials/22-llvm/02-object-files.protos
+//
+// The portable JVM also needs --foreign-provider-path <protos-ffm-provider.jar>.
+
+LLVM: import("std:llvm")
+
+module: LLVM.module("lesson")
+double: module.function("double", LLVM.i32, Array(LLVM.i32))
+entry: double.block("entry")
+entry.ret(entry.add(double.parameter(0), double.parameter(0)))
+
+// verify answers null when LLVM accepts the module.
+print(LLVM.verify(module))                   // null
+
+// compileObject answers Bytes that a linker accepts. ELF objects begin with
+// the byte 127 and the letters E, L and F.
+object: LLVM.compileObject(module)
+print(object[0])                             // 127
+
+// Both operations also take IR text. LLVM explains what it rejects.
+LLVM.LLVMError.handle(
+    () => LLVM.verify("define i32 @f() {\n  ret i32 %missing\n}\n"),
+    (failure) => {
+        print(failure.operation)             // parse
+        print(failure.diagnostic)            // text written by LLVM
+    }
+)

@@ -49,6 +49,9 @@ Domain owners:
   explicit Actor-local Observable values, identity-based synchronous
   subscriptions, per-source emission guard and on-demand Computed values with
   explicit invalidation (D288-C1).
+- spec/semantics/LLVM.md — ordinary std:llvm Standard Library description of
+  LLVM IR, verification and object files over an authorized LLVM 23.1 library
+  (D326-A).
 - spec/io/IO_CORE.md — cross-cutting I/O capability, commitment, lifecycle,
   wrapper semantics.
 - spec/io/BYTE_IO.md — byte-I/O protocol semantics.

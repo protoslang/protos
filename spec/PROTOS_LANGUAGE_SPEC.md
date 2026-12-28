@@ -67,6 +67,11 @@ The independently importable ordinary Standard Library MODULE `std:observable`
 normatively owned by [`semantics/OBSERVABLES.md`](semantics/OBSERVABLES.md); it
 introduces neither a Core type nor a Prelude binding nor any authority.
 
+The independently importable ordinary Standard Library MODULE `std:llvm`
+(description of LLVM IR, its verification and its compilation to object files)
+is normatively owned by [`semantics/LLVM.md`](semantics/LLVM.md); it introduces
+neither a Core type nor a Prelude binding nor any authority.
+
 Normative concurrency-domain semantics are defined by the modular specifications
 under `concurrency/`. Non-normative unresolved concurrency design notes are archived in
 [`CONCURRENCY_DESIGN.md`](https://github.com/protoslang/protos-project-docs/blob/main/docs/project/history/protos-docs-2026-11-15/docs/design/CONCURRENCY_DESIGN.md)

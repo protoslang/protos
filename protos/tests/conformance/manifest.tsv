@@ -401,3 +401,7 @@ library/observable/ReentrancyTest.protos	suite-native	-
 library/observable/ComputedTest.protos	suite-native	-
 library/observable/ConcurrencyTest.protos	suite-native	-
 library/observable/TransferTest.protos	suite-native	-
+library/llvm/ImportContractTest.protos	suite-native	-
+library/llvm/ModuleTextTest.protos	suite-native	-
+library/llvm/ConstantTest.protos	suite-native	-
+library/llvm/AdmissionTest.protos	suite-native	-
