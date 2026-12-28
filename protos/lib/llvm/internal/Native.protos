@@ -64,6 +64,12 @@ declare: () => {
     emit: bind("LLVMTargetMachineEmitToMemoryBuffer", FFI.i32,
         Array(machineHandle, moduleHandle, FFI.i32, FFI.out(ownedMessage), FFI.out(ownedBuffer)))
     {
+        contextHandle: contextHandle
+        moduleHandle: moduleHandle
+        bufferHandle: bufferHandle
+        messageHandle: messageHandle
+        machineHandle: machineHandle
+        ownedMessage: ownedMessage
         createContext: bind("LLVMContextCreate", owned(contextHandle, "LLVMContextDispose"), Array())
         createBuffer: bind("LLVMCreateMemoryBufferWithMemoryRangeCopy", ownedBuffer,
             Array(FFI.utf8z, FFI.sizeT, FFI.utf8z))
@@ -154,15 +160,21 @@ withMachine: (library, triple, failure, body) => {
     using(machine, body)
 }
 
-compileObject: (text, failure) => {
-    library: api(failure)
+// Verifies `text` as code for the host, then runs `body` with the target machine
+// and the native module.
+withCompilation: (library, text, failure, body) => {
     triple: takeText(library, library.defaultTriple())
     // On the first line of the source, so LLVM's line numbers stay correct.
     targeted: "target triple = \"" + triple + "\" " + text
-    withModule(library, targeted, failure, (module) => withMachine(library, triple, failure, (machine) => {
+    withModule(library, targeted, failure, (module) => withMachine(library, triple, failure, (machine) => body(machine, module)))
+}
+
+compileObject: (text, failure) => {
+    library: api(failure)
+    withCompilation(library, text, failure, (machine, module) => {
         emitted: library.emitObject(machine, module)
         emitText: takeText(library, emitted[1])
         if(emitted[0] != 0) { failure("emit", emitText) }
         using(emitted[2], (buffer) => copy(library.bufferStart(buffer), library.bufferSize(buffer), buffer))
-    }))
+    })
 }

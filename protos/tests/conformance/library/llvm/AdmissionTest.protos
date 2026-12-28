@@ -136,7 +136,10 @@ tests: [
         () => LLVM.verify(module.parent()),
         () => LLVM.verify(f),
         () => LLVM.verify(null),
-        () => LLVM.compileObject("a\u{0}")
+        () => LLVM.compileObject("a\u{0}"),
+        () => LLVM.load(null),
+        () => LLVM.load(f),
+        () => LLVM.load("a\u{0}")
     )))
 ]
 tests.freeze()

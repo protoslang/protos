@@ -32,6 +32,9 @@ foreign-provider plan against the same portable JVM distribution and provider.
 The ordinary local `make test-protos-foreign` still executes the complete plan.
 Only the existing optional real-compositor case may be unexecuted in the
 ordinary CI matrix; the dedicated Fedora interoperability jobs must pass it.
+CI has no LLVM library, so it checks only what `std:llvm` does without one. Run
+`protos/tests/foreign-provider/llvm/object-files.protos` and `load.protos` by
+hand with LLVM 23.1, on both distributions, after a change to `std:llvm`.
 Small external test fixtures may be compiled in partition-local workspaces;
 no partition recompiles the product or the distributable FFM provider.
 

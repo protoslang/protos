@@ -1,0 +1,217 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// Run by hand with a real LLVM 23.1 library, on both distributions:
+//   --allow-library llvm=/path/to/libLLVM.so.23.1
+// Runs loaded code and checks every limit of LLVM.load. LLVM writes the name
+// `protos_absent` to standard error: that is expected.
+Assertions: import("std:test/assertions")
+LLVM: import("std:llvm")
+
+require: (condition) => Assertions.require(condition)
+rejected: (action) => {
+    failure: Assertions.signals(Error, action)
+    require(failure.parent() === Error)
+}
+fails: (operation, action) => {
+    failure: Assertions.signals(LLVM.LLVMError, action)
+    require(failure.operation == operation)
+    failure
+}
+
+// ---- every type as argument and result, from a module
+
+module: LLVM.module("types")
+identity: (type, name) => {
+    function: module.function(name, type, Array(type))
+    entry: function.block("entry")
+    entry.ret(function.parameter(0))
+    function
+}
+i1: identity(LLVM.i1, "same i1")
+i8: identity(LLVM.i8, "same \"i8\" \\ ñ")
+i16: identity(LLVM.i16, "i16")
+i32: identity(LLVM.i32, "i32")
+i64: identity(LLVM.i64, "i64")
+f32: identity(LLVM.f32, "f32")
+f64: identity(LLVM.f64, "f64")
+answer: module.function("answer", LLVM.i32, Array())
+answer.block("entry").ret(LLVM.constant(LLVM.i32, 42))
+mixed: module.function("mixed", LLVM.f64,
+    Array(LLVM.i8, LLVM.f64, LLVM.i1, LLVM.i64, LLVM.f32, LLVM.i16, LLVM.i32))
+mix: mixed.block("entry")
+sum: mix.fadd(mixed.parameter(1), mix.convert("fpext", mixed.parameter(4), LLVM.f64))
+for(index in Array(0, 3, 5, 6)) {
+    sum = mix.fadd(sum, mix.convert("sitofp", mixed.parameter(index), LLVM.f64))
+}
+sum = mix.fadd(sum, mix.convert("uitofp", mixed.parameter(2), LLVM.f64))
+mix.ret(sum)
+takesPointer: module.function("takesPointer", LLVM.void, Array(LLVM.pointer))
+takesPointer.block("entry").ret()
+givesPointer: module.function("givesPointer", LLVM.pointer, Array())
+givesPointer.block("entry").ret(LLVM.constant(LLVM.pointer, null))
+declared: module.function("labs", LLVM.i64, Array(LLVM.i64))
+distance: module.function("distance", LLVM.i64, Array(LLVM.i64))
+measure: distance.block("entry")
+measure.ret(measure.call(declared, Array(distance.parameter(0))))
+
+code: LLVM.load(module)
+Assertions.signals(Error, () => { code.extra: 1 })
+
+sameBit: code.function(i1)
+require((sameBit(true) === true) && (sameBit(false) === false))
+integers: Array(Array(i8, 8), Array(i16, 16), Array(i32, 32), Array(i64, 64))
+for(pair in integers) {
+    same: code.function(pair[0])
+    half: 1 << (pair[1] - 1)
+    for(number in Array(0, 1, half - 1, 0 - half, 0 - 1)) { require(same(number) == number) }
+    // An unsigned argument has the same bits; results are signed.
+    require(same(half) == (0 - half))
+    require(same((half * 2) - 1) == (0 - 1))
+    for(value in Array(half * 2, 0 - half - 1, 1.0, true, null, "1")) { rejected(() => same(value)) }
+    require(same(7) == 7)
+}
+single: code.function(f32)
+require((single(0.5) == 0.5) && (single(0.1) != 0.1))
+require(single(-0.0) === -0.0)
+double: code.function(f64)
+infinity: 1.0 / 0.0
+require((double(0.1) == 0.1) && (double(infinity) == infinity))
+notANumber: double(infinity - infinity)
+require(notANumber != notANumber)
+for(value in Array(1, true, null, "1.0")) {
+    rejected(() => single(value))
+    rejected(() => double(value))
+}
+for(value in Array(0, 1, null)) { rejected(() => sameBit(value)) }
+
+fortyTwo: code.function(answer)
+require(fortyTwo() == 42)
+rejected(() => fortyTwo(1))
+rejected(() => sameBit())
+rejected(() => sameBit(true, true))
+mixture: code.function(mixed)
+require(mixture(-3, 0.25, true, 1000, 0.5, -300, 40) == 738.75)
+length: code.function(distance)
+require(length(-7) == 7)
+
+// ---- which functions can be requested
+
+again: code.function(answer)
+require((again !== fortyTwo) && (again() == 42) && (fortyTwo() == 42))
+twin: LLVM.module("types").function("answer", LLVM.i32, Array())
+twin.block("entry").ret(LLVM.constant(LLVM.i32, 1))
+for(function in Array(takesPointer, givesPointer, declared, twin, null, "answer", module, answer.parent())) {
+    rejected(() => code.function(function))
+}
+rejected(() => code.function())
+// Later changes of the module are not loaded.
+later: module.function("later", LLVM.void, Array())
+later.block("entry").ret()
+fails("link", () => code.function(later))
+require(fortyTwo() == 42)
+
+// ---- text, names and state
+
+prototype: LLVM.module("prototypes")
+step: prototype.function("step", LLVM.void, Array())
+steps: prototype.function("steps", LLVM.i64, Array())
+cosine: prototype.function("cosine", LLVM.f64, Array(LLVM.f64))
+source: """
+    @total = internal global i64 0
+    @"\\70rotos.0." = global i8 1
+    @"protos.1.1" = hidden global i8 1
+    define void @step() {
+      %1 = load i64, ptr @total
+      %2 = add i64 %1, 1
+      store i64 %2, ptr @total
+      ret void
+    }
+    define i64 @steps() {
+      %1 = load i64, ptr @total
+      ret i64 %1
+    }
+    declare double @cos(double)
+    define double @cosine(double %a) {
+      %1 = call double @cos(double %a)
+      ret double %1
+    }
+    declare i64 @labs(i64)
+    define i64 @uses_labs(i64 %a) {
+      %1 = call i64 @labs(i64 %a)
+      ret i64 %1
+    } ; a comment without an end of line
+    """
+first: LLVM.load(source)
+second: LLVM.load(source)
+advance: first.function(step)
+total: first.function(steps)
+otherTotal: second.function(steps)
+require((advance() === null) && (advance() === null))
+require((total() == 2) && (otherTotal() == 0))
+require(first.function(cosine)(0.0) == 1.0)
+// Functions of C are not functions of the loaded code.
+fails("link", () => first.function(declared))
+fails("link", () => first.function(prototype.function("atexit", LLVM.void, Array())))
+fails("link", () => first.function(prototype.function("no such function", LLVM.void, Array())))
+rejected(() => first.function(prototype.function("p", LLVM.pointer, Array())))
+rejected(() => first.function(null))
+require(total() == 2)
+
+// ---- rejected sources
+
+for(value in Array(null, 1, answer, module.parent(), "a\u{0}")) { rejected(() => LLVM.load(value)) }
+fails("parse", () => LLVM.load("define i32 @f( {"))
+fails("verify", () => LLVM.load("define i32 @f() {\nentry:\n  %x = add i32 %x, 1\n  ret i32 %x\n}\n"))
+missing: """
+    define i32 @good() {
+      ret i32 7
+    }
+    declare void @protos_absent()
+    define void @orphan() {
+      call void @protos_absent()
+      ret void
+    }
+    """
+for(attempt in Array(1, 2)) { fails("link", () => LLVM.load(missing)) }
+for(variable in Array("@v = thread_local global i32 0\n",
+        "@a = global i32 0\n@v = external thread_local(initialexec) global i32\n")) {
+    fails("load", () => LLVM.load(variable))
+}
+empty: LLVM.load("")
+require(empty.close() === null)
+
+// ---- other Actors
+
+worker: Actor.spawn("./load-worker.protos", "worker")
+(() => {
+    require(worker.request("loadRefused").value() == true)
+    Assertions.signals(NonTransferableValue, () => worker.request("echo", first))
+    Assertions.signals(NonTransferableValue, () => worker.request("echo", total))
+    require(worker.request("echo", total()).value() == 2)
+}).ensure(() => worker.stop())
+
+// ---- the end of the code
+
+require((first.close() === null) && (first.close() === null))
+for(action in Array(() => total(), () => advance(), () => first.function(steps), () => first.function(null))) {
+    rejected(action)
+}
+require(otherTotal() == 0)
+second.close()
+code.close()
+rejected(() => single(0.5))
+rejected(() => fortyTwo())
+print("I243-LOAD-PASS")

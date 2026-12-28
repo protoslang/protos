@@ -68,7 +68,8 @@ normatively owned by [`semantics/OBSERVABLES.md`](semantics/OBSERVABLES.md); it
 introduces neither a Core type nor a Prelude binding nor any authority.
 
 The independently importable ordinary Standard Library MODULE `std:llvm`
-(description of LLVM IR, its verification and its compilation to object files)
+(description of LLVM IR, its verification, its compilation to object files and
+the execution of compiled code)
 is normatively owned by [`semantics/LLVM.md`](semantics/LLVM.md); it introduces
 neither a Core type nor a Prelude binding nor any authority.
 

@@ -50,7 +50,7 @@ Domain owners:
   subscriptions, per-source emission guard and on-demand Computed values with
   explicit invalidation (D288-C1).
 - spec/semantics/LLVM.md — ordinary std:llvm Standard Library description of
-  LLVM IR, verification and object files over an authorized LLVM 23.1 library
+  LLVM IR, verification, object files and loaded code over an authorized LLVM 23.1 library
   (D326-A).
 - spec/io/IO_CORE.md — cross-cutting I/O capability, commitment, lifecycle,
   wrapper semantics.

@@ -1,0 +1,324 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! Private execution part of `std:llvm`: an ORCv2 `LLJIT` for each loaded source,
+//! and one generated entry function `void (ptr)` for each function requested. An
+//! entry reads the arguments from a record, calls its target and stores the result.
+
+Arrays: import("std:collections/array")
+FFI: import("std:ffi")
+Text: import("std:text")
+UTF8: import("std:text/utf8")
+IR: import("./IR.protos")
+Native: import("./Native.protos")
+
+address: FFI.pointer(FFI.void)
+// LLVM answers a function as a 64-bit address.
+Address: FFI.union(Array(FFI.field("bits", FFI.u64), FFI.field("pointer", FFI.nullable(address))))
+
+// How each type travels in a record. Only `i1` has another type in memory.
+layouts: IdentityMap()
+layouts[IR.i1] = FFI.u8
+layouts[IR.i8] = FFI.i8
+layouts[IR.i16] = FFI.i16
+layouts[IR.i32] = FFI.i32
+layouts[IR.i64] = FFI.i64
+layouts[IR.f32] = FFI.f32
+layouts[IR.f64] = FFI.f64
+
+// The names that `LLJIT` of LLVM 23.1 adds to the loaded code. No loaded source
+// defines one of them, because LLVM rejects the repetition.
+jitNames: Array("atexit", "__dso_handle", "__lljit_run_atexits", "__lljit.atexit_helper",
+    "__lljit.run_atexits_helper")
+
+declare: (library) => {
+    objectFile: 1
+    jitHandle: Native.handle("LLVMOrcOpaqueLLJIT")
+    dylibHandle: Native.handle("LLVMOrcOpaqueJITDylib")
+    errorHandle: Native.handle("LLVMOpaqueError")
+    valueHandle: Native.handle("LLVMOpaqueValue")
+    maybeError: FFI.nullable(errorHandle)
+    maybeValue: FFI.nullable(valueHandle)
+    // LLVMOrcDisposeLLJIT answers an error that LLVM 23.1 never creates.
+    ownedJit: Native.owned(jitHandle, "LLVMOrcDisposeLLJIT")
+    mainDylib: Native.bind("LLVMOrcLLJITGetMainJITDylib", dylibHandle, Array(jitHandle))
+    addObject: Native.bind("LLVMOrcLLJITAddObjectFile", maybeError,
+        Array(jitHandle, dylibHandle, library.bufferHandle))
+    // The answered buffer has no owner: `addObject` takes it.
+    emit: Native.bind("LLVMTargetMachineEmitToMemoryBuffer", FFI.i32,
+        Array(library.machineHandle, library.moduleHandle, FFI.i32, FFI.out(library.ownedMessage),
+            FFI.out(FFI.nullable(library.bufferHandle))))
+    {
+        createJit: Native.bind("LLVMOrcCreateLLJIT", maybeError,
+            Array(FFI.out(ownedJit), FFI.nullable(address)))
+        add: (jit, object) => addObject(jit, mainDylib(jit), object)
+        lookup: Native.bind("LLVMOrcLLJITLookup", maybeError,
+            Array(jitHandle, FFI.out(Address), FFI.utf8z))
+        errorText: Native.bind("LLVMGetErrorMessage",
+            Native.owned(library.messageHandle, "LLVMDisposeErrorMessage"), Array(errorHandle))
+        emitObject: (machine, module) => emit(machine, module, objectFile)
+        print: Native.bind("LLVMPrintModuleToString", library.ownedMessage, Array(library.moduleHandle))
+        search: Native.bind("strstr", FFI.nullable(address), Array(library.messageHandle, FFI.utf8z))
+        firstGlobal: Native.bind("LLVMGetFirstGlobal", maybeValue, Array(library.moduleHandle))
+        nextGlobal: Native.bind("LLVMGetNextGlobal", maybeValue, Array(valueHandle))
+        isThreadLocal: Native.bind("LLVMIsThreadLocal", FFI.i32, Array(valueHandle))
+        contextOf: Native.bind("LLVMGetModuleContext", library.contextHandle, Array(library.moduleHandle))
+        // The answered text belongs to the module.
+        layoutText: Native.bind("LLVMGetDataLayoutStr", address, Array(library.moduleHandle))
+        textSize: Native.bind("strlen", FFI.sizeT, Array(address))
+        // The answered module has no owner: `merge` takes it.
+        parse: Native.bind("LLVMParseIRInContext2", FFI.i32,
+            Array(library.contextHandle, library.bufferHandle,
+                FFI.out(FFI.nullable(library.moduleHandle)), FFI.out(library.ownedMessage)))
+        merge: Native.bind("LLVMLinkModules2", FFI.i32,
+            Array(library.moduleHandle, library.moduleHandle))
+    }
+}
+
+declared: null
+
+// Answers the declarations, made once.
+api: (library) => {
+    if(declared === null) { declared = declare(library) }
+    declared
+}
+
+// LLVM links these variables without an error and can give them a wrong address.
+rejectThreadLocal: (orc, module, failure) => {
+    global: orc.firstGlobal(module)
+    while(global !== null) {
+        if(orc.isThreadLocal(global) != 0) { failure("load", "thread_local variables are not supported") }
+        global = orc.nextGlobal(global)
+    }
+}
+
+// Answers a text that no name of the module contains, however the source spells
+// it: LLVM prints these characters without escapes.
+unusedPrefix: (orc, module) => Native.using(orc.print(module), (printed) => {
+    number: 0
+    prefix: "protos.0."
+    while(orc.search(printed, prefix) !== null) {
+        number = number + 1
+        prefix = "protos." + Text.decimal(number) + "."
+    }
+    prefix
+})
+
+// Adds one constant to the module, after the source was checked as it is.
+addSymbol: (library, orc, module, name, failure) => {
+    // LLVM warns when the two layouts differ.
+    layout: orc.layoutText(module)
+    layoutName: UTF8.decode(Native.copy(layout, orc.textSize(layout), module))
+    text: "target datalayout = \"" + layoutName + "\"\n@\"" + name + "\" = constant i8 0\n"
+    parsed: Native.using(library.createBuffer(text, text.size(), "ir"),
+        (buffer) => orc.parse(orc.contextOf(module), buffer))
+    parseText: Native.takeText(library, parsed[2])
+    if(parsed[0] != 0) { failure("load", parseText) }
+    if(orc.merge(module, parsed[1]) != 0) { failure("load", "") }
+}
+
+// Answers the description of a function that `source` can have compiled.
+requested: (source, function) => {
+    IR.require(IR.isA(function, IR.Function))
+    record: IR.local(function, "functionRecord")
+    if(!String.recognizes(source)) {
+        IR.require(record.module === IR.local(source, "moduleRecord"))
+        IR.require(record.blocks.size() > 0)
+    }
+    for(parameter in record.parameters) { IR.require(parameter.type !== IR.pointerType) }
+    IR.require(record.result !== IR.pointerType)
+    record
+}
+
+// The field of each argument is its index; an empty record is not possible.
+recordLayout: (function) => {
+    fields: Array()
+    for(parameter in function.parameters) {
+        fields = Array(...fields, FFI.field(Text.decimal(fields.size()), layouts[parameter.type]))
+    }
+    result: FFI.u8
+    if(function.result !== IR.voidType) { result = layouts[function.result] }
+    FFI.struct(Array(...fields, FFI.field("result", result)))
+}
+
+entryText: (name, function, layout) => {
+    module: IR.module(name)
+    types: Array()
+    for(parameter in function.parameters) { types = Array(...types, parameter.type) }
+    target: module.function(function.name, function.result, types)
+    entry: module.function(name, IR.voidType, Array(IR.pointerType))
+    body: entry.block("entry")
+    place: (field) => body.offset(entry.parameter(0),
+        IR.constant(IR.i64, FFI.offsetOf(layout, Array(field))))
+    values: Array()
+    for(valueType in types) {
+        from: place(Text.decimal(values.size()))
+        loaded: null
+        if(valueType === IR.i1) {
+            loaded = body.convert("trunc", body.load(IR.i8, from), IR.i1)
+        } else {
+            loaded = body.load(valueType, from)
+        }
+        values = Array(...values, loaded)
+    }
+    answer: body.call(target, values)
+    if(answer !== null) {
+        if(function.result === IR.i1) { answer = body.convert("zext", answer, IR.i8) }
+        body.store(answer, place("result"))
+    }
+    body.ret()
+    module.text()
+}
+
+// Answers the Closure that turns an argument into the value of its field, whose
+// own admission checks the rest.
+converter: (valueType) => {
+    if(valueType === IR.i1) {
+        (argument) => {
+            IR.require((argument === true) || (argument === false))
+            if(argument) { 1 } else { 0 }
+        }
+    } else {
+        if(valueType.family == "integer") {
+            half: 1 << (valueType.bits - 1)
+            full: 1 << valueType.bits
+            (argument) => {
+                IR.require(Integer.recognizes(argument) && (argument < full))
+                if(argument < half) { argument } else { argument - full }
+            }
+        } else {
+            (argument) => argument
+        }
+    }
+}
+
+// Answers the public Closure over one record, which each call fills again.
+caller: (function, record, enter) => {
+    fields: Array()
+    converters: Array()
+    for(parameter in function.parameters) {
+        fields = Array(...fields, Text.decimal(fields.size()))
+        converters = Array(...converters, converter(parameter.type))
+    }
+    count: fields.size()
+    pointer: FFI.addressOf(record)
+    resultType: function.result
+    (...arguments) => {
+        IR.require(arguments.size() == count)
+        index: 0
+        while(index < count) {
+            convert: converters[index]
+            record[fields[index]] = convert(arguments[index])
+            index = index + 1
+        }
+        enter(pointer)
+        if(resultType === IR.voidType) {
+            null
+        } else {
+            if(resultType === IR.i1) { record["result"] == 1 } else { record["result"] }
+        }
+    }
+}
+
+load: (source, text, failure) => {
+    library: Native.api(failure)
+    orc: api(library)
+
+    // Signals an LLVM error, which reading its text consumes.
+    check: (operation, error) => {
+        if(error !== null) { failure(operation, Native.takeText(library, orc.errorText(error))) }
+    }
+
+    created: orc.createJit(null)
+    check("load", created[0])
+    jit: created[1]
+    prefix: null
+    entries: 0
+    // Addresses and records live as long as the code.
+    regions: Map()
+    closed: false
+
+    release: () => {
+        if(!closed) {
+            closed = true
+            FFI.release(jit)
+            regions.each((index, region) => FFI.release(region))
+        }
+        null
+    }
+
+    // Compiles `body` into the JIT, after `prepare` receives its native module.
+    compile: (body, prepare) => {
+        Native.withCompilation(library, body, failure, (machine, module) => {
+            prepare(module)
+            emitted: orc.emitObject(machine, module)
+            emitText: Native.takeText(library, emitted[1])
+            if(emitted[0] != 0) { failure("emit", emitText) }
+            // The JIT owns the object from here on, also when it rejects it.
+            check("load", orc.add(jit, emitted[2]))
+        })
+    }
+
+    // Links `name`, searched only in the loaded code, and answers its address.
+    link: (name) => {
+        found: orc.lookup(jit, name)
+        if(found[0] !== null) {
+            FFI.release(found[1])
+            check("link", found[0])
+        }
+        found[1]
+    }
+
+    bindFunction: (function) => {
+        if(Arrays.contains(jitNames, function.name)) { failure("link", "") }
+        // An entry would otherwise link to a C function of the process.
+        FFI.release(link(function.name))
+        entries = entries + 1
+        name: prefix + Text.decimal(entries)
+        layout: recordLayout(function)
+        compile(entryText(name, function, layout), (module) => null)
+        found: link(name)
+        IR.push(regions, found)
+        record: FFI.allocate(layout)
+        IR.push(regions, record)
+        enter: FFI.bindPointer(Native.llvm, found["pointer"], FFI.void, Array(address), jit)
+        caller(function, record, enter)
+    }
+
+    loaded: false
+    (() => {
+        compile(text, (module) => {
+            rejectThreadLocal(orc, module, failure)
+            prefix = unusedPrefix(orc, module)
+            addSymbol(library, orc, module, prefix, failure)
+        })
+        // Finding this symbol links the whole object with every external one.
+        FFI.release(link(prefix))
+        loaded = true
+    }).ensure(() => {
+        if(!loaded) { release() }
+    })
+
+    ({
+        /// Answers a Closure that calls the compiled function with the name and
+        /// types of `description`, a function described with this library.
+        function: (description) => {
+            IR.require(!closed)
+            bindFunction(requested(source, description))
+        }
+        /// Frees the code and its memory. Closing again does nothing.
+        close: () => release()
+    }).freeze()
+}

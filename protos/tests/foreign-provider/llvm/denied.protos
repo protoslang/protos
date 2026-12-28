@@ -19,7 +19,8 @@ Assertions: import("std:test/assertions")
 LLVM: import("std:llvm")
 module: LLVM.module("denied")
 for(attempt in Array(1, 2)) {
-    for(action in Array(() => LLVM.version(), () => LLVM.verify(module), () => LLVM.compileObject(module))) {
+    for(action in Array(() => LLVM.version(), () => LLVM.verify(module), () => LLVM.compileObject(module),
+            () => LLVM.load(module))) {
         denied: Assertions.signals(ForeignError, action)
         Assertions.require(denied.foreignCategory == "unauthorized-library")
     }

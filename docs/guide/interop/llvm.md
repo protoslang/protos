@@ -1,7 +1,8 @@
-# LLVM IR and object files (`std:llvm`)
+# LLVM IR, object files and loaded code (`std:llvm`)
 
 `std:llvm` describes LLVM IR with ordinary objects, asks LLVM to verify it, and
-compiles it to an object file that a C linker accepts. Use it to write the code
+compiles it to an object file that a C linker accepts, or runs it in the process.
+Use it to write the code
 generator of a compiler in Protos.
 
 The normative contract is
@@ -12,7 +13,7 @@ guide.
 
 Importing the module and describing IR need nothing: no LLVM and no grant.
 
-`version()`, `verify()` and `compileObject()` call LLVM. They need Linux x86-64,
+`version()`, `verify()`, `compileObject()` and `load()` call LLVM. They need Linux x86-64,
 an LLVM **23.1** shared library and the host's permission to load it:
 
 ```sh
@@ -103,18 +104,77 @@ cc main.c math.o -o main && ./main
 that this module cannot describe yet, such as structures, global variables or
 `phi`.
 
+## Run the code
+
+`load` compiles a module and keeps its code in the process. `code.function`
+answers an ordinary Closure that calls one of its functions:
+
+```js
+code: LLVM.load(module)
+sum: code.function(add)
+print(sum(40, 2))       // 42
+code.close()
+```
+
+**`load` lets IR run, not only compile.** The code has every right of the
+process: it can read its memory, call C and end it. Load only code you trust.
+
+| LLVM type | Argument | Result |
+|---|---|---|
+| `i1` | Boolean | Boolean |
+| `i8`, `i16`, `i32`, `i64` | Integer that fits, signed or unsigned | signed Integer |
+| `f32`, `f64` | Float | Float |
+| `void` | — | `null` |
+
+Nothing is converted, so `sum(1.5, 2)` is an ordinary Error. Functions with
+`pointer` arguments or results cannot be requested, but compiled functions can
+use them among themselves.
+
+**IR text.** `load` also takes a String. Describe the function to call with a
+declaration, which only states its name and types:
+
+```js
+names: LLVM.module("names")
+next: code.function(names.function("next", LLVM.i64, Array()))
+```
+
+Wrong types there can corrupt memory. The function must use the default C
+convention without `signext` or `zeroext` parameters. Clang writes those for
+`bool`, `char` and `short`: add to the IR another function that calls it.
+
+**Lifetime.** Global variables keep their values between calls, and each `load`
+has its own. The code and its memory live until `close()`, even if nothing uses
+them, so close what you no longer need. Every request to `code.function` compiles
+a small entry: keep the Closure instead of asking again. After `close()`, its
+Closures signal an ordinary Error. Before closing, make sure that no thread runs
+the code and that C keeps no pointer to it.
+
+**Limits.**
+
+- The code can call the functions that the C library and `libm` export. A
+  missing function makes `load` fail, and LLVM writes its name to standard error.
+- `thread_local` variables are rejected. Global constructors and `atexit`
+  functions do not run.
+- LLVM reserves a few names, such as `atexit` and `__dso_handle`: a source that
+  defines them is rejected.
+- A call blocks the program and cannot be cancelled. A fault in the code can end
+  the process.
+
 ## Errors
 
 A wrong description, such as operands of different types or an instruction after
 the end of a block, signals an ordinary Error at that operation and changes
-nothing. What only LLVM can check is reported by `verify` and `compileObject`:
+nothing. What only LLVM can check is reported by `verify`, `compileObject` and `load`:
 
 ```js
 LLVM.LLVMError.handle(() => LLVM.verify(module), (failure) => {
-    print(failure.operation)       // "version", "parse", "verify", "target" or "emit"
+    print(failure.operation)       // "verify"
     print(failure.diagnostic)      // LLVM's explanation
 })
 ```
+
+`operation` is `"version"`, `"parse"`, `"verify"`, `"target"`, `"emit"`,
+`"load"` (LLVM did not accept the code) or `"link"` (a name is missing).
 
 A missing permission or library is a `ForeignError`, as in
 [`std:ffi`](../library/ffi.md).
@@ -126,6 +186,8 @@ the process, so do not compile IR from a source you do not trust.
 
 - Tutorials:
   [describing IR](../../../protos/tutorials/22-llvm/01-describing-ir.protos),
-  [object files](../../../protos/tutorials/22-llvm/02-object-files.protos).
-- Example:
-  [a loop compiled to `sum.o`](../../../protos/examples/llvm/object-file.protos).
+  [object files](../../../protos/tutorials/22-llvm/02-object-files.protos),
+  [running code](../../../protos/tutorials/22-llvm/03-running-code.protos).
+- Examples:
+  [a loop compiled to `sum.o`](../../../protos/examples/llvm/object-file.protos),
+  [a formula compiled and called](../../../protos/examples/llvm/run-formula.protos).
