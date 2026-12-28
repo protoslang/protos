@@ -19,7 +19,6 @@ package com.protoslang.protos.execution;
 import com.protoslang.protos.execution.ProtosTestFrontend;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -51,7 +50,7 @@ final class ProtosPerf006Plat028MapReadLookupCallbackTest {
             LanguageReference.create(ProtosLanguage.class);
 
     @Test
-    void containsKeyHashSuspensionKeepsSameMapMutationRestricted() throws Exception {
+    void containsKeyHashSuspensionAllowsSameMapMutation() throws Exception {
         try (LanguageScope scope = languageScope()) {
             ProtosPrelude prelude = core();
             ProtosActorExecutionDomain domain = new ProtosActorExecutionDomain();
@@ -60,14 +59,14 @@ final class ProtosPerf006Plat028MapReadLookupCallbackTest {
             ProtosFutureValue gate = new ProtosFutureValue(prelude.futurePrototype(), domain);
             ProtosObjectValue stored = key();
             ProtosObjectValue query = key();
-            ProtosObjectValue conflictingKey = key();
+            ProtosObjectValue siblingKey = key();
             AtomicInteger hashCalls = new AtomicInteger();
 
             map.append(stored, ProtosNumericHashKey.ofLong(7), Long.valueOf(1L));
             module.context().createLocalSlot("map", map);
             module.context().createLocalSlot("gate", gate);
             module.context().createLocalSlot("query", query);
-            module.context().createLocalSlot("conflictingKey", conflictingKey);
+            module.context().createLocalSlot("siblingKey", siblingKey);
             module.context().createLocalSlot(
                     "hashProbe",
                     ProtosClosureValue.externalClosure(
@@ -101,23 +100,22 @@ final class ProtosPerf006Plat028MapReadLookupCallbackTest {
 
             assertTrue(domain.dispatchOne());
             assertEquals(ProtosTask.State.SUSPENDED, lookup.state());
-            assertTrue(map.comparisonActive());
+            assertFalse(map.comparisonActive());
             assertEquals(1, hashCalls.get());
 
             ProtosActivation mutationModule = siblingActivation(module);
-            ProtosTask conflictingMutation =
+            ProtosTask siblingMutation =
                     execute(
                             domain,
                             mutationModule,
                             lowerRoot(
                                     scope.language(),
-                                    "map.atPut(conflictingKey, 99)",
-                                    "perf006-plat028-map-read-conflict.protos"));
+                                    "map.atPut(siblingKey, 99)",
+                                    "perf006-plat028-map-read-sibling.protos"));
             assertTrue(domain.dispatchOne());
-            assertEquals(ProtosTask.State.FAILED, conflictingMutation.state());
-            assertInstanceOf(ProtosObjectValue.class, conflictingMutation.failure().orElseThrow());
-            assertEquals(1, map.keyedSize());
-            assertTrue(map.comparisonActive());
+            assertEquals(ProtosTask.State.COMPLETED, siblingMutation.state());
+            assertEquals(2, map.keyedSize());
+            assertFalse(map.comparisonActive());
 
             assertTrue(gate.resolve(ProtosNullValue.INSTANCE, module));
             assertTrue(domain.dispatchOne());
@@ -129,7 +127,7 @@ final class ProtosPerf006Plat028MapReadLookupCallbackTest {
 
         System.out.println("PERF006_PLAT028_MAP_HASH_SUSPENSION=PASS");
         System.out.println("PERF006_PLAT028_MAP_HASH_SINGLE_INVOCATION=PASS");
-        System.out.println("PERF006_PLAT028_MAP_SAME_MAP_MUTATION_DURING_HASH=ERROR");
+        System.out.println("PERF006_PLAT028_MAP_SAME_MAP_MUTATION_DURING_HASH=PASS");
     }
 
     @Test

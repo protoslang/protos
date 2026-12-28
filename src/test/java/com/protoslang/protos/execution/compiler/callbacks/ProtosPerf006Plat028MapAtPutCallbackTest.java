@@ -58,14 +58,14 @@ final class ProtosPerf006Plat028MapAtPutCallbackTest {
             ProtosFutureValue gate = new ProtosFutureValue(prelude.futurePrototype(), domain);
             ProtosObjectValue query = key();
             ProtosObjectValue marker = key();
-            ProtosObjectValue conflictingKey = key();
+            ProtosObjectValue siblingKey = key();
             AtomicInteger hashCalls = new AtomicInteger();
 
             module.context().createLocalSlot("map", map);
             module.context().createLocalSlot("gate", gate);
             module.context().createLocalSlot("query", query);
             module.context().createLocalSlot("marker", marker);
-            module.context().createLocalSlot("conflictingKey", conflictingKey);
+            module.context().createLocalSlot("siblingKey", siblingKey);
             module.context().createLocalSlot(
                     "hashProbe",
                     ProtosClosureValue.externalClosure(
@@ -96,31 +96,32 @@ final class ProtosPerf006Plat028MapAtPutCallbackTest {
 
             assertTrue(domain.dispatchOne());
             assertEquals(ProtosTask.State.SUSPENDED, put.state());
-            assertTrue(map.comparisonActive());
+            assertFalse(map.comparisonActive());
             assertEquals(1, hashCalls.get());
             assertEquals(0, map.keyedSize());
 
-            ProtosActivation conflictModule = siblingActivation(module);
-            ProtosTask conflict =
+            ProtosActivation siblingModule = siblingActivation(module);
+            ProtosTask sibling =
                     execute(
                             domain,
-                            conflictModule,
+                            siblingModule,
                             lowerRoot(
                                     scope.language(),
-                                    "map.atPut(conflictingKey, 99)",
-                                    "perf006-plat028-map-atput-conflict.protos"));
+                                    "map.atPut(siblingKey, 99)",
+                                    "perf006-plat028-map-atput-sibling.protos"));
             assertTrue(domain.dispatchOne());
-            assertEquals(ProtosTask.State.FAILED, conflict.state());
-            assertEquals(0, map.keyedSize());
-            assertTrue(map.comparisonActive());
+            assertEquals(ProtosTask.State.COMPLETED, sibling.state());
+            assertEquals(1, map.keyedSize());
+            assertFalse(map.comparisonActive());
 
             assertTrue(gate.resolve(ProtosNullValue.INSTANCE, module));
             assertTrue(domain.dispatchOne());
             assertEquals(ProtosTask.State.COMPLETED, put.state());
             assertSame(marker, put.result().orElseThrow());
             assertEquals(1, hashCalls.get());
-            assertEquals(1, map.keyedSize());
-            ProtosMapValue.Entry inserted = map.keyedSnapshot().get(0);
+            assertEquals(2, map.keyedSize());
+            assertSame(siblingKey, map.keyedSnapshot().get(0).key());
+            ProtosMapValue.Entry inserted = map.keyedSnapshot().get(1);
             assertSame(query, inserted.key());
             assertEquals(ProtosNumericHashKey.ofLong(7), inserted.recordedHash());
             assertSame(marker, inserted.value());
@@ -130,7 +131,7 @@ final class ProtosPerf006Plat028MapAtPutCallbackTest {
         System.out.println("PERF006_PLAT028_MAP_ATPUT_HASH_SUSPENSION=PASS");
         System.out.println("PERF006_PLAT028_MAP_ATPUT_HASH_SINGLE_INVOCATION=PASS");
         System.out.println("PERF006_PLAT028_MAP_ATPUT_RECORDED_HASH_REUSE=PASS");
-        System.out.println("PERF006_PLAT028_MAP_ATPUT_SAME_MAP_CONFLICT=ERROR");
+        System.out.println("PERF006_PLAT028_MAP_ATPUT_SAME_MAP_MUTATION_DURING_HASH=PASS");
     }
 
     @Test

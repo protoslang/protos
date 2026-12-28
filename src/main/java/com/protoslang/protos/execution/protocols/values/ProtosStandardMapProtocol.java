@@ -98,11 +98,14 @@ public final class ProtosStandardMapProtocol {
   return snapshot;
  }
 
- static ProtosNumericHashKey queryHash(
-         ProtosMapValue map,
-         Object queryKey,
-         ProtosActivation activation) {
-  return hash(map, queryKey, activation);
+ /**
+  * The hash of a query key. It runs before its own search enters any comparison
+  * scope, so only the scopes of enclosing comparisons restrict the Map during it.
+  */
+ static ProtosNumericHashKey queryHash(Object queryKey, ProtosActivation activation) {
+  return requireHashResultForStructured(
+          ProtosInvocation.invokeMessage(queryKey, "hash", List.of(), activation),
+          activation);
  }
 
  static int findStableAssociationIndex(
@@ -316,7 +319,7 @@ public final class ProtosStandardMapProtocol {
   if (!map.isOpen() || map.comparisonActive()) {
    throw err(caller);
   }
-  ProtosNumericHashKey recordedHash = hash(map, key, caller);
+  ProtosNumericHashKey recordedHash = queryHash(key, caller);
   if (find(map, key, recordedHash, caller) != null) {
    throw err(caller);
   }
@@ -577,7 +580,7 @@ public final class ProtosStandardMapProtocol {
   mutationEntry(m, a);
   Object k = x.get(0);
   Object v = x.get(1);
-  ProtosNumericHashKey h = hash(m, k, a);
+  ProtosNumericHashKey h = queryHash(k, a);
   ProtosMapValue.Entry e = find(m, k, h, a);
   if (e != null) {
    if (m.isFrozen()) throw err(a);
@@ -640,7 +643,7 @@ public final class ProtosStandardMapProtocol {
   List<Object> selectedValues = new ArrayList<>();
 
   for (StableAssociation requirement : matcherSnapshot) {
-   ProtosNumericHashKey queryHash = queryHash(subject, requirement.key(), a);
+   ProtosNumericHashKey queryHash = queryHash(requirement.key(), a);
    int subjectIndex =
            findStableAssociationIndex(
                    subject,
@@ -705,7 +708,7 @@ public final class ProtosStandardMapProtocol {
           captures.toObjectArray());
  }
  private static ProtosMapValue.Entry find(ProtosMapValue m,Object k,ProtosActivation a){
-  return find(m,k,hash(m,k,a),a);
+  return find(m,k,queryHash(k,a),a);
  }
  private static ProtosMapValue.Entry find(ProtosMapValue m,Object k,ProtosNumericHashKey h,ProtosActivation a){
   ProtosMapValue.Candidates candidates=m.candidatesForRecordedHash(h);
@@ -736,7 +739,6 @@ public final class ProtosStandardMapProtocol {
   }
   return requireEqualityResultForStructured(comparison, activation);
  }
- private static ProtosNumericHashKey hash(ProtosMapValue m,Object k,ProtosActivation a){m.enterComparison();Object h;try{h=ProtosInvocation.invokeMessage(k,"hash",List.of(),a);}finally{m.leaveComparison();}return requireHashResultForStructured(h,a);}
  static ProtosNumericHashKey requireHashResultForStructured(Object h, ProtosActivation a) {
   if (ProtosNumericValueSupport.isCurrentInteger(h)) {
    return ProtosNumericHashKey.fromSemanticInteger(h);

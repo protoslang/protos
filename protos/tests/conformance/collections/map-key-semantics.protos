@@ -131,19 +131,116 @@ tests: [
         }
         Assertions.require(tool009LegacyCase() === true)
     }),
-    Test("map reentrant mutation from hash error", () => {
-        Assertions.signals(Error, () => {
-            m: Map()
-
-            key: {
-                hash: () => {
-                    m["nested"] = 1
-                    7
-                }
+    Test("map outermost hash mutations complete before the insertion", () => {
+        m: Map()
+        key: {
+            hash: () => {
+                m["nested"] = 1
+                7
             }
+        }
 
-            m[key] = 42
-        })
+        m[key] = 42
+
+        Assertions.require(m.size() == 2)
+        Assertions.require(m["nested"] == 1)
+        keys: Map()
+        m.each((stored, value) => { keys[keys.size()] = stored })
+        Assertions.require(keys[0] == "nested")
+        Assertions.require(keys[1] === key)
+    }),
+    Test("map searches observe the mutations of an outermost hash", () => {
+        // The hash of the query removes, replaces and adds entries, and then selects "added".
+        initial: () => {
+            m: Map()
+            m["removed"] = 1
+            m["replaced"] = 1
+            m
+        }
+        queryFor: (m) => {
+            source: {
+                hash: () => {
+                    m.remove("removed")
+                    m["replaced"] = 2
+                    m["added"] = 3
+                    "added".hash()
+                }
+                equals: (other) => { other == "added" }
+            }
+            view: source.alias("equals", "==")
+            view {}
+        }
+        requireMutated: (m) => {
+            Assertions.require(!m.containsKey("removed"))
+            Assertions.require(m["replaced"] == 2)
+        }
+
+        read: initial()
+        Assertions.require(read[queryFor(read)] == 3)
+        requireMutated(read)
+
+        present: initial()
+        Assertions.require(present.containsKey(queryFor(present)))
+        requireMutated(present)
+
+        fallback: initial()
+        Assertions.require(fallback.atIfAbsent(queryFor(fallback), () => "absent") == 3)
+        requireMutated(fallback)
+
+        updated: initial()
+        updated[queryFor(updated)] = 4
+        Assertions.require(updated["added"] == 4)
+        Assertions.require(updated.size() == 2)
+        requireMutated(updated)
+
+        removed: initial()
+        Assertions.require(removed.remove(queryFor(removed)) == 3)
+        Assertions.require(removed.size() == 1)
+        requireMutated(removed)
+    }),
+    Test("map match allows its key hash to mutate the subject", () => {
+        subject: Map()
+        subject["k"] = 1
+        state: { mutate: false }
+        source: {
+            hash: () => {
+                if(state.mutate) { subject["added"] = 2 }
+                "k".hash()
+            }
+            equals: (other) => { other == "k" }
+        }
+        view: source.alias("equals", "==")
+        matcher: Map()
+        matcher[view {}] = 1
+        state.mutate = true
+
+        Assertions.require(matcher.match(subject) === true)
+        Assertions.require(subject["added"] == 2)
+    }),
+    Test("map hash inside an equality of the same map cannot mutate it", () => {
+        m: Map()
+        m["k"] = 1
+        inner: {
+            hash: () => {
+                m["nested"] = 2
+                7
+            }
+        }
+        state: { rejected: false }
+        source: {
+            hash: () => { "k".hash() }
+            equals: (other) => {
+                Assertions.signals(Error, () => { m.containsKey(inner) })
+                state.rejected = true
+                true
+            }
+        }
+        view: source.alias("equals", "==")
+
+        Assertions.require(m[view {}] == 1)
+        Assertions.require(state.rejected)
+        Assertions.require(m.size() == 1)
+        Assertions.require(!m.containsKey("nested"))
     }),
     Test("map single hash absent insertion", () => {
         tool009LegacyCase: () => {
