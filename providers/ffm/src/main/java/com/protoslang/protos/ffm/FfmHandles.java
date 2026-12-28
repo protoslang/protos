@@ -327,6 +327,18 @@ final class FfmHandles {
             return protosOrigin;
         }
 
+        /**
+         * Whether this pointer may name a C function: an untyped pointer that C produced, neither
+         * borrowed, nor the address of an owned resource, nor accredited as data by an extent.
+         * This catches mistakes; it does not prove what the address holds.
+         */
+        boolean mayNameFunction() {
+            return pointee.voidPointee()
+                    && owner == null
+                    && !epochGoverned
+                    && extent == UNKNOWN_EXTENT;
+        }
+
         @Override
         public boolean isLive() {
             return session.isUsable()
@@ -368,7 +380,7 @@ final class FfmHandles {
     }
 
     /** Conjunction of two retained conditions. */
-    private record Both(Provenance first, Provenance second) implements Provenance {
+    record Both(Provenance first, Provenance second) implements Provenance {
         @Override
         public boolean isLive() {
             return first.isLive() && second.isLive();

@@ -1,0 +1,275 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// FFI.bindPointer: C functions reached through a pointer, with the results of
+// FFI.bind, the lifetime of the anchor and of the pointer, and every rejection.
+// The host authorizes exactly:
+//   first=<absolute libffi_test.so>   (native/ffi_test.c)
+//   second=<absolute libffi_second.so> (native/ffi_second.c)
+// Every physical shape used here is registered for the Native Image. Run by
+// ProtosI144FfmFixtureAbiTest, dist/test_external_foreign_providers.py,
+// dist/validate_native.py and scripts/native-test.sh.
+
+FFI: import("std:ffi")
+first: import("ffi:first")
+second: import("ffi:second")
+
+// Every check carries a label, so a failure names its location
+// (the Java host reports the `label` slot of the CheckFailure).
+CheckFailure: Error {}
+
+check: (label, condition) => {
+    if(!(condition === true)) {
+        failure: CheckFailure { label: label }
+        failure.signal()
+    }
+    null
+}
+
+caught: (prototype, body) => {
+    result: null
+    prototype.handle(body, (error) => {
+        result = error
+        error
+    })
+    result
+}
+
+// The entry counters are trusted to leave borrowed regions valid.
+pointerCalls: FFI.bindPreserving(first, "ffi_test_pointer_calls_count", FFI.i32, Array())
+groupCalls: FFI.bindPreserving(first, "ffi_test_group_calls_count", FFI.i32, Array())
+touches: FFI.bindPreserving(first, "ffi_test_touch_count", FFI.i32, Array())
+live: FFI.bindPreserving(first, "ffi_test_live_count", FFI.i32, Array())
+entries: () => Array(pointerCalls(), groupCalls(), touches(), live())
+
+/// The ordinary Error, before native code: every entry counter is unchanged.
+rejected: (label, body) => {
+    before: entries()
+    error: caught(Error, body)
+    check(label, error !== null)
+    check(label + " is ordinary", error.parent() === Error)
+    index: 0
+    for(count in entries()) {
+        check(label + " did not enter C", count == before[index])
+        index = index + 1
+    }
+}
+
+function: FFI.pointer(FFI.void)
+// 1 add, 2 divmod, 3 counter_new, 4 group transform, 5 touch, 6 pointer_first,
+// 7 scale; 0 answers NULL.
+lookup: FFI.bind(first, "ffi_test_function", FFI.nullable(function), Array(FFI.i32))
+counterType: FFI.opaque(first, "ffi_test_counter")
+owned: FFI.owned(counterType, "ffi_test_counter_free", FFI.i32)
+newAnchor: FFI.bind(first, "ffi_test_counter_new", owned, Array(FFI.i64))
+anchor: newAnchor(1)
+
+/// Binds one function of the fixture to the long-lived anchor.
+declare: (selector, returns, parameters) =>
+    FFI.bindPointer(first, lookup(selector), returns, parameters, anchor)
+
+// ---- the results of bind
+
+add: declare(1, FFI.i32, Array(FFI.i32, FFI.i32))
+check("scalars", add(40, 2) == 42)
+check("ordinary Closure", add.parent() === Object)
+scale: declare(7, FFI.f64, Array(FFI.f64, FFI.f64))
+check("floats", scale(1.5, 4.0) == 6.0)
+
+touch: declare(5, FFI.void, Array())
+touched: touches()
+check("void result", touch() === null)
+check("entered once", touches() == touched + 1)
+
+divide: declare(2, FFI.i32, Array(FFI.i32, FFI.i32, FFI.out(FFI.i32), FFI.out(FFI.i32)))
+divided: divide(17, 5)
+check("out Array", Array.recognizes(divided) && (divided.size() == 3))
+check("out values", (divided[0] == 0) && (divided[1] == 3) && (divided[2] == 2))
+check("C status is data", divide(1, 0)[0] == 1)
+
+create: declare(3, owned, Array(FFI.i64))
+created: create(8)
+increment: FFI.bind(first, "ffi_test_counter_increment", FFI.i64, Array(counterType))
+check("owned result", increment(created) == 9)
+liveBefore: live()
+check("owned release", FFI.release(created) == 0)
+check("owned destructor ran", live() == liveBefore - 1)
+rejected("owned release is final", () => FFI.release(created))
+
+Inner: FFI.struct(Array(FFI.field("a", FFI.i32), FFI.field("b", FFI.f64)))
+transform: declare(4, Inner, Array(Inner))
+source: FFI.allocate(Inner)
+source["a"] = 5
+source["b"] = 1.5
+transformed: transform(source)
+check("group result", (transformed["a"] == 12) && (transformed["b"] == 3.0))
+check("group argument is a copy", (source["a"] == 5) && (source["b"] == 1.5))
+check("group release", FFI.release(transformed) === null)
+
+// ---- each declaration is a different Closure with its own descriptors
+
+parameters: Array(FFI.i32, FFI.i32)
+one: declare(1, FFI.i32, parameters)
+other: declare(1, FFI.i32, parameters)
+check("fresh Closure", one !== other)
+parameters[0] = FFI.f64
+check("snapshotted descriptors", (one(1, 2) == 3) && (other(3, 4) == 7))
+
+// ---- pointers delivered by an output, by native memory and as 64 bits
+
+outLookup: FFI.bind(first, "ffi_test_function_out", FFI.i32, Array(FFI.i32, FFI.out(function)))
+fromOut: FFI.bindPointer(first, outLookup(1)[1], FFI.i32, Array(FFI.i32, FFI.i32), anchor)
+check("pointer from out", fromOut(20, 3) == 23)
+
+Slot: FFI.struct(Array(FFI.field("run", function)))
+slot: FFI.allocate(Slot)
+fill: FFI.bind(first, "ffi_test_function_out", FFI.i32, Array(FFI.i32, FFI.pointer(Slot)))
+check("native memory filled", fill(1, FFI.addressOf(slot)) == 1)
+fromMemory: FFI.bindPointer(first, slot["run"], FFI.i32, Array(FFI.i32, FFI.i32), anchor)
+check("pointer from memory", fromMemory(20, 4) == 24)
+
+Address: FFI.union(Array(
+    FFI.field("bits", FFI.u64),
+    FFI.field("pointer", FFI.nullable(function))))
+addressLookup: FFI.bind(first, "ffi_test_function_address", FFI.i32,
+    Array(FFI.i32, FFI.out(Address)))
+address: addressLookup(1)[1]
+check("64-bit address", address["bits"] > 0)
+fromBits: FFI.bindPointer(first, address["pointer"], FFI.i32, Array(FFI.i32, FFI.i32), anchor)
+check("pointer from 64 bits", fromBits(20, 5) == 25)
+absent: addressLookup(0)[1]
+check("absent address", absent["pointer"] === null)
+FFI.release(absent)
+
+// ---- the anchor and the pointer may come from different libraries
+
+secondLookup: FFI.bind(second, "ffi_second_function", function, Array())
+triple: FFI.bindPointer(first, secondLookup(), FFI.i32, Array(FFI.i32), anchor)
+check("pointer of another library", triple(14) == 42)
+tripleOfSecond: FFI.bindPointer(second, secondLookup(), FFI.i32, Array(FFI.i32), anchor)
+check("anchor of another library", tripleOfSecond(5) == 15)
+
+// ---- rejected calls
+
+rejected("missing argument", () => touch(1))
+rejected("no arguments", () => create())
+rejected("extra argument", () => create(1, 2))
+rejected("wrong type", () => create(1.0))
+rejected("out of range", () => create(9223372036854775808))
+
+// ---- the borrow epoch
+
+bytes: FFI.pointer(FFI.u8)
+lend: FFI.bind(first, "ffi_test_pointer_octets", FFI.borrowedPointer(bytes), Array(FFI.i32))
+peek: FFI.bindPreserving(first, "ffi_test_pointer_first", FFI.i32, Array(bytes))
+readFirst: declare(6, FFI.i32, Array(bytes))
+functionPointer: lookup(5)
+borrowed: lend(1)
+rejected("rejected call", () => touch(1))
+rejected("rejected declaration",
+    () => FFI.bindPointer(first, null, FFI.void, Array(), anchor))
+anotherTouch: FFI.bindPointer(first, functionPointer, FFI.void, Array(), anchor)
+check("neither revokes a borrow", peek(borrowed) == 42)
+check("the call receives the borrow", readFirst(borrowed) == 42)
+rejected("an admitted call revokes it", () => peek(borrowed))
+again: lend(1)
+anotherTouch()
+rejected("every admitted call revokes", () => peek(again))
+
+// ---- rejected pointers
+
+lentVoid: FFI.bind(first, "ffi_test_function", FFI.borrowedPointer(function), Array(FFI.i32))(5)
+typed: FFI.bind(first, "ffi_test_pointer_octets", bytes, Array(FFI.i32))(1)
+bounded: FFI.assumeExtent(functionPointer, 1, anchor, "read")
+for(pointer in Array(null, 0, 140737488355328, 1.0, "x", true, {}, Array(), function, FFI.void,
+        touch, typed, bounded, anchor, source, FFI.addressOf(anchor),
+        FFI.addressOf(source), FFI.addressOf(FFI.slice(source, 0, 4)))) {
+    rejected("pointer", () => FFI.bindPointer(first, pointer, FFI.void, Array(), anchor))
+}
+// Rejected for what it is, not for having expired.
+fresh: FFI.bind(first, "ffi_test_function", FFI.borrowedPointer(function), Array(FFI.i32))(5)
+rejected("live borrowed pointer",
+    () => FFI.bindPointer(first, fresh, FFI.void, Array(), anchor))
+check("the borrow was live", first.isLive(fresh) == true)
+rejected("expired borrowed pointer",
+    () => FFI.bindPointer(first, lentVoid, FFI.void, Array(), anchor))
+
+// ---- rejected anchors
+
+plainAnchor: FFI.bind(first, "ffi_test_counter_new", counterType, Array(FFI.i64))(1)
+// Owned by the session, but acquired outside this MODULE instance.
+rawOwned: first.owned(first.opaque("ffi_test_counter"), "ffi_test_counter_free", first.i32)
+rawAnchor: first.bind("ffi_test_counter_new", first.param(first.signature(rawOwned), first.i64))(1)
+releasedAnchor: newAnchor(1)
+FFI.release(releasedAnchor)
+for(value in Array(null, 0, "x", {}, Array(), first, function, functionPointer, touch, source,
+        FFI.addressOf(anchor), plainAnchor, rawAnchor, releasedAnchor)) {
+    rejected("anchor", () => FFI.bindPointer(first, functionPointer, FFI.void, Array(), value))
+}
+check("raw anchor release", first.release(rawAnchor) == 0)
+
+// ---- rejected signatures, libraries and argument counts
+
+for(returns in Array(null, {}, FFI.utf8z, FFI.out(FFI.i32), FFI.array(FFI.u8, 4))) {
+    rejected("return", () => FFI.bindPointer(first, functionPointer, returns, Array(), anchor))
+}
+for(descriptors in Array(null, {}, FFI.i32, Array(FFI.void), Array(null), Array(owned),
+        Array(FFI.borrowedPointer(bytes)))) {
+    rejected("parameters",
+        () => FFI.bindPointer(first, functionPointer, FFI.void, descriptors, anchor))
+}
+rejected("descriptor of another library",
+    () => FFI.bindPointer(second, functionPointer, FFI.void, Array(counterType), anchor))
+for(library in Array(null, "first", {}, anchor)) {
+    refused: caught(Error,
+        () => FFI.bindPointer(library, functionPointer, FFI.void, Array(), anchor))
+    check("library", refused !== null)
+}
+rejected("no declaration arguments", () => FFI.bindPointer())
+rejected("four arguments", () => FFI.bindPointer(first, functionPointer, FFI.void, Array()))
+rejected("six arguments",
+    () => FFI.bindPointer(first, functionPointer, FFI.void, Array(), anchor, anchor))
+rejected("bind takes no pointer", () => FFI.bind(first, functionPointer, FFI.void, Array()))
+
+// ---- releasing the memory from which the pointer was read
+
+check("memory release", FFI.release(slot) === null)
+rejected("call after the memory release", () => fromMemory(1, 1))
+check("union release", FFI.release(address) === null)
+rejected("call after the union release", () => fromBits(1, 1))
+check("other pointers survive", fromOut(1, 1) == 2)
+
+// ---- releasing the anchor
+
+short: newAnchor(2)
+shortTouch: FFI.bindPointer(first, functionPointer, FFI.void, Array(), short)
+shortTouch()
+FFI.release(short)
+rejected("call after the anchor release", () => shortTouch())
+check("the pointer itself survives", anotherTouch() === null)
+// A later resource, even at the same address, does not revive the Closure.
+later: newAnchor(2)
+rejected("a later anchor does not revive it", () => shortTouch())
+laterTouch: FFI.bindPointer(first, functionPointer, FFI.void, Array(), later)
+check("a new declaration works", laterTouch() === null)
+FFI.release(later)
+
+FFI.release(source)
+check("anchor release", FFI.release(anchor) == 0)
+rejected("every Closure of the anchor", () => touch())
+rejected("scalars after the release", () => add(1, 1))
+rejected("another library after the release", () => triple(1))
+
+print("FFM-BIND-POINTER-PASS")

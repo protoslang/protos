@@ -1,9 +1,9 @@
-# Standard Library FFI (D238-B1-SQL-R1, D261-R2, D281-C)
+# Standard Library FFI (D238-B1-SQL-R1, D261-R2, D281-C, D328)
 
 ## Scope and authority
 
 This document owns the public `std:ffi` contract, incorporating the historical
-R1 contract and its implemented D261-R2 and D281-C extensions. It is a Standard Library
+R1 contract and its implemented D261-R2, D281-C and D328 extensions. It is a Standard Library
 MODULE implemented with ordinary Protos objects and Closures over the existing
 foreign-value boundary (D188, `VALUES_AND_COLLECTIONS.md`, Foreign Values).
 It introduces no Core value family, syntax, privileged prototype, or second
@@ -116,8 +116,9 @@ Protos API.
 
 The MODULE exports exactly thirteen scalar descriptors (`void`, `i8`, `u8`,
 `i16`, `u16`, `i32`, `u32`, `i64`, `u64`, `f32`, `f64`, `sizeT`, `utf8z`)
-and thirty-one ordinary Closures (`opaque`, `nullable`, `owned`, `out`,
-`bind`, `bindPreserving`, `bindVariadic`, `bindVariadicPreserving`,
+and thirty-two ordinary Closures (`opaque`, `nullable`, `owned`, `out`,
+`bind`, `bindPointer`, `bindPreserving`, `bindVariadic`,
+`bindVariadicPreserving`,
 `release`, `field`, `struct`, `union`, `array`,
 `pointer`, `borrowedPointer`, `addressOf`, `sizeOf`, `alignOf`, `offsetOf`,
 `prototype`, `layoutOf`, `cType`, `allocate`, `slice`, `view`,
@@ -300,7 +301,7 @@ pointer is rejected; a pointer is never dereferenced.
 Every rejected layout declaration or query is an ordinary Error.
 
 The integral scalar storage layouts, `f32` and `f64` are the scalar
-descriptors of Public declarations and are admitted by `bind`,
+descriptors of Public declarations and are admitted by `bind`, `bindPointer`,
 `bindPreserving` and `out` as described there; typed pointer declarations are
 admitted in the positions of Typed native pointer capabilities; struct and
 union layouts are admitted as by-value parameters, returns and `out` targets
@@ -375,6 +376,44 @@ and additionally declares the trusted ABI assertion that the C function leaves
 earlier borrowed native regions valid (see Borrowed memory and isolation).
 Each of `bind` and `bindPreserving` answers a fresh ordinary Closure on every
 successful declaration.
+
+### Function pointer declarations (D328)
+
+`FFI.bindPointer(library, pointer, returnDescriptor, argumentDescriptors,
+anchor)` declares a call to the C function at `pointer`. It requires exactly
+five arguments. It answers a fresh ordinary Closure on every successful
+declaration.
+
+`library`, `returnDescriptor` and `argumentDescriptors` have the admission of
+`bind`, including `out` positions, owned results, by-value groups and Native
+Image signature admission. The Closure has the invocation, result, custody,
+borrow epoch and failure semantics of a `bind` Closure. No symbol is looked up.
+
+`pointer` must be a live pointer capability of the session, with pointee
+`FFI.void`, that came from C as a call result, an `out` value or a pointer read
+from native memory. These are rejected: `null`; an Integer; an opaque handle; a
+borrowed pointer; a pointer with a known extent, which describes data; and
+every pointer answered by `FFI.addressOf`. These rejections catch mistakes;
+they do not prove origin. A pointer read from native memory can hold any bits
+the program stored there. Calling it is a trusted declaration.
+
+`anchor` must be a live owned C handle of this MODULE instance. It is a trusted
+claim that the function exists while that resource lives. The anchor and the
+pointer may come from different authorized libraries of the session.
+
+The Closure can enter native code only while the session is open, the anchor is
+live and every condition retained by the pointer holds. Each call checks this
+before native entry; otherwise it is an ordinary Error and does not advance the
+borrow epoch. Revocation is permanent, also when a later function has the same
+address. The Closure neither owns nor extends the life of the anchor.
+
+Every rejected declaration is an ordinary Error, enters no native code and
+changes nothing.
+
+The pointer, its signature and the anchor are trusted declarations, like any
+ABI signature. A pointer that is not a function with exactly that signature, or
+a function that disappears earlier, can corrupt memory or terminate the
+process. `FFI.bindPointer` grants no library authorization.
 
 ### Explicit variadic declarations (D281-C)
 
@@ -493,9 +532,10 @@ capability is a foreign reference with no readable member, no indexed access,
 no readable extent, no destructor and no release operation; `FFI.release`
 rejects it. It carries no numeric address: no Integer converts to a pointer
 and no pointer converts to an Integer, a String or a hash derived from an
-address. A capability's only use is to travel back as an argument. No
-ownership is inferred from address equality, symbol spelling or other
-results, and a capability is never registered in resource custody.
+address. A capability can travel back as an argument, be accredited by
+`assumeExtent`, be viewed when its extent is known, or be bound by
+`bindPointer`. No ownership is inferred from address equality, symbol spelling
+or other results, and a capability is never registered in resource custody.
 
 Native NULL in a nullable typed pointer result position becomes `null`. Native
 NULL in a typed or borrowed typed pointer result position fails native result
@@ -536,9 +576,9 @@ memory below.
 
 ### By-value struct and union invocation
 
-A struct or union layout is admitted in three positions of `bind` and
-`bindPreserving`, with the actual C ABI of the native backend: as a parameter
-it is passed by value; as the return it is returned by value; as an `out`
+A struct or union layout is admitted in three positions of `bind`,
+`bindPointer` and `bindPreserving`, with the actual C ABI of the native
+backend: as a parameter it is passed by value; as the return it is returned by value; as an `out`
 target the C function receives, like every output position, a pointer to its
 output storage, which here is a fresh allocation root. The native signature is built from the real physical
 group layout of the declaration: member carriers in order, the internal and
@@ -1080,7 +1120,8 @@ independent of subsequent native mutations.
 
 A binding declared by `FFI.bindPreserving` carries this preserving assertion:
 its validated calls do not advance the borrow epoch, so they leave earlier
-borrowed regions valid; a binding declared by `FFI.bind` does advance it.
+borrowed regions valid; a binding declared by `FFI.bind` or `FFI.bindPointer`
+does advance it.
 `FFI.bindVariadicPreserving` and `FFI.bindVariadic` follow the same rule.
 The public API defines no `FFI.borrowed`, `FFI.preserving`, `FFI.copy`, or
 equivalent memory-reading method. Consequently neither `bind` nor
@@ -1131,7 +1172,9 @@ array variadic arguments, `out` or owned variadic positions, `va_list` as a
 public API, and variadic types inferred from invocation values), variadic
 ABIs other than the supported Linux x86-64 LP64 profile,
 native callbacks and upcalls (including retained callbacks and function-pointer
-upcalls), ingress from C threads, C++ class ABI, and a mandatory binding generator.
+upcalls; `bindPointer` calls only from Protos to C), variadic or preserving
+declarations of a function pointer, ingress from C threads, C++ class ABI, and
+a mandatory binding generator.
 It excludes library paths supplied by Protos programs; absolute targets explicitly
 authorized by the host remain valid. External Java provider loading in Native
 Image, unverified platforms, a sandbox for C code and a second invocation

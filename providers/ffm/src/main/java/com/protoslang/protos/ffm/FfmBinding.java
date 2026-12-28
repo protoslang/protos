@@ -38,7 +38,8 @@ import java.util.Set;
 import org.graalvm.nativeimage.ImageInfo;
 
 /**
- * Generic downcall binding of one symbol of one authorized library to one declared signature.
+ * Generic downcall binding of one C function to one declared signature: a symbol of an authorized
+ * library, or the function at a pointer capability while its lifetime conditions hold.
  *
  * <p>The native {@link MethodHandle} is linked once, when the binding is created, and reused by
  * every invocation. Each invocation is synchronous, runs inside the current Actor segment, and
@@ -393,7 +394,10 @@ final class FfmBinding {
 
     private final FfmSession session;
     private final String library;
+    /** The resolved symbol, or null for a function bound through a pointer. */
     private final String symbol;
+    /** What every call of a function bound through a pointer requires live, or null for a symbol. */
+    private final FfmHandles.Provenance lifetime;
     private final Signature signature;
     /** Spread form of the linked downcall: {@code (Object[]) -> Object}. */
     private final MethodHandle spread;
@@ -402,12 +406,14 @@ final class FfmBinding {
             FfmSession session,
             String library,
             String symbol,
+            FfmHandles.Provenance lifetime,
             Signature signature,
             Linker linker,
             MemorySegment address) {
         this.session = Objects.requireNonNull(session, "session");
         this.library = Objects.requireNonNull(library, "library");
-        this.symbol = FfmTypes.requireIdentifier(symbol);
+        this.symbol = symbol;
+        this.lifetime = lifetime;
         this.signature = Objects.requireNonNull(signature, "signature");
         MethodHandle downcall =
                 linker.downcallHandle(
@@ -438,11 +444,14 @@ final class FfmBinding {
 
     /**
      * Pure pre-entry validation of one complete argument list: arity, kinds, exact ranges,
-     * nullability, interior NUL, Unicode, handle session, and resource state. It performs no
-     * foreign operation.
+     * nullability, interior NUL, Unicode, handle session, resource state, and the lifetime of a
+     * function bound through a pointer. It performs no foreign operation.
      */
     boolean admits(FfmSession caller, List<ProtosForeignArgumentValue> arguments) {
         if (caller != session || !session.isUsable() || arguments.size() != signature.arity()) {
+            return false;
+        }
+        if (lifetime != null && !lifetime.isLive()) {
             return false;
         }
         int next = 0;
@@ -895,6 +904,6 @@ final class FfmBinding {
 
     @Override
     public String toString() {
-        return "ffi-binding(" + symbol + ")";
+        return symbol == null ? "ffi-binding" : "ffi-binding(" + symbol + ")";
     }
 }

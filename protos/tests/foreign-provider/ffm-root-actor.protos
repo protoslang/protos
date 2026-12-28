@@ -150,6 +150,13 @@ worker: Actor.spawn("./ffm-root-actor-worker.protos", "worker")
         Assertions.signals(NonTransferableValue, () => worker.request("echo", counter))
         Assertions.require(first.isLive(lent) == true)
         Assertions.require(readFirst(lent) == 42)
+        // Neither does a function pointer nor the Closure that calls it.
+        function: FFI.bind(first, "ffi_test_function", FFI.pointer(FFI.void), Array(FFI.i32))(1)
+        add: FFI.bindPointer(first, function, FFI.i32, Array(FFI.i32, FFI.i32), counter)
+        Assertions.signals(NonTransferableValue, () => worker.request("echo", function))
+        Assertions.signals(NonTransferableValue, () => worker.request("echo", add))
+        Assertions.require(worker.request("pointerDeclarationRefused").value() == true)
+        Assertions.require(add(40, 2) == 42)
         // Copied scalar results of pointer calls remain transferable.
         Assertions.require(worker.request("echo", readFirst(plain)).value() == 42)
     }).ensure(() => FFI.release(counter))

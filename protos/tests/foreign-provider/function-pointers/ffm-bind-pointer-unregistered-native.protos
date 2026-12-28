@@ -1,0 +1,65 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// Native Image only: f32(f32, f32), physical shape F(F,F), is a valid C
+// signature that is not registered for the image. FFI.bindPointer refuses it
+// with the ordinary Error before linking or entering C. The host authorizes
+// first=<absolute libffi_test.so> (native/ffi_test.c). Run by
+// scripts/native-test.sh and dist/validate_native.py only; on the JVM the
+// declaration is admitted.
+
+FFI: import("std:ffi")
+first: import("ffi:first")
+
+// Every check carries a label, so a failure names its location
+// (the Java host reports the `label` slot of the CheckFailure).
+CheckFailure: Error {}
+
+check: (label, condition) => {
+    if(!(condition === true)) {
+        failure: CheckFailure { label: label }
+        failure.signal()
+    }
+    null
+}
+
+caught: (prototype, body) => {
+    result: null
+    prototype.handle(body, (error) => {
+        result = error
+        error
+    })
+    result
+}
+
+calls: FFI.bindPreserving(first, "ffi_test_scalar_calls_count", FFI.i32, Array())
+lookup: FFI.bind(first, "ffi_test_function", FFI.pointer(FFI.void), Array(FFI.i32))
+anchor: FFI.bind(first, "ffi_test_counter_new",
+    FFI.owned(FFI.opaque(first, "ffi_test_counter"), "ffi_test_counter_free", FFI.i32),
+    Array(FFI.i64))(1)
+pointer: lookup(8)
+
+before: calls()
+error: caught(Error,
+    () => FFI.bindPointer(first, pointer, FFI.f32, Array(FFI.f32, FFI.f32), anchor))
+check("refused", error !== null)
+check("is the ordinary Error", error.parent() === Error)
+check("did not enter C", calls() == before)
+// The same anchor and lookup admit a registered shape.
+add: FFI.bindPointer(first, lookup(1), FFI.i32, Array(FFI.i32, FFI.i32), anchor)
+check("registered shape", add(40, 2) == 42)
+check("anchor release", FFI.release(anchor) == 0)
+
+print("FFM-UNREGISTERED-BIND-POINTER-NATIVE-PASS")

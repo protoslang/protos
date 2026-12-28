@@ -62,7 +62,8 @@ tests: [
             "i32", "u32", "i64", "u64",
             "f32", "f64", "sizeT", "utf8z",
             "opaque", "nullable", "owned", "out",
-            "bind", "bindPreserving", "bindVariadic", "bindVariadicPreserving", "release",
+            "bind", "bindPointer", "bindPreserving", "bindVariadic", "bindVariadicPreserving",
+            "release",
             "field", "struct", "union", "array", "pointer",
             "borrowedPointer", "addressOf",
             "sizeOf", "alignOf", "offsetOf",
@@ -142,6 +143,18 @@ tests: [
             Assertions.require(FFI.hasSlot(name) === false)
         }
         null
+    }),
+    Test("function pointer declarations are validated without a library", () => {
+        for(anchor in Array(null, false, 1, "x", {}, Array(), FFI.i32, FFI.pointer(FFI.void))) {
+            Assertions.signals(Error,
+                () => FFI.bindPointer(null, null, FFI.void, Array(), anchor))
+        }
+        // Exactly five arguments.
+        Assertions.signals(Error, () => FFI.bindPointer())
+        Assertions.signals(Error, () => FFI.bindPointer(null, null, FFI.void, Array()))
+        Assertions.signals(Error,
+            () => FFI.bindPointer(null, null, FFI.void, Array(), null, null))
+        Assertions.require(FFI.hasSlot("linkSymbol") === false)
     }),
     Test("borrowed pointer declarations are authority free", () => {
         pointer: FFI.pointer(FFI.u8)

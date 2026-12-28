@@ -1,9 +1,9 @@
-# FFM provider examples (`ffi:sqlite3`)
+# FFM provider examples (`ffi:sqlite3` and `ffi:libc`)
 
-These programs call C functions of the real shared SQLite library from
-Protos through the generic FFM provider (I144): an optional external provider
-JAR on the portable JVM, or the provider integrated into the installed Native
-executable. Every C declaration
+These programs call C functions of the real shared SQLite library, and one of
+them calls functions of the C library, from Protos through the generic FFM
+provider (I144): an optional external provider JAR on the portable JVM, or the
+provider integrated into the installed Native executable. Every C declaration
 and all control flow are Protos source; the provider contains no
 SQLite-specific Java.
 
@@ -29,6 +29,7 @@ Use these programs to learn or apply the public `std:ffi` API:
 | [`sqlite-version-public.protos`](sqlite-version-public.protos) | Query the SQLite version with public descriptors and an ordinary Closure. |
 | [`sqlite-complete-public.protos`](sqlite-complete-public.protos) | Check complete and incomplete SQL with `sqlite3_complete`. |
 | [`sqlite-numeric-query-public.protos`](sqlite-numeric-query-public.protos) | Bind numeric parameters, read one numeric row and release owned handles. |
+| [`function-pointers-public.protos`](function-pointers-public.protos) | Choose C mathematics functions by name with `dlsym` and call them through their pointers with `FFI.bindPointer`. Needs only `--allow-library libc=libc.so.6`. |
 
 See the [public `std:ffi` guide](../../../docs/guide/library/ffi.md) for the
 declaration, authority, ownership and safety model.
@@ -97,6 +98,8 @@ bin/protos --foreign-provider-path target/ffm-provider/protos-ffm-provider.jar -
     protos/examples/ffi/sqlite-complete-public.protos
 bin/protos --foreign-provider-path target/ffm-provider/protos-ffm-provider.jar --allow-library sqlite3=libsqlite3.so.0 \
     protos/examples/ffi/sqlite-numeric-query-public.protos
+bin/protos --foreign-provider-path target/ffm-provider/protos-ffm-provider.jar --allow-library libc=libc.so.6 \
+    protos/examples/ffi/function-pointers-public.protos
 bin/protos --foreign-provider-path target/ffm-provider/protos-ffm-provider.jar --allow-library sqlite3=libsqlite3.so.0 \
     protos/examples/ffi/sqlite-memory-query.protos
 ```
@@ -110,6 +113,8 @@ protos --allow-library sqlite3=libsqlite3.so.0 \
     protos/examples/ffi/sqlite-library.protos
 protos --allow-library sqlite3=libsqlite3.so.0 \
     protos/examples/ffi/sqlite-version-public.protos
+protos --allow-library libc=libc.so.6 \
+    protos/examples/ffi/function-pointers-public.protos
 ```
 
 Other public `std:sqlite` examples run the same way. Any declaration whose

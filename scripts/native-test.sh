@@ -1503,6 +1503,20 @@ PY_MARKER
         --allow-library "first=${tmp_dir}/libffi_test.so" \
         --allow-library "second=${tmp_dir}/libffi_second.so" \
         "${ffm_cases_dir}/variadic/ffm-variadic-unregistered-native.protos"
+    # C functions called through pointers: every exercised shape is registered.
+    run_ffm_case BIND_POINTER 0 'FFM-BIND-POINTER-PASS' \
+        --allow-library "first=${tmp_dir}/libffi_test.so" \
+        --allow-library "second=${tmp_dir}/libffi_second.so" \
+        "${ffm_cases_dir}/function-pointers/ffm-bind-pointer.protos"
+    # A valid but unregistered shape is refused before linking or entering C.
+    run_ffm_case BIND_POINTER_UNREGISTERED 0 'FFM-UNREGISTERED-BIND-POINTER-NATIVE-PASS' \
+        --allow-library "first=${tmp_dir}/libffi_test.so" \
+        "${ffm_cases_dir}/function-pointers/ffm-bind-pointer-unregistered-native.protos"
+    # The lesson and the example check their own results and print nothing.
+    run_ffm_case FUNCTION_POINTERS_TUTORIAL 0 '' --allow-library libc=libc.so.6 \
+        "${root}/protos/tutorials/08-language-interactions/11-calling-c-function-pointers.protos"
+    run_ffm_case FUNCTION_POINTERS_EXAMPLE 0 '' --allow-library libc=libc.so.6 \
+        "${root}/protos/examples/ffi/function-pointers-public.protos"
     run_ffm_case MISSING_SYMBOL 0 'symbol-not-found' \
         --allow-library "first=${tmp_dir}/libffi_test.so" \
         -e 'FFI: import("std:ffi")

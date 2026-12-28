@@ -57,11 +57,12 @@ import java.util.Set;
  * borrowedPointerType(pointer)}, {@code addressOf(owned, voidPointer)}, {@code out(type)}, {@code
  * signature(returnType)}, {@code param(signature, type)}, {@code preserving(signature)}, {@code
  * variadic(signature)} (every later parameter is a variadic C position), {@code
- * bind(symbol, signature)}, {@code release(owned)}, {@code isLive(reference)}, and {@code
- * copy(borrowed, length)}. Signatures are composed one parameter at a time from handles and
- * scalars, so no Array crosses the SPI. These operations are external support machinery; they are
- * <strong>not</strong> the normative public {@code std:ffi} API. Nothing here is specific to
- * SQLite or to any other library.
+ * bind(symbol, signature)}, {@code bindPointer(pointer, signature, anchor)} (the function at a
+ * pointer, callable while an owned anchor lives), {@code release(owned)}, {@code
+ * isLive(reference)}, and {@code copy(borrowed, length)}. Signatures are composed one parameter at
+ * a time from handles and scalars, so no Array crosses the SPI. These operations are external
+ * support machinery; they are <strong>not</strong> the normative public {@code std:ffi} API.
+ * Nothing here is specific to SQLite or to any other library.
  *
  * <p>Every executable operation is validated completely by {@link #acceptsExecution} before entry
  * (arity, kinds, exact ranges, nullability, interior NUL, Unicode, session, and resource state);
@@ -110,6 +111,7 @@ final class FfmValueOperations implements ProtosForeignValueOperations {
         PRESERVING("preserving", 1, Scope.LIBRARY),
         VARIADIC("variadic", 1, Scope.LIBRARY),
         BIND("bind", 2, Scope.LIBRARY),
+        BIND_POINTER("bindPointer", 3, Scope.LIBRARY),
         /** C-owned resources on a library; allocation roots on the context. */
         RELEASE("release", 1, Scope.BOTH),
         IS_LIVE("isLive", 1, Scope.BOTH),
@@ -320,6 +322,18 @@ final class FfmValueOperations implements ProtosForeignValueOperations {
                             && !signature.parameters().isEmpty();
             case BIND ->
                     FfmTypes.isIdentifier(v[0])
+                            && v[1] instanceof FfmBinding.Signature signature
+                            && signature.belongsTo(library)
+                            && signature.isLinkable();
+            case BIND_POINTER ->
+                    v[0] instanceof FfmHandles.Pointer pointer
+                            && pointer.session() == session
+                            && pointer.isLive()
+                            && pointer.mayNameFunction()
+                            && v[2] instanceof FfmHandles.Resource anchor
+                            && anchor.session() == session
+                            && anchor.isOwned()
+                            && anchor.isLive()
                             && v[1] instanceof FfmBinding.Signature signature
                             && signature.belongsTo(library)
                             && signature.isLinkable();
@@ -686,6 +700,12 @@ final class FfmValueOperations implements ProtosForeignValueOperations {
             case PRESERVING -> ((FfmBinding.Signature) v[0]).asPreserving();
             case VARIADIC -> ((FfmBinding.Signature) v[0]).asVariadic();
             case BIND -> session.bind(module, (String) v[0], (FfmBinding.Signature) v[1]);
+            case BIND_POINTER ->
+                    session.bindPointer(
+                            module,
+                            (FfmHandles.Pointer) v[0],
+                            (FfmBinding.Signature) v[1],
+                            (FfmHandles.Resource) v[2]);
             case RELEASE -> session.release((FfmHandles.Resource) v[0]);
             case IS_LIVE ->
                     Boolean.valueOf(

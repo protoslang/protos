@@ -541,6 +541,11 @@ FFM_VARIADIC_MARKER = "FFM-VARIADIC-PASS"
 # A valid variadic boundary that is not registered: refused with the ordinary
 # Error before symbol lookup, linking or C entry.
 FFM_UNREGISTERED_VARIADIC_MARKER = "FFM-UNREGISTERED-VARIADIC-NATIVE-PASS"
+# C functions called through pointers whose physical shapes are all registered.
+FFM_BIND_POINTER_MARKER = "FFM-BIND-POINTER-PASS"
+# A valid function pointer declaration of an unregistered shape: refused with
+# the ordinary Error before linking or C entry.
+FFM_UNREGISTERED_BIND_POINTER_MARKER = "FFM-UNREGISTERED-BIND-POINTER-NATIVE-PASS"
 # f32(f32, f32), physical shape F(F,F): a valid C signature that is not
 # registered for the image. It must be refused before linking with exactly an
 # ordinary Error (parent Error, the convention of ffm-public-api.protos), never
@@ -898,6 +903,17 @@ def validate_native_ffm(
         expected_stdout=FFM_UNREGISTERED_VARIADIC_MARKER,
         exact_stdout=True,
     )
+    # C functions called through pointers, with the lifetime of an owned anchor,
+    # and the refusal of an unregistered shape.
+    for label, program, marker in (
+        ("FFM_BIND_POINTER", "function-pointers/ffm-bind-pointer.protos", FFM_BIND_POINTER_MARKER),
+        ("FFM_UNREGISTERED_BIND_POINTER", "function-pointers/ffm-bind-pointer-unregistered-native.protos",
+         FFM_UNREGISTERED_BIND_POINTER_MARKER),
+    ):
+        run_ffm_case(
+            label, [str(launcher), *fixture_grants, str(FFM_CASES / program)],
+            cwd=cwd, env=env, expected_stdout=marker, exact_stdout=True,
+        )
     run_ffm_case(
         "FFM_UNREGISTERED_SCALAR_SIGNATURE",
         [str(launcher), *fixture_grants, "-e", FFM_UNREGISTERED_SCALAR],

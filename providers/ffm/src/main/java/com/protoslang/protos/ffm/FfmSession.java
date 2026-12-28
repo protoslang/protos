@@ -277,11 +277,36 @@ final class FfmSession implements ProtosForeignPluginSession {
                                                     "symbol-not-found",
                                                     "the symbol is not exported by the library"));
             FfmBinding binding =
-                    new FfmBinding(this, module.library(), symbol, signature, linker, address);
+                    new FfmBinding(
+                            this, module.library(), symbol, null, signature, linker, address);
             synchronized (lifecycle) {
                 FfmBinding raced = bindings.putIfAbsent(key, binding);
                 return raced != null ? raced : binding;
             }
+        } finally {
+            endCall();
+        }
+    }
+
+    /**
+     * Links the C function at {@code pointer}, callable only while both the pointer and {@code
+     * anchor} are live. The binding is not cached: its identity is that of these two capabilities.
+     */
+    FfmBinding bindPointer(
+            FfmLibraryModule module,
+            FfmHandles.Pointer pointer,
+            FfmBinding.Signature signature,
+            FfmHandles.Resource anchor) {
+        beginCall();
+        try {
+            return new FfmBinding(
+                    this,
+                    module.library(),
+                    null,
+                    new FfmHandles.Both(pointer, anchor),
+                    signature,
+                    linker,
+                    pointer.addressForCall());
         } finally {
             endCall();
         }

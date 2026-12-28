@@ -272,6 +272,66 @@ class ProtosI144FfmFixtureAbiTest {
     }
 
     /**
+     * C functions of both fixtures called through pointers: results, lifetimes, the borrow epoch
+     * and every rejection. Every semantic assertion is in the program.
+     */
+    @Test
+    void bindPointerProgramRunsAgainstCompiledC() throws Exception {
+        String source = withoutMarker(
+                "function-pointers/ffm-bind-pointer.protos", "FFM-BIND-POINTER-PASS");
+        try (ProtosExternalForeignProviderTest.Fixture fixture =
+                distributable(
+                        Map.of(
+                                "library.first", library.toAbsolutePath().toString(),
+                                "library.second", secondLibrary.toAbsolutePath().toString()))) {
+            ProtosExecutionOutcome outcome = fixture.run(source);
+            assertEquals(
+                    ProtosExecutionOutcome.State.COMPLETED,
+                    outcome.state(),
+                    () -> "function-pointers/ffm-bind-pointer.protos failed with "
+                            + describe(fixture, outcome.error()));
+        }
+    }
+
+    /**
+     * A function bound through a pointer is not kept in the session's cache of linked symbols,
+     * and session close rejects its calls before native entry.
+     */
+    @Test
+    void functionPointerBindingsAreNotCachedAndEndWithTheSession() throws Exception {
+        try (ProtosExternalForeignProviderTest.Fixture fixture =
+                distributable(Map.of("library.first", library.toAbsolutePath().toString()))) {
+            ProtosObjectValue state =
+                    (ProtosObjectValue)
+                            fixture.eval("FFI: import(\"std:ffi\")\n"
+                                    + "first: import(\"ffi:first\")\n"
+                                    + "anchor: FFI.bind(first, \"ffi_test_counter_new\","
+                                    + " FFI.owned(FFI.opaque(first, \"ffi_test_counter\"),"
+                                    + " \"ffi_test_counter_free\", FFI.i32), Array(FFI.i64))(1)\n"
+                                    + "add: FFI.bind(first, \"ffi_test_function\","
+                                    + " FFI.pointer(FFI.void), Array(FFI.i32))(1)\n"
+                                    + "{\n anchor: anchor\n"
+                                    + " declare: () => FFI.bindPointer(first, add, FFI.i32,"
+                                    + " Array(FFI.i32, FFI.i32), anchor)\n}");
+            Object session = pluginSession(slot(state, "anchor"));
+            int cached = ((Map<?, ?>) field(session, "bindings")).size();
+            Object add =
+                    ProtosInvocation.invoke(slot(state, "declare"), List.of(), fixture.root);
+            List<Object> arguments =
+                    List.of(
+                            com.protoslang.protos.runtime.ProtosNumericValueSupport.integer(40),
+                            com.protoslang.protos.runtime.ProtosNumericValueSupport.integer(2));
+            assertEquals("42", integer(ProtosInvocation.invoke(add, arguments, fixture.root)));
+            assertEquals(cached, ((Map<?, ?>) field(session, "bindings")).size());
+
+            handle(slot(state, "anchor")).session().closeForRuntime();
+
+            assertOrdinary(fixture, invoke(fixture, add, 40, 2));
+            assertOrdinary(fixture, invoke(fixture, slot(state, "declare")));
+        }
+    }
+
+    /**
      * Bounded native memory against the compiled C fixtures: allocation before any library
      * import, typed regions, slices, views, extent assertions and revocation. Every semantic
      * assertion is in the program; allocating before the import opens no second session.
@@ -1654,7 +1714,8 @@ class ProtosI144FfmFixtureAbiTest {
                             "u64", "f32", "f64", "sizeT", "utf8z");
             java.util.Set<String> operations =
                     java.util.Set.of("opaque", "nullable", "owned", "out", "bind",
-                            "bindPreserving", "bindVariadic", "bindVariadicPreserving",
+                            "bindPointer", "bindPreserving", "bindVariadic",
+                            "bindVariadicPreserving",
                             "release", "field", "struct", "union", "array",
                             "pointer", "borrowedPointer", "addressOf", "sizeOf", "alignOf",
                             "offsetOf", "prototype", "layoutOf", "cType", "allocate", "slice",
@@ -1663,8 +1724,8 @@ class ProtosI144FfmFixtureAbiTest {
             java.util.Set<String> inventory = new java.util.HashSet<>(descriptors);
             inventory.addAll(operations);
             assertEquals(13, descriptors.size());
-            assertEquals(31, operations.size());
-            assertEquals(44, inventory.size());
+            assertEquals(32, operations.size());
+            assertEquals(45, inventory.size());
             assertEquals(inventory, new java.util.HashSet<>(surface));
             for (String name : operations) {
                 assertTrue(

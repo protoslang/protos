@@ -1,0 +1,83 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, express or implied. See the License for the
+// specific language governing rights and limitations under the License.
+
+// Tutorial: call a C function through a pointer with FFI.bindPointer.
+// Authorize the optional provider explicitly on the portable JVM CLI:
+// bin/protos --foreign-provider-path /path/to/protos-ffm-provider.jar --allow-library libc=libc.so.6 \
+//     protos/tutorials/08-language-interactions/11-calling-c-function-pointers.protos
+// Requires Linux x86-64 with glibc 2.34 or later, and Java 25/GraalVM 25.5 on the JVM.
+// Success is an empty output stream and exit status 0.
+
+FFI: import("std:ffi")
+Assertions: import("std:test/assertions")
+libc: import("ffi:libc")
+
+// FFI.bind finds a function by its name in an authorized library. Some C code
+// hands you the address of a function instead: a plugin loader, a table of
+// functions or a compiler that has just produced the code. FFI.bindPointer
+// calls that kind of function.
+
+// ---- 1. The resource that keeps the function alive
+
+// dlopen answers a handle, and dlclose releases it. While the handle is open,
+// the functions of that library exist.
+handleType: FFI.opaque(libc, "library_handle")
+ownedHandle: FFI.owned(handleType, "dlclose", FFI.i32)
+open: FFI.bind(libc, "dlopen", ownedHandle, Array(FFI.utf8z, FFI.i32))
+resolveNow: 2 // RTLD_NOW
+handle: open("libc.so.6", resolveNow)
+Assertions.require(handle !== null)
+
+// ---- 2. The pointer to the function
+
+// dlsym answers the address of a function as an untyped pointer, or NULL.
+function: FFI.pointer(FFI.void)
+find: FFI.bind(libc, "dlsym", FFI.nullable(function), Array(handleType, FFI.utf8z))
+Assertions.require(find(handle, "protos_no_such_function") === null)
+labsPointer: find(handle, "labs")
+
+// ---- 3. Declare the function: pointer, C signature and anchor
+
+// long labs(long). The last argument is the anchor: the owned handle that
+// keeps the function alive. Protos cannot check the signature or the anchor.
+absolute: FFI.bindPointer(libc, labsPointer, FFI.i64, Array(FFI.i64), handle)
+Assertions.require(absolute(-42) == 42)
+Assertions.require(absolute(7) == 7)
+
+// Each declaration answers a different ordinary Closure, as FFI.bind does.
+again: FFI.bindPointer(libc, labsPointer, FFI.i64, Array(FFI.i64), handle)
+Assertions.require(again !== absolute)
+
+// ---- 4. Mistakes that are rejected before entering C
+
+ordinary: (body) => {
+    error: Assertions.signals(Error, body)
+    Assertions.require(error.parent() === Error)
+}
+
+ordinary(() => absolute())
+ordinary(() => absolute(1.5))
+// An Integer is never a pointer.
+ordinary(() => FFI.bindPointer(libc, 4096, FFI.i64, Array(FFI.i64), handle))
+// The address of a resource is data, not a function.
+ordinary(() => FFI.bindPointer(libc, FFI.addressOf(handle), FFI.i64, Array(FFI.i64), handle))
+// The anchor has to be an owned handle, not the library itself.
+ordinary(() => FFI.bindPointer(libc, labsPointer, FFI.i64, Array(FFI.i64), libc))
+
+// ---- 5. After the release, the function cannot be called
+
+Assertions.require(FFI.release(handle) == 0)
+ordinary(() => absolute(-42))
+ordinary(() => again(-42))

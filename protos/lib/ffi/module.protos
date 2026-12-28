@@ -239,6 +239,14 @@ declareBinding: Bindings.slotValue("declareBinding")
 /// independently owned region, released with FFI.release.
 this.bind: Bindings.slotValue("bind")
 
+/// Bind the C function at a pointer and answer a fresh ordinary Closure, with
+/// the declaration and results of bind. The pointer is a live FFI.void pointer
+/// that came from C, not borrowed and without a known extent. The anchor is a
+/// live owned C handle of this module, trusted to keep the function alive:
+/// after its release, every call is an Error before native code. A wrong
+/// pointer, signature or anchor can corrupt memory or terminate the process.
+this.bindPointer: Bindings.slotValue("bindPointer")
+
 /// Like bind, with the trusted declaration that the C function leaves earlier
 /// borrowed native regions valid; such calls do not revoke them.
 this.bindPreserving: Bindings.slotValue("bindPreserving")
