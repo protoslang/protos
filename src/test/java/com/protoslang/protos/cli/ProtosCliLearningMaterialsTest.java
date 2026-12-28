@@ -67,7 +67,9 @@ final class ProtosCliLearningMaterialsTest {
     private static final List<Path> LLVM_LEARNING_MATERIALS =
             List.of(
                     Path.of("protos", "examples", "llvm", "object-file.protos"),
-                    Path.of("protos", "tutorials", "22-llvm", "02-object-files.protos"));
+                    Path.of("protos", "examples", "llvm", "run-formula.protos"),
+                    Path.of("protos", "tutorials", "22-llvm", "02-object-files.protos"),
+                    Path.of("protos", "tutorials", "22-llvm", "03-running-code.protos"));
 
     private static final Duration PROGRAM_TIMEOUT = Duration.ofSeconds(15);
 

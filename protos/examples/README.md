@@ -36,6 +36,7 @@ instead.
 | Configure persistent database-wide WAL and `synchronous=FULL` on the writer connection (`std:sqlite`) | `ffi/sqlite-wal.protos` |
 | Read independent SQLite TEXT/BLOB results safely (`std:sqlite`, `--foreign-provider-path`) | `ffi/sqlite-copied-values.protos` |
 | Compile a function with a loop to an object file that C can link (`std:llvm`, needs an authorized LLVM 23.1 library, see the [LLVM guide](../../docs/guide/interop/llvm.md)) | [`llvm/object-file.protos`](llvm/object-file.protos) |
+| Compile a formula at run time and call it in the process (`std:llvm`, same library) | [`llvm/run-formula.protos`](llvm/run-formula.protos) |
 | Check the I144 backend's ability to call C: the SQLite version (`--foreign-provider-path`, low-level provider example) | `ffi/sqlite-version.protos` |
 | Query SQLite through the low-level I144 backend example (`--foreign-provider-path`) | `ffi/sqlite-memory-query.protos` |
 | Print the exact Rosetta Code Hello world/Text message | `basics/rosetta-hello-world-text.protos` |

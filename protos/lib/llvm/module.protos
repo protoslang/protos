@@ -13,17 +13,19 @@
 // WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
 // the specific language governing rights and limitations under the License.
 
-//! Builds LLVM IR with ordinary objects, verifies it and compiles object files.
+//! Builds LLVM IR with ordinary objects, verifies it, compiles object files and
+//! runs compiled code in the process.
 //! `LLVM: import("std:llvm")`. Describing IR needs neither LLVM nor any grant.
-//! `version`, `verify` and `compileObject` are synchronous and call the LLVM
-//! 23.1 shared library that the host authorized as `ffi:llvm`, only from the
-//! RootActor. No native handle is public: each operation releases its own.
+//! `version`, `verify`, `compileObject` and `load` are synchronous and call the
+//! LLVM 23.1 shared library that the host authorized as `ffi:llvm`, only from the
+//! RootActor. No native handle is public: each operation releases its own, and
+//! the code that `load` keeps is freed by `close()`.
 //! Invalid descriptions signal an ordinary Error and change nothing.
 
 IR: import("./internal/IR.protos")
 
 /// Failure reported by LLVM. `operation` is "version", "parse", "verify",
-/// "target" or "emit"; `diagnostic` is LLVM's text, or "".
+/// "target", "emit", "load" or "link"; `diagnostic` is LLVM's text, or "".
 this.LLVMError: Error {}
 LLVMError: this.LLVMError
 
@@ -80,4 +82,14 @@ this.verify: (source) => {
 this.compileObject: (source) => {
     text: IR.sourceText(source)
     native().compileObject(text, failure)
+}
+
+/// Compiles `source` like `compileObject` and keeps the code in the process.
+/// Answers a frozen object with two operations. `function(function)` answers a
+/// Closure that calls the compiled function with the name and types of one
+/// described with this library. `close()` frees the code; later calls are
+/// ordinary Errors. The code runs with every right of the process.
+this.load: (source) => {
+    text: IR.sourceText(source)
+    import("./internal/Execution.protos").load(source, text, failure)
 }
