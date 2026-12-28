@@ -62,6 +62,12 @@ final class ProtosCliLearningMaterialsTest {
                             "tutorials",
                             "19-terminal-and-ui",
                             "13-file-chooser.protos"));
+    // These programs call LLVM. Their successful executions require a foreign
+    // provider and an explicitly authorized LLVM library.
+    private static final List<Path> LLVM_LEARNING_MATERIALS =
+            List.of(
+                    Path.of("protos", "examples", "llvm", "object-file.protos"),
+                    Path.of("protos", "tutorials", "22-llvm", "02-object-files.protos"));
 
     private static final Duration PROGRAM_TIMEOUT = Duration.ofSeconds(15);
 
@@ -83,6 +89,7 @@ final class ProtosCliLearningMaterialsTest {
                         paths.filter(Files::isRegularFile)
                                 .filter(candidate -> candidate.toString().endsWith(".protos"))
                                 .filter(candidate -> !INTERACTIVE_LEARNING_MATERIALS.contains(candidate))
+                                .filter(candidate -> !LLVM_LEARNING_MATERIALS.contains(candidate))
                                 .sorted()
                                 .toList()) {
                     if (Files.readString(path, StandardCharsets.UTF_8).contains("print(")) {
@@ -109,7 +116,16 @@ final class ProtosCliLearningMaterialsTest {
 
     @TestFactory
     List<DynamicTest> interactiveLearningMaterialsRejectMissingAuthority() {
-        return INTERACTIVE_LEARNING_MATERIALS.stream()
+        return missingAuthorityTests(INTERACTIVE_LEARNING_MATERIALS, "std:ui/terminal");
+    }
+
+    @TestFactory
+    List<DynamicTest> llvmLearningMaterialsRejectMissingAuthority() {
+        return missingAuthorityTests(LLVM_LEARNING_MATERIALS, "std:llvm");
+    }
+
+    private static List<DynamicTest> missingAuthorityTests(List<Path> programs, String module) {
+        return programs.stream()
                 .map(
                         path ->
                                 dynamicTest(
@@ -117,14 +133,14 @@ final class ProtosCliLearningMaterialsTest {
                                         () ->
                                                 assertTimeoutPreemptively(
                                                         PROGRAM_TIMEOUT,
-                                                        () -> assertInteractiveDenied(path))))
+                                                        () -> assertDenied(path, module))))
                 .toList();
     }
 
-    private static void assertInteractiveDenied(Path path) throws Exception {
+    private static void assertDenied(Path path, String module) throws Exception {
         String program = Files.readString(path, StandardCharsets.UTF_8);
         assertTrue(program.contains("print("), path::toString);
-        assertTrue(program.contains("import(\"std:ui/terminal\")"), path::toString);
+        assertTrue(program.contains("import(\"" + module + "\")"), path::toString);
 
         Result result = run(path.toString());
 

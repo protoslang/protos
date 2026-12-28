@@ -29,14 +29,20 @@ LLVMError: this.LLVMError
 
 /// Result type of a function without a result. It types no value.
 this.void: IR.voidType
-/// Integer types. Signedness belongs to each instruction, not to the type.
+/// The 1-bit integer type, whose constants are Booleans.
 this.i1: IR.i1
+// Signedness belongs to each instruction, not to the integer type.
+/// The 8-bit integer type, without signedness.
 this.i8: IR.i8
+/// The 16-bit integer type, without signedness.
 this.i16: IR.i16
+/// The 32-bit integer type, without signedness.
 this.i32: IR.i32
+/// The 64-bit integer type, without signedness.
 this.i64: IR.i64
-/// Binary32 and binary64 floating-point types.
+/// The binary32 floating-point type.
 this.f32: IR.f32
+/// The binary64 floating-point type.
 this.f64: IR.f64
 /// The untyped pointer type.
 this.pointer: IR.pointerType
