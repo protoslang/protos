@@ -17,6 +17,13 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.34
+
+- DOC035: Correct the informative pseudocode of `ABSTRACT_RUNTIME.md` §14 for
+  calls of extracted methods. An extracted Closure keeps the return home it
+  captured, and its call establishes a new one only when it captured none. The
+  normative rules and the behavior do not change.
+
 ## 0.5.33
 
 - Added `Text.scalars(text)` to `std:text`: a new open Array with the Integer of
