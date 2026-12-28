@@ -209,34 +209,6 @@ final class ProtosStructuredControlCalls {
         }
     }
 
-    /**
-     * PLAT032 / D239-C1 standard Object.call: exactly one ordinary child
-     * invocation, either the D013 Closure execution or the ordinary
-     * {@code construct} send on the original receiver. Its finish answers the
-     * child's exact normal result, so a customized construct may answer any
-     * value, including {@code null}, a scalar or an existing identity.
-     */
-    static final class PreparedStandardObjectCall {
-        private final ProtosCallRequest child;
-
-        private PreparedStandardObjectCall(ProtosCallRequest child) {
-            this.child = java.util.Objects.requireNonNull(child, "child");
-        }
-
-        static PreparedStandardObjectCall forward(
-                ProtosCallRequest child) {
-            return new PreparedStandardObjectCall(child);
-        }
-
-        ProtosCallRequest child() {
-            return child;
-        }
-
-        Object finish(Object childResult) {
-            return childResult;
-        }
-    }
-
     static final class PreparedStandardImportCall {
         private final ProtosPreparedCalls.ModuleInitializationCall child;
 

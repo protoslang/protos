@@ -69,8 +69,6 @@ class ProtosI072PhaseDPreparedCallSeparationTest {
                 ProtosBytecodeRootNode.PrepareStructuredBoolean.class,
                 ProtosBytecodeRootNode.IsStructuredCaseOf.class,
                 ProtosBytecodeRootNode.PrepareStructuredCaseOf.class,
-                ProtosBytecodeRootNode.IsStructuredObjectCall.class,
-                ProtosBytecodeRootNode.PrepareStructuredObjectCall.class,
                 ProtosBytecodeRootNode.IsStructuredImportCall.class,
                 ProtosBytecodeRootNode.PrepareStructuredImportCall.class,
                 ProtosBytecodeRootNode.IsStructuredEnsure.class,
@@ -163,28 +161,28 @@ class ProtosI072PhaseDPreparedCallSeparationTest {
         synchronized (ProtosObjectValue.rootObject()) {
             com.protoslang.protos.execution.ProtosStandardObjectProtocol.install();
         }
-        ProtosClosureValue standardCall =
+        ProtosClosureValue standardEnsure =
                 assertInstanceOf(
                         ProtosClosureValue.class,
-                        ProtosObjectValue.rootObject().readLocalSlot("call").orElseThrow());
+                        ProtosObjectValue.rootObject().readLocalSlot("ensure").orElseThrow());
         assertTrue(
                 com.protoslang.protos.execution.ProtosStandardObjectProtocol
-                        .isStandardCallImplementation(standardCall));
+                        .isStandardEnsureImplementation(standardEnsure));
         Object first = new Object();
         Object second = new Object();
         Object[] prepared = {first, second};
 
         ProtosPreparedCalls.StructuredNativeInvocation invocation =
                 ProtosPreparedCalls.StructuredNativeInvocation.forBodyOrNull(
-                        standardCall, prepared, activation);
+                        standardEnsure, prepared, activation);
 
-        assertTrue(invocation != null && invocation.isStructuredObjectCall());
+        assertTrue(invocation != null && invocation.isStructuredEnsure());
         assertEquals(
-                ProtosBuiltinDeclaration.STANDARD_OBJECT_PROTOCOL_STANDARD_CALL,
+                ProtosBuiltinDeclaration.STANDARD_OBJECT_PROTOCOL_STANDARD_ENSURE,
                 invocation.declaration());
 
         assertFalse(ProtosBytecodeRootNode.IsStructuredLocalEach.perform(
-                ProtosBuiltinDeclaration.STANDARD_OBJECT_PROTOCOL_STANDARD_CALL,
+                ProtosBuiltinDeclaration.STANDARD_OBJECT_PROTOCOL_STANDARD_ENSURE,
                 invocation));
 
         assertFalse(ProtosBytecodeRootNode.IsStructuredLocalEach.perform(

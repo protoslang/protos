@@ -245,7 +245,7 @@ final class ProtosNativeGeneratedStructurePolicyTest {
     }
 
     private static final String[] STRUCTURED_PROTOCOLS = {
-        "Boolean", "CaseOf", "ObjectCall", "ImportCall", "Ensure", "LocalEach",
+        "Boolean", "CaseOf", "ImportCall", "Ensure", "LocalEach",
         "ChildOutcomeSequence", "ForeignEach", "IdentityMapAtIfAbsent", "MapMatch",
         "MapReadLookup", "MapAtPut", "MapRemove", "ErrorHandler"
     };

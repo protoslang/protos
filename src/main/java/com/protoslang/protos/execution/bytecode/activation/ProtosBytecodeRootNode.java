@@ -21,7 +21,6 @@ import com.protoslang.protos.execution.ProtosStructuredControlCalls.PreparedCase
 import com.protoslang.protos.execution.ProtosStructuredControlCalls.PreparedEnsureCall;
 import com.protoslang.protos.execution.ProtosStructuredControlCalls.PreparedErrorHandlerCall;
 import com.protoslang.protos.execution.ProtosStructuredControlCalls.PreparedStandardImportCall;
-import com.protoslang.protos.execution.ProtosStructuredControlCalls.PreparedStandardObjectCall;
 import com.protoslang.protos.execution.ProtosStructuredEachCalls.PreparedArrayMatchCall;
 import com.protoslang.protos.execution.ProtosStructuredEachCalls.PreparedIdentityMapAtIfAbsentCall;
 import com.protoslang.protos.execution.ProtosStructuredMapQueryCalls.PreparedMapMatchCall;
@@ -8988,24 +8987,6 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
         }
     }
 
-    /** Whether {@code prepared} is the structured ObjectCall protocol. */
-    @Operation
-    public static final class IsStructuredObjectCall {
-        @Specialization
-        public static boolean perform(StructuredNativeInvocation prepared) {
-            return prepared.isStructuredObjectCall();
-        }
-    }
-
-    /** Prepares the structured ObjectCall state; precondition {@code IsStructuredObjectCall}. */
-    @Operation
-    public static final class PrepareStructuredObjectCall {
-        @Specialization
-        public static Object perform(StructuredNativeInvocation prepared) {
-            return prepared.prepareStructuredObjectCall();
-        }
-    }
-
     /** Whether {@code prepared} is the structured ImportCall protocol. */
     @Operation
     public static final class IsStructuredImportCall {
@@ -9525,13 +9506,6 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
                 return prepared.prepareEquality();
             }
             return prepared.prepareChildMatcher();
-        }
-
-        @Specialization
-        public static ProtosCallRequest standardObject(
-                ProtosStructuredPhase phase,
-                PreparedStandardObjectCall prepared) {
-            return prepared.child();
         }
 
         @Specialization
@@ -10397,11 +10371,6 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
         @Specialization
         public static Object mapReadLookup(PreparedMapReadLookupCall prepared, Object result) {
             return prepared.finishFallback(result);
-        }
-
-        @Specialization
-        public static Object standardObject(PreparedStandardObjectCall prepared, Object result) {
-            return prepared.finish(result);
         }
 
         @Specialization

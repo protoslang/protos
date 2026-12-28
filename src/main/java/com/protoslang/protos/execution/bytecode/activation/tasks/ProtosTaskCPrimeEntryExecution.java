@@ -78,7 +78,6 @@ final class ProtosTaskCPrimeEntryExecution {
                 ProtosBuiltinDeclaration.STANDARD_OBJECT_PROTOCOL_STANDARD_WHILE_FALSE,
                 ProtosBuiltinDeclaration.STANDARD_OBJECT_PROTOCOL_STANDARD_UNTIL_TRUE,
                 ProtosBuiltinDeclaration.STANDARD_OBJECT_PROTOCOL_STANDARD_UNTIL_FALSE,
-                ProtosBuiltinDeclaration.STANDARD_OBJECT_PROTOCOL_STANDARD_CALL,
                 ProtosBuiltinDeclaration.IMPORT_BRIDGE_EXECUTE,
                 ProtosBuiltinDeclaration.STANDARD_OBJECT_PROTOCOL_STANDARD_ENSURE,
                 ProtosBuiltinDeclaration.STANDARD_ERROR_PROTOCOL_HANDLE,

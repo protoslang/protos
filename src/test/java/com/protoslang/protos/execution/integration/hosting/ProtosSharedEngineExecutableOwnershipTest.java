@@ -579,7 +579,7 @@ final class ProtosSharedEngineExecutableOwnershipTest {
                     ProtosPrelude.class,
                     ProtosLanguageContext.class);
         }
-        assertEquals(32, kernels, "String, Bytes, Encoding, Array, Object, IdentityMap, Map, Core recognition, interop and foreign indexed-access kernels");
+        assertEquals(34, kernels, "String, Bytes, Encoding, Array, Object, IdentityMap, Map, Core recognition, interop and foreign indexed-access kernels");
     }
 
     private static Object invokeCompactKernel(
@@ -2744,7 +2744,7 @@ final class ProtosSharedEngineExecutableOwnershipTest {
             try {
                 var declarations =
                         ProtosTaskCPrimeEntryExecution.structuredDeclarations();
-                assertEquals(31, declarations.size());
+                assertEquals(30, declarations.size());
 
                 var targets = new java.util.HashSet<>();
                 for (ProtosBuiltinDeclaration declaration : declarations) {
@@ -2755,7 +2755,7 @@ final class ProtosSharedEngineExecutableOwnershipTest {
                     assertTrue(targets.add(firstPlan.target()),
                             "Distinct declarations must own distinct targets: " + declaration);
                 }
-                assertEquals(31, targets.size());
+                assertEquals(30, targets.size());
                 assertSame(a.actorBootstrapCPrimePlanForRuntime(), b.actorBootstrapCPrimePlanForRuntime());
                 assertSame(a.textWriterCPrimePlanForRuntime(), b.textWriterCPrimePlanForRuntime());
                 assertSame(a.textReaderCPrimePlanForRuntime(), b.textReaderCPrimePlanForRuntime());

@@ -61,7 +61,7 @@ import java.util.Objects;
  * suspension leaf; the leaf is returned in a terminal transport so the
  * caller composes it as any pending callee result. A structured standard
  * native (ensure, Error handle, loops, collection iteration, Boolean
- * control, Object.call, import) enters the declaration-specific structured-protocol
+ * control, import) enters the declaration-specific structured-protocol
  * root, whose pending results compose the same way. No callback dispatch is
  * implemented here: callbacks re-enter {@link ProtosFunctionCallDispatchers}.
  */
@@ -331,7 +331,11 @@ final class ProtosBuiltinCallRootNode extends RootNode {
      * language cache.
      */
     final boolean shouldAlwaysClone() {
-        return ProtosTaskCPrimeEntryExecution.isStructuredDeclaration(declaration);
+        // A construction site splits call and construct, so that its own
+        // construct and init selections stay monomorphic.
+        return declaration == ProtosBuiltinDeclaration.STANDARD_OBJECT_PROTOCOL_STANDARD_CALL
+                || declaration == ProtosBuiltinDeclaration.STANDARD_OBJECT_PROTOCOL_STANDARD_CONSTRUCT
+                || ProtosTaskCPrimeEntryExecution.isStructuredDeclaration(declaration);
     }
 
     @Override

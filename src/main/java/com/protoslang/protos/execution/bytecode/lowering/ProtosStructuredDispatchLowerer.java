@@ -22,8 +22,8 @@ import com.oracle.truffle.api.bytecode.BytecodeLocal;
  * PLAT042 structured-protocol lowering, I115 form.
  *
  * <p>It owns the structured-protocol root (while, each, ensure,
- * Error.handle, match/case, import, structured collection callbacks, Boolean
- * control and Object.call) entered by {@link ProtosBuiltinCallRootNode} with
+ * Error.handle, match/case, import, structured collection callbacks and
+ * Boolean control) entered by {@link ProtosBuiltinCallRootNode} with
  * a structured native's activation and state. Every callback is made through
  * the shared dispatcher as a {@code CallRequest} and its suspension composes
  * through this root's continuation. I111-B: it emits into auxiliary roots of
@@ -322,49 +322,6 @@ final class ProtosStructuredDispatchLowerer {
                 builder.beginStructuredFinish();
                 builder.emitLoadLocal(structuredArrayMatch);
                 builder.endStructuredFinish();
-                builder.endStoreLocal();
-
-                builder.endBlock();
-                builder.endBlock();
-            }
-            case STANDARD_OBJECT_PROTOCOL_STANDARD_CALL -> {
-                BytecodeLocal structuredObjectCall =
-                        builder.createLocal("structuredObjectCall", null);
-                BytecodeLocal structuredObjectCallChild =
-                        builder.createLocal("structuredObjectCallChild", null);
-
-                builder.beginIfThenElse();
-                builder.beginIsStructuredObjectCall();
-                builder.emitLoadLocal(structuredInvocation);
-                builder.endIsStructuredObjectCall();
-
-                builder.beginBlock();
-                builder.beginBlock();
-
-                builder.beginStoreLocal(structuredObjectCall);
-                builder.beginPrepareStructuredObjectCall();
-                builder.emitLoadLocal(structuredInvocation);
-                builder.endPrepareStructuredObjectCall();
-                builder.endStoreLocal();
-
-                builder.beginStoreLocal(structuredObjectCallChild);
-                builder.beginStructuredPrepareChildCall(ProtosStructuredPhase.CHILD);
-                builder.emitLoadLocal(structuredObjectCall);
-                builder.endStructuredPrepareChildCall();
-                builder.endStoreLocal();
-
-                emitCallRequest(
-                        builder,
-                        childResult,
-                        structuredObjectCallChild,
-                        childResult,
-                        resumeValue);
-
-                builder.beginStoreLocal(result);
-                builder.beginStructuredFinishWithChildResult();
-                builder.emitLoadLocal(structuredObjectCall);
-                builder.emitLoadLocal(childResult);
-                builder.endStructuredFinishWithChildResult();
                 builder.endStoreLocal();
 
                 builder.endBlock();

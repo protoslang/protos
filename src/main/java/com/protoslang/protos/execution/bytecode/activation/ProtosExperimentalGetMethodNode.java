@@ -1080,6 +1080,8 @@ abstract class ProtosExperimentalGetMethodNode extends Node {
      * enclosing BytecodeNode.
      */
     static ProtosBytecodeRootNode rootOf(Node node) {
-        return (ProtosBytecodeRootNode) BytecodeNode.get(node).getBytecodeRootNode();
+        BytecodeNode bytecode = BytecodeNode.get(node);
+        // A builtin kernel selects outside any bytecode root.
+        return bytecode == null ? null : (ProtosBytecodeRootNode) bytecode.getBytecodeRootNode();
     }
 }

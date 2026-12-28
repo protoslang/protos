@@ -168,7 +168,6 @@ final class ProtosI109ABytecodeMaterializationTest {
                     STANDARD_OBJECT_PROTOCOL_STANDARD_WHILE_FALSE,
                     STANDARD_OBJECT_PROTOCOL_STANDARD_UNTIL_TRUE,
                     STANDARD_OBJECT_PROTOCOL_STANDARD_UNTIL_FALSE -> "IsStructuredChildOutcomeSequence";
-            case STANDARD_OBJECT_PROTOCOL_STANDARD_CALL -> "IsStructuredObjectCall";
             case IMPORT_BRIDGE_EXECUTE -> "IsStructuredImportCall";
             case STANDARD_OBJECT_PROTOCOL_STANDARD_ENSURE -> "IsStructuredEnsure";
             case STANDARD_ERROR_PROTOCOL_HANDLE -> "IsStructuredErrorHandler";
@@ -199,13 +198,12 @@ final class ProtosI109ABytecodeMaterializationTest {
     @Test
     void eachDeclarationMaterializesOnlyItsOwnStructuredRegion() {
         var declarations = ProtosTaskCPrimeEntryExecution.structuredDeclarations();
-        assertEquals(31, declarations.size());
-        assertEquals(31, new java.util.HashSet<>(declarations).size());
+        assertEquals(30, declarations.size());
+        assertEquals(30, new java.util.HashSet<>(declarations).size());
         String[] admissions = {
             "IsStructuredMapMatch",
             "IsStructuredCaseOf",
             "IsStructuredChildOutcomeSequence",
-            "IsStructuredObjectCall",
             "IsStructuredImportCall",
             "IsStructuredEnsure",
             "IsStructuredErrorHandler",

@@ -156,6 +156,46 @@ tests: [
         Assertions.require(Thing(install()) == 20)
         Assertions.require(trace.constructs == 0)
     }),
+    Test("a repeated construction site observes changed call, construct and init", () => {
+        Thing: {}
+        make: () => Thing()
+        for(i, 0, 100) {
+            Assertions.require(make().parent() === Thing)
+        }
+        Thing.init: () => { this.value: 1 }
+        for(i, 0, 100) {
+            Assertions.require(make().value == 1)
+        }
+        Thing.init = () => { this.value: 2 }
+        Assertions.require(make().value == 2)
+        Thing.construct: () => "constructed"
+        Assertions.require(make() == "constructed")
+        Thing.call: () => "called"
+        Assertions.require(make() == "called")
+        Thing.call = 7
+        Assertions.signals(Error, () => { make() })
+        Thing.removeSlot("call")
+        Thing.removeSlot("construct")
+        Thing.removeSlot("init")
+        Assertions.require(make().parent() === Thing)
+        Assertions.require(make().hasSlot("value") == false)
+    }),
+    Test("one construction site accepts many prototypes", () => {
+        make: (prototype) => prototype()
+        prototypes: [{}, { init: () => { this.a: 1 } }, { construct: () => 3 },
+            { call: () => 4 }, Map, Array, Object, Error]
+        for(round, 0, 20) {
+            prototypes.each((prototype) => { make(prototype) })
+            Assertions.require(make(prototypes[0]).parent() === prototypes[0])
+            Assertions.require(make(prototypes[1]).a == 1)
+            Assertions.require(make(prototypes[2]) == 3)
+            Assertions.require(make(prototypes[3]) == 4)
+            Assertions.require(make(Map).size() == 0)
+            Assertions.require(make(Object).parent() === Object)
+        }
+        Assertions.signals(Error, () => { make(1) })
+        Assertions.signals(Error, () => { Object(1) })
+    }),
     Test("direct and extracted Object.construct", () => {
         Thing: {
             init: (x) => {
