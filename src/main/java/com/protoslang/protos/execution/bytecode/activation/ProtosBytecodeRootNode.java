@@ -1985,13 +1985,14 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
     }
 
     /*
-     * Selection of the standard Array/Bytes at, atPut and size.
+     * Selection of the standard Array/Bytes at, atPut and size, and of the
+     * standard Map at.
      *
      * Protos is prototype-based, so a Java receiver type alone never proves
      * that the standard behavior is selected: an Array or Bytes receiver may
      * own, or inherit, an overriding at/atPut/size. This node answers whether
      * the behavior actually selected for {@code selector} on the receiver is
-     * exactly the standard Array/Bytes behavior. It guards the standard
+     * exactly the standard Array/Bytes/Map behavior. It guards the standard
      * specializations of BinarySubscript, SetItem and GetLen, whose generic
      * path invokes any other selection. Nothing is invoked here.
      *
@@ -2094,7 +2095,7 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
             return selectsStandard(selector, receiver, frame.getArguments());
         }
 
-        /* Receivers outside the Array/Bytes domain are never standard. */
+        /* Receivers outside the Array/Bytes/Map domain are never standard. */
         @Specialization(guards = "!isStandardIndexedValue(receiver)")
         static boolean doOther(VirtualFrame frame, String selector, Object receiver) {
             return false;
@@ -2122,7 +2123,8 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
 
         static boolean isStandardIndexedValue(Object receiver) {
             return receiver instanceof ProtosArrayValue
-                    || receiver instanceof ProtosBytesValue;
+                    || receiver instanceof ProtosBytesValue
+                    || receiver instanceof ProtosMapValue;
         }
 
         static boolean hasSelectionParent(
@@ -2133,7 +2135,7 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
 
         /*
          * Specialization-time only: null when the receiver owns the slot.
-         * The admitted receivers are the final Array and Bytes values, which
+         * The admitted receivers are the final Array, Bytes and Map values, which
          * never replace their lexical-binding authority, so their local
          * slots always live in their own Shape.
          */
@@ -2160,12 +2162,16 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
                 return ProtosStandardBytesProtocol.isStandardIndexedBehavior(
                         selector, behavior);
             }
+            if (receiver instanceof ProtosMapValue) {
+                return ProtosStandardMapProtocol.isStandardIndexedBehavior(
+                        selector, behavior);
+            }
             return false;
         }
 
         /*
          * The complete selection, observed without invoking anything. A
-         * receiver outside the Array/Bytes domain, or a missing or
+         * receiver outside the Array/Bytes/Map domain, or a missing or
          * unsupported selection, is not standard: the selected invocation
          * then raises its own Error.
          */
@@ -2251,7 +2257,9 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
             IndexedMethodSelectionNode methodSelection,
             ProtosFunctionCallDispatchers.CallNode call) {
         Object[] frameArguments = frame.getArguments();
-        if (StandardIndexedSelectionNode.isStandardIndexedValue(receiver)
+        // A Map admits every key: its selected behavior owns the search and its Errors.
+        if (!(receiver instanceof ProtosMapValue)
+                && StandardIndexedSelectionNode.isStandardIndexedValue(receiver)
                 && StandardIndexedSelectionNode.selectsStandard(
                         selector, receiver, frameArguments)) {
             throw indexedErrorOf(frameArguments);
@@ -5011,7 +5019,7 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
      * Each operation owns the complete selection of its at, atPut or size
      * over operands already evaluated once, in Protos order (receiver,
      * arguments). Its standard specializations execute only while the
-     * behavior selected on the receiver is the standard Array/Bytes one,
+     * behavior selected on the receiver is the standard Array/Bytes/Map one,
      * proven by the shared StandardIndexedSelectionNode; the built-in Array
      * path specializes primitive long, double and boolean storage. Every
      * other case reaches the fallback, which signals the standard Error for
@@ -5119,6 +5127,34 @@ abstract class ProtosBytecodeRootNode extends RootNode implements BytecodeRootNo
                                     frame,
                                     inliningTarget,
                                     errorProfile));
+        }
+
+        /* A standard Map read of a key whose hash and equality are standard. */
+        @InliningCutoff
+        @Specialization(guards = {
+                "isStandardKey(frame, key, keySelection)",
+                "selection.execute(frame, SELECTOR, map)"}, limit = "1")
+        public static Object doMap(
+                ProtosMapValue map,
+                Object key,
+                @Bind VirtualFrame frame,
+                @Shared("selection") @Cached StandardIndexedSelectionNode selection,
+                @Cached StandardKeySelectionNode keySelection,
+                @Cached ProtosStandardMapProtocol.GetEntryNode getEntry,
+                @Bind Node inliningTarget,
+                @Shared("indexError") @Cached InlinedBranchProfile errorProfile) {
+            ProtosMapValue.Entry entry = getEntry.execute(map, key);
+            if (entry == null) {
+                errorProfile.enter(inliningTarget);
+                throw indexedError(frame);
+            }
+            return entry.value();
+        }
+
+        static boolean isStandardKey(
+                VirtualFrame frame, Object key, StandardKeySelectionNode keySelection) {
+            return ProtosStandardMapProtocol.isStandardKey(
+                    key, ProtosFrameArguments.admittedPreludeOrNull(frame.getArguments()), keySelection);
         }
 
         @Fallback

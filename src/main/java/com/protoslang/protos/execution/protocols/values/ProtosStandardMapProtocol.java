@@ -19,9 +19,14 @@ import com.protoslang.protos.runtime.ProtosNumericValueSupport;
 import com.protoslang.protos.runtime.callables.ProtosNativeClosureBody;
 import com.protoslang.protos.runtime.lookup.ProtosSlotLookupResult;
 import com.protoslang.protos.runtime.numeric.ProtosNumericHashKey;
+import com.oracle.truffle.api.dsl.Cached;
+import com.oracle.truffle.api.dsl.GenerateInline;
 import com.oracle.truffle.api.dsl.GenerateNodeFactory;
+import com.oracle.truffle.api.dsl.GenerateUncached;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
+import com.oracle.truffle.api.nodes.Node;
+import com.oracle.truffle.api.strings.TruffleString;
 import com.protoslang.protos.runtime.*;  import java.util.*;
 public final class ProtosStandardMapProtocol {
  enum StructuredReadLookupKind { AT, CONTAINS_KEY, AT_IF_ABSENT }
@@ -134,6 +139,13 @@ public final class ProtosStandardMapProtocol {
    return StructuredReadLookupKind.AT_IF_ABSENT;
   }
   return null;
+ }
+
+ /** Whether {@code behavior} is the standard Map read selected by {@code selector}. */
+ static boolean isStandardIndexedBehavior(String selector, Object behavior) {
+  return "at".equals(selector)
+          && behavior instanceof ProtosClosureValue closure
+          && closure.nativeBodyOrNullForRuntime() == STANDARD_AT_BODY;
  }
 
  private static boolean isCanonicalMapHome(
@@ -341,6 +353,100 @@ public final class ProtosStandardMapProtocol {
    Object[] arguments = frame.getArguments();
    return construct(ProtosFrameArguments.currentReceiver(arguments),
            ProtosFrameArguments.preludeOrNull(arguments), argumentCount(arguments));
+  }
+ }
+
+ /**
+  * The entry of a String or Integer key whose {@code hash} and {@code ==} are the standard ones,
+  * or null when the key is absent. No guest code runs, so no comparison scope is needed. Callers
+  * first establish {@link #isStandardKey}.
+  */
+ @GenerateUncached
+ @GenerateInline(false)
+ abstract static class GetEntryNode extends Node {
+  abstract ProtosMapValue.Entry execute(ProtosMapValue map, Object key);
+
+  @Specialization
+  static ProtosMapValue.Entry doString(ProtosMapValue map, ProtosStringValue key,
+          @Cached TruffleString.HashCodeNode hash,
+          @Cached TruffleString.EqualNode equal) {
+   ProtosMapValue.Candidates candidates = map.candidatesForRecordedHash(
+           ProtosNumericHashKey.ofLong(ProtosStandardHashSupport.stringHash(key, hash)));
+   for (int index = 0; index < candidates.size(); index++) {
+    ProtosMapValue.Entry entry = candidates.get(index);
+    if (entry.key() instanceof ProtosStringValue stored
+            && equal.execute(key.textForRuntime(), stored.textForRuntime(), ProtosStringValue.UTF_32)) {
+     return entry;
+    }
+   }
+   return null;
+  }
+
+  @Specialization
+  static ProtosMapValue.Entry doLong(ProtosMapValue map, long key) {
+   ProtosMapValue.Candidates candidates =
+           map.candidatesForRecordedHash(ProtosNumericHashKey.ofLong(key));
+   for (int index = 0; index < candidates.size(); index++) {
+    ProtosMapValue.Entry entry = candidates.get(index);
+    if (entry.key() instanceof Long stored
+            ? stored.longValue() == key
+            : ProtosRichCompareEqNode.standardEquals(key, entry.key())) {
+     return entry;
+    }
+   }
+   return null;
+  }
+ }
+
+ /** Whether {@link GetEntryNode} finds {@code key} exactly as its own hash and equality would. */
+ static boolean isStandardKey(
+         Object key, ProtosPrelude prelude,
+         ProtosBytecodeRootNode.StandardKeySelectionNode selection) {
+  return (key instanceof ProtosStringValue || key instanceof Long)
+          && selection.execute(ProtosStandardHashSupport.SELECTOR, key, prelude)
+          && selection.execute(ProtosRichCompareEqNode.SELECTOR, key, prelude);
+ }
+
+ /* Any other receiver, arity or key takes the structured protocol, which owns every Error. */
+ @GenerateNodeFactory
+ abstract static class ContainsKeyNode extends ProtosBuiltinKernelNode {
+  @Specialization
+  static Object doContainsKey(VirtualFrame frame, ProtosNativeClosureBody body,
+          @Cached ProtosBytecodeRootNode.StandardKeySelectionNode selection,
+          @Cached GetEntryNode getEntry,
+          @Cached ProtosBuiltinCallRootNode.StructuredCallNode structuredCall) {
+   Object[] arguments = frame.getArguments();
+   if (argumentCount(arguments) == 1
+           && ProtosFrameArguments.currentReceiver(arguments) instanceof ProtosMapValue map) {
+    Object key = argument(arguments, 0);
+    if (isStandardKey(key, ProtosFrameArguments.preludeOrNull(arguments), selection)) {
+     return getEntry.execute(map, key) != null;
+    }
+   }
+   return ProtosBuiltinCallRootNode.executeStructured(frame, structuredCall);
+  }
+ }
+
+ /* An absent key also takes the structured protocol, which invokes the fallback. */
+ @GenerateNodeFactory
+ abstract static class AtIfAbsentNode extends ProtosBuiltinKernelNode {
+  @Specialization
+  static Object doAtIfAbsent(VirtualFrame frame, ProtosNativeClosureBody body,
+          @Cached ProtosBytecodeRootNode.StandardKeySelectionNode selection,
+          @Cached GetEntryNode getEntry,
+          @Cached ProtosBuiltinCallRootNode.StructuredCallNode structuredCall) {
+   Object[] arguments = frame.getArguments();
+   if (argumentCount(arguments) == 2
+           && ProtosFrameArguments.currentReceiver(arguments) instanceof ProtosMapValue map) {
+    Object key = argument(arguments, 0);
+    if (isStandardKey(key, ProtosFrameArguments.preludeOrNull(arguments), selection)) {
+     ProtosMapValue.Entry entry = getEntry.execute(map, key);
+     if (entry != null) {
+      return entry.value();
+     }
+    }
+   }
+   return ProtosBuiltinCallRootNode.executeStructured(frame, structuredCall);
   }
  }
 

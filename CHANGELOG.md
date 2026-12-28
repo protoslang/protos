@@ -17,6 +17,12 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.30
+
+- Reading an existing String or Integer key of a `Map` with `map[key]`,
+  `containsKey` or `atIfAbsent` takes less time. The behavior does not change,
+  and keys with their own `hash` or `==` are still asked for them.
+
 ## 0.5.29
 
 - Creating an object by calling its prototype, as in `Object()`, `Map()` or
