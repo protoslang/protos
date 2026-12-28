@@ -647,12 +647,18 @@ does not perform member lookup on the source-level identifier. It evaluates the 
 ```text
 function invoke(receiver, arguments):
     if isBoundClosure(receiver):
-        return invokeClosureAsMethod(
+        // An extracted method is called as an ordinary Closure: it keeps its
+        // bound receiver and methodHome, and also any return home it captured.
+        activation = createActivation(
             closure = receiver.closure,
+            arguments = arguments,
             receiver = receiver.boundReceiver,
             methodHome = receiver.boundMethodHome,
-            arguments = arguments
+            establishReturnHome =
+                (receiver.closure.capturedReturnHome == null)
         )
+
+        return executeActivation(activation)
 
     if isClosure(receiver):
         activation = createActivation(
