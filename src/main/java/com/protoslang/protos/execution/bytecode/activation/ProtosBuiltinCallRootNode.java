@@ -131,12 +131,8 @@ final class ProtosBuiltinCallRootNode extends RootNode {
     @Override
     public Object execute(VirtualFrame frame) {
         Object[] arguments = frame.getArguments();
-        ProtosClosureValue closure;
-        if (arguments.length == PUBLISHED_ENTRY_LENGTH) {
-            // Host entry without a caller: (activation, closure).
-            closure = (ProtosClosureValue) arguments[1];
-        } else {
-            closure = ProtosFrameArguments.compactClosure(arguments);
+        ProtosClosureValue closure = invokedClosure(arguments);
+        if (arguments.length != PUBLISHED_ENTRY_LENGTH) {
             if (mayBeCanonicalArithmetic
                     && !ProtosFrameArguments.isFunctionCall(arguments)
                     && ProtosStandardIntegerProtocol.isCanonicalArithmetic(closure)) {
@@ -160,6 +156,13 @@ final class ProtosBuiltinCallRootNode extends RootNode {
         }
         closeOwnedHome(arguments);
         return result;
+    }
+
+    private static ProtosClosureValue invokedClosure(Object[] arguments) {
+        // Host entry without a caller: (activation, closure).
+        return arguments.length == PUBLISHED_ENTRY_LENGTH
+                ? (ProtosClosureValue) arguments[1]
+                : ProtosFrameArguments.compactClosure(arguments);
     }
 
     /** A proven native numeric body needs only its B5 operands and owning Core. */
@@ -191,9 +194,7 @@ final class ProtosBuiltinCallRootNode extends RootNode {
         // The actual body of this invocation; the shared wrapper never retains one.
         ProtosNativeClosureBody body = closure.nativeBodyOrNullForRuntime();
 
-        if (declaration.kernelFactoryOrNull() != null
-                && (!mayBeStructured
-                        || !ProtosPreparedCalls.StructuredNativeInvocation.isStructuredBody(closure, body))) {
+        if (declaration.kernelFactoryOrNull() != null) {
             if (kernel == null) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
                 kernel = insert(initializeKernel());
@@ -222,6 +223,22 @@ final class ProtosBuiltinCallRootNode extends RootNode {
             return executeForContinuation(suspensionCapable, activation, supplied);
         }
         return executeNative(body, activation, supplied);
+    }
+
+    /**
+     * The structured protocol of the running builtin, for a kernel whose operands require guest
+     * calls. A pending result composes in the caller as any other pending callee result.
+     */
+    @InliningCutoff
+    static Object executeStructured(VirtualFrame frame, StructuredCallNode structuredCall) {
+        ProtosClosureValue closure = invokedClosure(frame.getArguments());
+        ProtosActivation activation = ProtosFrameArguments.activation(frame);
+        ProtosPreparedCalls.StructuredNativeInvocation structured =
+                Objects.requireNonNull(
+                        ProtosPreparedCalls.StructuredNativeInvocation.forBodyOrNull(closure, activation));
+        return structuredCall.execute(
+                ProtosTaskCPrimeEntryExecution.structuredDispatchTargetForEnteredContext(structured.declaration()),
+                new Object[] {activation, structured});
     }
 
     abstract static class StructuredCallNode extends Node {

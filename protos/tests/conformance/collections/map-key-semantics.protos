@@ -174,6 +174,77 @@ tests: [
                 (m.size() == 1)
         }
         Assertions.require(tool009LegacyCase() === true)
+    }),
+    Test("map reads warmed with text keys keep every key family", () => {
+        m: Map()
+        m["one"] = 1
+        m[1] = "integer"
+        m[2.0] = "float"
+        read: (map, key) => map[key]
+        has: (map, key) => map.containsKey(key)
+        other: (map, key) => map.atIfAbsent(key, () => "absent")
+        for(i, 0, 200) {
+            Assertions.require(read(m, "o" + "ne") == 1)
+            Assertions.require(has(m, "o" + "ne"))
+            Assertions.require(!has(m, "two"))
+            Assertions.require(other(m, "o" + "ne") == 1)
+        }
+        Assertions.require(read(m, 1) == "integer")
+        Assertions.require(read(m, 1.0) == "integer")
+        Assertions.require(read(m, 2) == "float")
+        Assertions.require(has(m, 2))
+        Assertions.require(!has(m, 3))
+        Assertions.require(!has(m, null))
+        Assertions.require(other(m, 3) == "absent")
+        Assertions.signals(Error, () => { read(m, "two") })
+        Assertions.signals(Error, () => { read(m, 3) })
+        Assertions.require(read(m, "one") == 1)
+    }),
+    Test("map reads warmed with text keys observe customized keys", () => {
+        text: "k"
+        source: {
+            hash: () => { text.hash() }
+            equals: (other) => { other == text }
+        }
+        view: source.alias("equals", "==")
+        custom: view {}
+        m: Map()
+        m[text] = 1
+        customized: Map()
+        customized[custom] = 2
+        read: (map, key) => map[key]
+        has: (map, key) => map.containsKey(key)
+        other: (map, key) => map.atIfAbsent(key, () => "absent")
+        for(i, 0, 200) {
+            Assertions.require(read(m, text) == 1)
+            Assertions.require(has(m, text))
+            Assertions.require(other(m, text) == 1)
+        }
+        // The query key selects the equality: the text never equals the stored custom key.
+        Assertions.require(read(m, custom) == 1)
+        Assertions.require(has(m, custom))
+        Assertions.require(other(m, custom) == 1)
+        Assertions.require(!has(customized, text))
+        Assertions.require(other(customized, text) == "absent")
+        Assertions.signals(Error, () => { read(customized, text) })
+    }),
+    Test("map reads warmed with text keys observe a redefined selection", () => {
+        plain: Map()
+        plain["k"] = 1
+        redefined: Map()
+        redefined["k"] = 1
+        redefined.at: (key) => { "at " + key }
+        redefined.containsKey: (key) => { "has " + key }
+        read: (map, key) => map[key]
+        has: (map, key) => map.containsKey(key)
+        for(i, 0, 200) {
+            Assertions.require(read(plain, "k") == 1)
+            Assertions.require(has(plain, "k"))
+        }
+        Assertions.require(read(redefined, "k") == "at k")
+        Assertions.require(has(redefined, "k") == "has k")
+        plain.at: (key) => { "late " + key }
+        Assertions.require(read(plain, "k") == "late k")
     })
 ]
 tests.freeze()
