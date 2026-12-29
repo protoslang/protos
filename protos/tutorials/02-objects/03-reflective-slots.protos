@@ -59,3 +59,19 @@ print(base.color)                               // red
 frozen: { size: 1 }
 frozen.freeze()
 print(Error.handle(() => { frozen.updateSlot("size", 2); "updated" }, (error) => { "frozen object rejected update" }))
+
+// Intrinsically immutable values do not undergo structural transitions.
+// Both messages signal even though the receiver cannot be changed.
+for(value in ["name", true, false, null]) {
+    print(Error.handle(() => { value.close(); "closed" }, (error) => { "value rejected close" }))
+    print(Error.handle(() => { value.freeze(); "frozen" }, (error) => { "value rejected freeze" }))
+}
+
+// Delegating to a value creates an ordinary child with its own local slots.
+named: ("name") { label: "open" }
+print(named.close() === named)                  // true
+named.label = "closed"
+print(named.label)                              // closed
+print(named.freeze() === named)                 // true
+print(named.freeze() === named)                 // true
+print(Error.handle(() => { named.label = "changed"; "updated" }, (error) => { "child is frozen" }))

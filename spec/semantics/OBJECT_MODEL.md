@@ -600,18 +600,13 @@ protocol defined by `io/IO_CORE.md`, whose standard operation returns a
 contract applies; inheriting `Object.close()` alone does not grant resource
 lifecycle semantics.
 
-Semantic value immutability is distinct from the open/closed/frozen structural
-state of ordinary objects. A Number value of any family (`SmallInteger`,
-`BigInteger`, `Float`, `Fraction`, or `Complex`) is immutable by its value
-semantics, but it is not an ordinary object in the FROZEN state. When a Number
-value is the receiver, the structural `Object.close()` and `Object.freeze()`
-behaviors signal an error and produce no normal result, exactly as
-`removeSlot(name)` and the other structural mutators do for that receiver.
-Repeated attempts signal again; the idempotent results above apply only to
-ordinary objects. This rule is independent of the physical representation of
-the Number value. An ordinary object whose delegation chain reaches a Number
-value remains an ordinary object, and `close()` and `freeze()` apply to it
-under the ordinary state-transition rules above.
+Semantic value immutability is distinct from the open/closed/frozen structural state of ordinary objects. The Core v0.1 values with value identity — Number values of every numeric family (`SmallInteger`, `BigInteger`, `Float`, `Fraction`, and `Complex`), String values, the canonical Boolean values `true` and `false`, and canonical `null` — are immutable by their value semantics; they are not ordinary objects in the FROZEN state.
+
+When the original receiver is one of these values, the standard structural `Object.close()` and `Object.freeze()` behaviors signal an `Error` and produce no normal result. Repeated attempts signal again. This rule depends on the receiver’s semantic value category, not its physical representation.
+
+An ordinary object whose delegation chain reaches one of these values remains an ordinary object. When lookup selects the standard structural behavior, `close()` and `freeze()` apply to that ordinary receiver under the existing state-transition and result rules. Delegation does not transfer the parent value’s semantic category or structural restrictions to the child.
+
+These receiver-domain rules do not change ordinary message lookup or overriding. They govern the standard structural behaviors, not an independently defined behavior with the same selector.
 
 ```js
 dog.removeSlot("age")

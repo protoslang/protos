@@ -43,6 +43,7 @@ instead.
 | Create and modify slots | `basics/slots.protos` |
 | Create an object | `objects/object-literal.protos` |
 | Delegate behavior | `objects/delegation.protos` |
+| Distinguish structural close/freeze from immutable values and freeze a value's ordinary child | [`objects/structural-state.protos`](objects/structural-state.protos) |
 | Override delegated behavior | `objects/overriding.protos` |
 | Use `this` | `objects/this.protos` |
 | Create a closure | `closures/basic.protos` |

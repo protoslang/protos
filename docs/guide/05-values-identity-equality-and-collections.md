@@ -778,7 +778,9 @@ contents agree; customizable `==` remains a separate protocol.
 `closed` does not mean `frozen`: existing Array elements, Bytes octets, Map
 values and Vector/Matrix cells can still be replaced on closed receivers.
 String's intrinsic immutability is a value-family rule, distinct from freezing
-an ordinary object. Likewise, a frozen argument/rest Array rejects element
+an ordinary object; its structural operations follow the
+[receiver contracts](02-objects-delegation-and-composition.md#structural-api-reference).
+Likewise, a frozen argument/rest Array rejects element
 replacement; fixed Array length alone does not make its elements immutable.
 
 ### Collection-like values outside the common inventory

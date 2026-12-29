@@ -246,6 +246,7 @@ reflection/close.protos	suite-native	-
 reflection/create-and-update-slot.protos	suite-native	-
 reflection/freeze.protos	suite-native	-
 reflection/has-slot.protos	suite-native	-
+reflection/immutable-structural-receivers.protos	suite-native	-
 reflection/parent.protos	suite-native	-
 reflection/remove-slot.protos	suite-native	-
 reflection/slot-names.protos	suite-native	-
