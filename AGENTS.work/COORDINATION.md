@@ -155,6 +155,13 @@ explicit Priority for a top-level item, or an inherited Priority through the
 nearest open native ancestor for a child. Never copy an inherited `priority:*`
 label onto a child merely to make the invariant pass.
 
+`EFFECTIVE_PRIORITY=INTENTIONALLY_UNSET` is therefore valid only for the other
+statuses. A formal Issue whose Priority the owner has not chosen and that inherits
+none MUST be created as `status:ready`, or another accurate status that does not
+require Priority. Before moving it to `status:in-progress` or
+`status:needs-decision`, ask the owner for its Priority and apply that label
+first. Never choose a Priority to make the synchronization pass.
+
 When a parent workstream advances to a new formal child phase, create and verify
 the child hierarchy before treating the phase transition as complete. If that
 child immediately exposes a substantive Dxxx/PLATxxx decision, leave the child
@@ -715,8 +722,9 @@ pending Issue update.
 <!-- GITHUB005 ISSUE-OWNED-PROJECT-PRIORITY -->
 ##### Issue-owned priority and derived GitHub Project projection
 
-Priority is optional explicit Issue-owned scheduling metadata. An Issue may carry
-at most one of:
+Priority is explicit Issue-owned scheduling metadata. It is optional except for
+formal Issues in `status:in-progress` or `status:needs-decision`, which require an
+explicit or inherited one under GITHUB015. An Issue may carry at most one of:
 
 - `priority:p0` — immediate/critical; exceptional;
 - `priority:p1` — next/high priority;
