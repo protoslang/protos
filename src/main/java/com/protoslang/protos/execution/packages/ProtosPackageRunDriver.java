@@ -901,7 +901,6 @@ public final class ProtosPackageRunDriver {
                     networkGrant,
                     resolverGrant,
                     entropyGrant, clockGrant, executionGrant, timingGrant,
-                    true,
                     "package application Process failed",
                     stages::applicationProcessHosted,
                     runtimeHost, applicationStart, association, applicationTerminal);

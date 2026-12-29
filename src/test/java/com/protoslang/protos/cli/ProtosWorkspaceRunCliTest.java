@@ -1044,6 +1044,37 @@ final class ProtosWorkspaceRunCliTest {
         assertFalse(hostText.contains("Internal error"), hostText);
     }
 
+    /** BUG080: the run waits for an Actor that is still initializing before it closes its host. */
+    @Test
+    void programThatEndsWhileAnActorInitializesEndsNormally() throws Exception {
+        Path project = materializeProject();
+        Files.writeString(
+                project.resolve("Main/module.protos"),
+                """
+                Actor.spawn("./Worker.protos", "long")
+                quick: Actor.spawn("./Worker.protos", "quick")
+                writer: TextWriter(process.stdout(), process.stdoutEncoding())
+                writer.writeLine(quick.request("x").value()).value()
+                null
+                """);
+        Files.writeString(
+                project.resolve("Main/Worker.protos"),
+                """
+                quick: () => { { x: () => "answered" } }
+                long: () => {
+                    n: 0
+                    while(n < 3000000) { n = n + 1 }
+                    { x: () => "answered" }
+                }
+                """);
+
+        Result result = runWorkspace(project, "Main");
+
+        assertEquals(0, result.code(), result.stderr());
+        assertEquals("answered\n", result.stdout());
+        assertEquals("", result.stderr());
+    }
+
     @Test
     void exportedModuleServicePreservesArgumentsAndTerminatesNormally()
             throws Exception {
