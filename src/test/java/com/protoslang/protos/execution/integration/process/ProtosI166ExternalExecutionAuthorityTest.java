@@ -138,6 +138,37 @@ final class ProtosI166ExternalExecutionAuthorityTest {
     }
 
     @Test
+    void objectsThatOnlyDelegateToAChildOrAnEndpointAreNotReceivers(@TempDir Path directory)
+            throws IOException {
+        ProtosI166ExternalExecutionLaunchTest.assumeProgram("/bin/cat");
+        try (ProtosStandaloneHostedSession session = open(directory, """
+                signals: (body) => {
+                    Error.handle(() => { body(); false }, (error) => { error.parent() === Error })
+                }
+                probe: () => {
+                    child: execution.start("/bin/cat", [], Map(), null).value()
+                    derived: child {}
+                    stdin: child.stdin()
+                    stdout: child.stdout()
+                    input: stdin {}
+                    output: stdout {}
+                    rejected: signals(() => { derived.wait() }) &&
+                            signals(() => { derived.terminate() }) &&
+                            signals(() => { derived.endGroup() }) &&
+                            signals(() => { input.write(Encoding.UTF8.encode("x")) }) &&
+                            signals(() => { input.close() }) &&
+                            signals(() => { output.read(1) }) &&
+                            signals(() => { output.close() })
+                    child.stdin().close().value()
+                    ended: child.stdout().read(1).value() === null
+                    rejected && ended && child.wait().value().exited()
+                }
+                """, EntropyGrant.NONE, ClockGrant.NONE, ExecutionGrant.HOST_EXECUTION)) {
+            assertSame(Boolean.TRUE, ProtosI166ExternalExecutionLaunchTest.invoke(session, "probe"));
+        }
+    }
+
+    @Test
     void processTerminationReclaimsLiveChildrenBeforeContextClose(@TempDir Path directory)
             throws IOException {
         ProtosI166ExternalExecutionLaunchTest.assumeProgram("/bin/sleep");

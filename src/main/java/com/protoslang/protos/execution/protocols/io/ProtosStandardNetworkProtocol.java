@@ -29,6 +29,7 @@ import com.protoslang.protos.runtime.ProtosNullValue;
 import com.protoslang.protos.runtime.ProtosNumericValueSupport;
 import com.protoslang.protos.runtime.ProtosObjectValue;
 import com.protoslang.protos.runtime.ProtosPrelude;
+import com.protoslang.protos.runtime.ProtosSignalException;
 import com.protoslang.protos.runtime.io.ProtosTcpConnectionValue;
 import com.protoslang.protos.runtime.io.ProtosTcpListenerFlow;
 import com.protoslang.protos.runtime.io.ProtosTcpListenerValue;
@@ -79,8 +80,9 @@ public final class ProtosStandardNetworkProtocol {
      * <p>The bridge is a bootstrap-local lexical anchor of the source-backed {@code listenTcp},
      * never a Prelude binding, module member or Network slot. Its single internal operation
      * {@code listen(receiver, request)} applies the complete listen admission to the explicit
-     * authority receiver; a {@code null} request denotes an inadmissible call and answers a failed
-     * Future of InvalidIOArgument without backend effects.
+     * authority receiver and signals an ordinary Error for any other receiver. A {@code null}
+     * request denotes an inadmissible call and answers a failed Future of InvalidIOArgument without
+     * backend effects.
      */
     public static ProtosObjectValue createListenBridge() {
         ProtosObjectValue bridge = new ProtosObjectValue(ProtosObjectValue.rootObject());
@@ -104,9 +106,11 @@ public final class ProtosStandardNetworkProtocol {
         ProtosPrelude prelude = activation.prelude().orElseThrow();
         ProtosObjectValue prototype = prelude.networkPrototype();
 
-        if (supplied.size() != 1
-                || !(activation.receiver() instanceof ProtosNetworkCapabilityValue network)
+        if (!(activation.receiver() instanceof ProtosNetworkCapabilityValue network)
                 || network.representedDelegationParent(prelude) != prototype) {
+            throw invalidReceiver(activation);
+        }
+        if (supplied.size() != 1) {
             return failedFuture(
                     activation, ProtosCoreErrors.StandardError.INVALID_I_O_ARGUMENT);
         }
@@ -164,6 +168,11 @@ public final class ProtosStandardNetworkProtocol {
         return flow.connect(activation, endpoint, hostEndpoint);
     }
 
+    /** An object that only delegates to a Network is no receiver of its operations. */
+    private static ProtosSignalException invalidReceiver(ProtosActivation activation) {
+        return new ProtosSignalException(ProtosCoreErrors.newError(activation));
+    }
+
     private record ListenRequestSlots(
             Object ipVersion,
             Object address,
@@ -187,8 +196,10 @@ public final class ProtosStandardNetworkProtocol {
         ProtosPrelude prelude = activation.prelude().orElseThrow();
         ProtosObjectValue prototype = prelude.networkPrototype();
         if (!(receiverCandidate instanceof ProtosNetworkCapabilityValue network)
-                || network.representedDelegationParent(prelude) != prototype
-                || !(requestCandidate instanceof ProtosObjectValue request)) {
+                || network.representedDelegationParent(prelude) != prototype) {
+            throw invalidReceiver(activation);
+        }
+        if (!(requestCandidate instanceof ProtosObjectValue request)) {
             return failedFuture(activation, ProtosCoreErrors.StandardError.INVALID_I_O_ARGUMENT);
         }
 

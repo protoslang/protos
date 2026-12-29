@@ -77,7 +77,6 @@ public final class ProtosExternalExecutionHostFacility {
     public static ProtosObjectValue createBridge() {
         ProtosObjectValue bridge = new ProtosObjectValue(ProtosObjectValue.rootObject());
 
-        operation(bridge, "failed", ProtosBuiltinDeclaration.EXTERNAL_EXECUTION_HOST_FACILITY_FAILED, 1, ProtosHttpAsyncFacility::failed);
         operation(bridge, "start", ProtosBuiltinDeclaration.EXTERNAL_EXECUTION_HOST_FACILITY_START, 5, (a, s) -> start(a, s, false));
         operation(bridge, "startGroup", ProtosBuiltinDeclaration.EXTERNAL_EXECUTION_HOST_FACILITY_START_GROUP, 5, (a, s) -> start(a, s, true));
         operation(bridge, "childStdin", ProtosBuiltinDeclaration.EXTERNAL_EXECUTION_HOST_FACILITY_CHILD_STDIN, 1, (a, s) -> endpoint(a, s, ProtosExternalChildValue.Stream.STDIN));
@@ -517,7 +516,7 @@ public final class ProtosExternalExecutionHostFacility {
             ProtosActivation activation, List<?> supplied, boolean ownGroup) {
         ProtosExternalExecutionCapabilityValue grant = grantedOrNull(activation, supplied.get(0));
         if (grant == null) {
-            return failedFuture(activation, ProtosCoreErrors.StandardError.INVALID_I_O_ARGUMENT);
+            throw invalidReceiver(activation);
         }
         LaunchRequest request =
                 snapshot(
@@ -704,7 +703,7 @@ public final class ProtosExternalExecutionHostFacility {
             ProtosActivation activation, List<?> supplied, ProtosExternalChildValue.Stream stream) {
         ProtosExternalChildValue child = childOrNull(activation, supplied.get(0));
         if (child == null) {
-            throw new ProtosSignalException(ProtosCoreErrors.newError(activation));
+            throw invalidReceiver(activation);
         }
         return child.endpointForRuntime(activation, stream);
     }
@@ -712,7 +711,7 @@ public final class ProtosExternalExecutionHostFacility {
     private static Object childWait(ProtosActivation activation, List<?> supplied) {
         ProtosExternalChildValue child = childOrNull(activation, supplied.get(0));
         if (child == null) {
-            return failedFuture(activation, ProtosCoreErrors.StandardError.INVALID_I_O_ARGUMENT);
+            throw invalidReceiver(activation);
         }
         if (!child.guestOperableForRuntime()) {
             return failedFuture(activation, ProtosCoreErrors.StandardError.I_O_LIFECYCLE_ERROR);
@@ -753,7 +752,7 @@ public final class ProtosExternalExecutionHostFacility {
     private static Object childTerminate(ProtosActivation activation, List<?> supplied) {
         ProtosExternalChildValue child = childOrNull(activation, supplied.get(0));
         if (child == null) {
-            return failedFuture(activation, ProtosCoreErrors.StandardError.INVALID_I_O_ARGUMENT);
+            throw invalidReceiver(activation);
         }
         if (!child.guestOperableForRuntime()) {
             return failedFuture(activation, ProtosCoreErrors.StandardError.I_O_LIFECYCLE_ERROR);
@@ -791,7 +790,10 @@ public final class ProtosExternalExecutionHostFacility {
      */
     private static Object childEndGroup(ProtosActivation activation, List<?> supplied) {
         ProtosExternalChildValue child = childOrNull(activation, supplied.get(0));
-        if (child == null || !child.nativeChildForRuntime().leadsGroup()) {
+        if (child == null) {
+            throw invalidReceiver(activation);
+        }
+        if (!child.nativeChildForRuntime().leadsGroup()) {
             return failedFuture(activation, ProtosCoreErrors.StandardError.INVALID_I_O_ARGUMENT);
         }
         if (!child.guestOperableForRuntime()) {
@@ -829,7 +831,7 @@ public final class ProtosExternalExecutionHostFacility {
     private static Object endpointRead(ProtosActivation activation, List<?> supplied) {
         ProtosExternalChildValue.Endpoint endpoint = endpointOrNull(activation, supplied.get(0));
         if (endpoint == null || !endpoint.readableForRuntime()) {
-            return failedFuture(activation, ProtosCoreErrors.StandardError.INVALID_I_O_ARGUMENT);
+            throw invalidReceiver(activation);
         }
         if (!endpoint.childForRuntime().guestOperableForRuntime()) {
             return failedFuture(activation, ProtosCoreErrors.StandardError.I_O_LIFECYCLE_ERROR);
@@ -840,7 +842,7 @@ public final class ProtosExternalExecutionHostFacility {
     private static Object endpointWrite(ProtosActivation activation, List<?> supplied) {
         ProtosExternalChildValue.Endpoint endpoint = endpointOrNull(activation, supplied.get(0));
         if (endpoint == null || endpoint.readableForRuntime()) {
-            return failedFuture(activation, ProtosCoreErrors.StandardError.INVALID_I_O_ARGUMENT);
+            throw invalidReceiver(activation);
         }
         if (!endpoint.childForRuntime().guestOperableForRuntime()) {
             return failedFuture(activation, ProtosCoreErrors.StandardError.I_O_LIFECYCLE_ERROR);
@@ -851,7 +853,7 @@ public final class ProtosExternalExecutionHostFacility {
     private static Object endpointClose(ProtosActivation activation, List<?> supplied) {
         ProtosExternalChildValue.Endpoint endpoint = endpointOrNull(activation, supplied.get(0));
         if (endpoint == null) {
-            return failedFuture(activation, ProtosCoreErrors.StandardError.INVALID_I_O_ARGUMENT);
+            throw invalidReceiver(activation);
         }
         if (!endpoint.childForRuntime().guestOperableForRuntime()) {
             return failedFuture(activation, ProtosCoreErrors.StandardError.I_O_LIFECYCLE_ERROR);
@@ -951,6 +953,14 @@ public final class ProtosExternalExecutionHostFacility {
             }
         }
         return text;
+    }
+
+    /**
+     * An object that only delegates to a grant, a child or an endpoint is no receiver of its
+     * operations, and neither is a value of another Process or Actor domain.
+     */
+    private static ProtosSignalException invalidReceiver(ProtosActivation activation) {
+        return new ProtosSignalException(ProtosCoreErrors.newError(activation));
     }
 
     private static ProtosExternalExecutionCapabilityValue grantedOrNull(

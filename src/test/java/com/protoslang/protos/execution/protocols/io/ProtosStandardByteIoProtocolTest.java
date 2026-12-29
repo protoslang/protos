@@ -34,6 +34,18 @@ class ProtosStandardByteIoProtocolTest {
         var fr=(ProtosFutureValue)ProtosInvocation.invokeMessage(r,"read",List.of(i(0)),a);var fw=(ProtosFutureValue)ProtosInvocation.invokeMessage(r,"write",List.of(i(1)),a);
         assertEquals(ProtosFutureValue.State.FAILED,fr.state());assertEquals(ProtosFutureValue.State.FAILED,fw.state());
     }
+    @Test void delegatingReceiverSignalsErrorWithoutBackendEffect()throws Exception{
+        var p=core();var a=p.newModuleActivation();var bp=new ProtosObjectValue(ProtosObjectValue.rootObject());ProtosStandardBytesProtocol.install(bp);var r=new ProtosObjectValue(ProtosObjectValue.rootObject());
+        ProtosStandardByteIoProtocol.install(r,bp,a,new BackendAdapter(){
+            public ProtosByteIoFlow.Cancellation read(int n,ProtosByteIoFlow.ReadCompletion c){return fail("read reached the backend");}
+            public ProtosByteIoFlow.Cancellation write(byte[] b,ProtosByteIoFlow.WriteCompletion c){return fail("write reached the backend");}
+        });
+        var child=new ProtosObjectValue(r);
+        for(String selector:List.of("read","write"))for(List<Object> arguments:List.of(List.<Object>of(i(1)),List.<Object>of())){
+            var signal=assertThrows(ProtosSignalException.class,()->ProtosInvocation.invokeMessage(child,selector,arguments,a));
+            assertSame(p.errorPrototype(),signal.error().parent().orElseThrow());
+        }
+    }
     @Test void writeSnapshotsAndSerializesAndResolvesReceiver()throws Exception{
         var p=core();var a=p.newModuleActivation();var bp=new ProtosObjectValue(ProtosObjectValue.rootObject());ProtosStandardBytesProtocol.install(bp);var r=new ProtosObjectValue(ProtosObjectValue.rootObject());
         var payloads=new ArrayList<byte[]>();var completions=new ArrayDeque<ProtosByteIoFlow.WriteCompletion>();

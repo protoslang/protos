@@ -273,11 +273,11 @@ class ProtosStandardFilesystemProtocolTest {
     void ordinaryDelegatingObjectCannotUseTheCapabilityFlow() throws Exception {
         Fixture x = fixture();
         ProtosObjectValue child = new ProtosObjectValue(x.filesystem);
-        ProtosFutureValue future =
-                (ProtosFutureValue)
+        assertInvalidReceiver(
+                x,
+                () ->
                         ProtosInvocation.invokeMessage(
-                                child, "open", List.of(path(x.prelude, "a")), x.activation);
-        assertInvalid(x, future);
+                                child, "open", List.of(path(x.prelude, "a")), x.activation));
         assertTrue(x.backend.invocations.isEmpty());
     }
 
@@ -294,14 +294,14 @@ class ProtosStandardFilesystemProtocolTest {
                         new ProtosObjectValue(x.filesystem),
                         new ProtosFilesystemValue());
         for (Object receiver : nonCapabilities) {
-            ProtosFutureValue future =
-                    (ProtosFutureValue)
+            assertInvalidReceiver(
+                    x,
+                    () ->
                             ProtosInvocation.invokeMessage(
                                     bridge,
                                     "open",
                                     List.of(receiver, path(x.prelude, "a"), options),
-                                    x.activation);
-            assertInvalid(x, future);
+                                    x.activation));
         }
         assertInvalid(
                 x,
@@ -963,6 +963,12 @@ class ProtosStandardFilesystemProtocolTest {
         assertSame(
                 x.prelude.bindings().readLocalSlot("IOError").orElseThrow(),
                 future.failedError().orElseThrow().parent().orElseThrow());
+    }
+
+    private static void assertInvalidReceiver(
+            Fixture x, org.junit.jupiter.api.function.Executable invocation) {
+        ProtosSignalException signal = assertThrows(ProtosSignalException.class, invocation);
+        assertSame(x.prelude.errorPrototype(), signal.error().parent().orElseThrow());
     }
 
     private static void assertInvalid(Fixture x, ProtosFutureValue future) {

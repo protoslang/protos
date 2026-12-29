@@ -459,24 +459,24 @@ final class ProtosEmbeddedNetworkTest {
                     new String[] {
                         "omitVersion", "omitAddress", "omitPort", "omitAll", "nullVersion",
                         "badVersion", "wrongVersionAddress", "portZero", "portNegative",
-                        "portTooLarge", "portString", "portFloat", "addressString",
-                        "delegatingChild"
+                        "portTooLarge", "portString", "portFloat", "addressString"
                     }) {
                 assertEquals(-1, probe.execute(name).asInt(), name + " is InvalidIOArgument");
             }
             for (String name : new String[] {"unknownLabel", "collision"}) {
                 assertEquals(-2, probe.execute(name).asInt(), name + " is a D237 Error");
             }
+            assertEquals(-2, probe.execute("delegatingChild").asInt(), "an invalid receiver is an Error");
             assertTrue(member(context, "distinctFailedFutures").execute().asBoolean());
             assertNull(custody.pollerForTesting(), "no backend I/O for rejected listens");
             assertEquals(402, member(context, "shadowedListen").execute().asInt());
             assertNull(custody.pollerForTesting(), "a shadowing Closure performs no I/O");
 
             // Extraction (D013) keeps the authorized receiver: association, binding and
-            // authority are distinguished by outcome (-2 D237 Error, -1 InvalidIOArgument).
+            // authority are distinguished by outcome (-2 ordinary Error, -1 InvalidIOArgument).
             assertEquals(-2, probe.execute("extractedUnknownLabel").asInt(), "association Error");
             assertEquals(-1, probe.execute("extractedOmission").asInt(), "omission is a value failure");
-            assertEquals(-1, probe.execute("extractedFromChild").asInt(), "a child receiver has no authority");
+            assertEquals(-2, probe.execute("extractedFromChild").asInt(), "a child receiver has no authority");
             assertNull(custody.pollerForTesting(), "rejected extracted listens perform no I/O");
             assertTrue(probe.execute("extracted").asInt() > 0, "Object.call keeps the bound Network");
             assertTrue(probe.execute("extractedDirect").asInt() > 0, "direct call keeps the bound Network");

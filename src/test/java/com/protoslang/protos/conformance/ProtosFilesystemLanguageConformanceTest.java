@@ -94,6 +94,21 @@ final class ProtosFilesystemLanguageConformanceTest {
     }
 
     @Test
+    void objectsThatOnlyDelegateToAFilesystemOrAFileAreNotReceivers() throws Exception {
+        Path source = Files.writeString(
+                authorityRoot.resolve("source"), "keep", StandardCharsets.UTF_8);
+
+        CliResult result = runCli(
+                "--allow-filesystem=" + authorityRoot.toRealPath(),
+                CASE_ROOT.resolve("delegating-receivers.protos").toAbsolutePath().toString());
+
+        assertEquals(0, result.code(), result.stderr());
+        assertEquals("true\ntrue\ntrue\n", result.stdout());
+        assertEquals("keep", Files.readString(source, StandardCharsets.UTF_8));
+        assertTrue(Files.notExists(authorityRoot.resolve("target"), LinkOption.NOFOLLOW_LINKS));
+    }
+
+    @Test
     void distinctNamespaceInvocationsProduceFreshFutureIdentitiesFromProtos() throws Exception {
         Path first = Files.writeString(
                 authorityRoot.resolve("first"), "1", StandardCharsets.UTF_8);

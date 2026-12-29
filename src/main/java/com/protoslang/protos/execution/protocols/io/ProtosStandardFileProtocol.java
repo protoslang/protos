@@ -23,6 +23,7 @@ import com.protoslang.protos.runtime.ProtosFileFlow;
 import com.protoslang.protos.runtime.io.ProtosFileValue;
 import com.protoslang.protos.runtime.ProtosFutureValue;
 import com.protoslang.protos.runtime.ProtosObjectValue;
+import com.protoslang.protos.runtime.ProtosSignalException;
 import java.util.Objects;
 
 /**
@@ -56,95 +57,122 @@ public final class ProtosStandardFileProtocol {
                     "read",
                     ProtosClosureValue.nativeClosure(
                             ProtosBuiltinDeclaration.STANDARD_FILE_PROTOCOL_READ,
-                            (activation, arguments) ->
-                                    arguments.size() == 1 && activation.receiver() == file
-                                            ? flow.read(activation, arguments.get(0))
-                                            : invalid(activation)));
+                            (activation, arguments) -> {
+                                requireReceiver(activation, file);
+                                return arguments.size() == 1
+                                        ? flow.read(activation, arguments.get(0))
+                                        : invalid(activation);
+                            }));
         }
         if (capabilities.writable()) {
             file.createLocalSlot(
                     "write",
                     ProtosClosureValue.nativeClosure(
                             ProtosBuiltinDeclaration.STANDARD_FILE_PROTOCOL_WRITE,
-                            (activation, arguments) ->
-                                    arguments.size() == 1 && activation.receiver() == file
-                                            ? flow.write(activation, arguments.get(0))
-                                            : invalid(activation)));
+                            (activation, arguments) -> {
+                                requireReceiver(activation, file);
+                                return arguments.size() == 1
+                                        ? flow.write(activation, arguments.get(0))
+                                        : invalid(activation);
+                            }));
         }
         if (capabilities.seekable()) {
             file.createLocalSlot(
                     "position",
                     ProtosClosureValue.nativeClosure(
                             ProtosBuiltinDeclaration.STANDARD_FILE_PROTOCOL_POSITION,
-                            (activation, arguments) ->
-                                    arguments.isEmpty() && activation.receiver() == file
-                                            ? flow.position(activation)
-                                            : invalid(activation)));
+                            (activation, arguments) -> {
+                                requireReceiver(activation, file);
+                                return arguments.isEmpty()
+                                        ? flow.position(activation)
+                                        : invalid(activation);
+                            }));
             file.createLocalSlot(
                     "seek",
                     ProtosClosureValue.nativeClosure(
                             ProtosBuiltinDeclaration.STANDARD_FILE_PROTOCOL_SEEK,
-                            (activation, arguments) ->
-                                    arguments.size() == 1 && activation.receiver() == file
-                                            ? flow.seek(activation, arguments.get(0))
-                                            : invalid(activation)));
+                            (activation, arguments) -> {
+                                requireReceiver(activation, file);
+                                return arguments.size() == 1
+                                        ? flow.seek(activation, arguments.get(0))
+                                        : invalid(activation);
+                            }));
             file.createLocalSlot(
                     "seekBy",
                     ProtosClosureValue.nativeClosure(
                             ProtosBuiltinDeclaration.STANDARD_FILE_PROTOCOL_SEEK_BY,
-                            (activation, arguments) ->
-                                    arguments.size() == 1 && activation.receiver() == file
-                                            ? flow.seekBy(activation, arguments.get(0))
-                                            : invalid(activation)));
+                            (activation, arguments) -> {
+                                requireReceiver(activation, file);
+                                return arguments.size() == 1
+                                        ? flow.seekBy(activation, arguments.get(0))
+                                        : invalid(activation);
+                            }));
             file.createLocalSlot(
                     "seekToEnd",
                     ProtosClosureValue.nativeClosure(
                             ProtosBuiltinDeclaration.STANDARD_FILE_PROTOCOL_SEEK_TO_END,
-                            (activation, arguments) ->
-                                    arguments.isEmpty() && activation.receiver() == file
-                                            ? flow.seekToEnd(activation)
-                                            : invalid(activation)));
+                            (activation, arguments) -> {
+                                requireReceiver(activation, file);
+                                return arguments.isEmpty()
+                                        ? flow.seekToEnd(activation)
+                                        : invalid(activation);
+                            }));
         }
         if (capabilities.sized()) {
             file.createLocalSlot(
                     "size",
                     ProtosClosureValue.nativeClosure(
                             ProtosBuiltinDeclaration.STANDARD_FILE_PROTOCOL_SIZE,
-                            (activation, arguments) ->
-                                    arguments.isEmpty() && activation.receiver() == file
-                                            ? flow.size(activation)
-                                            : invalid(activation)));
+                            (activation, arguments) -> {
+                                requireReceiver(activation, file);
+                                return arguments.isEmpty()
+                                        ? flow.size(activation)
+                                        : invalid(activation);
+                            }));
         }
         if (capabilities.truncatable()) {
             file.createLocalSlot(
                     "truncate",
                     ProtosClosureValue.nativeClosure(
                             ProtosBuiltinDeclaration.STANDARD_FILE_PROTOCOL_TRUNCATE,
-                            (activation, arguments) ->
-                                    arguments.size() == 1 && activation.receiver() == file
-                                            ? flow.truncate(activation, arguments.get(0))
-                                            : invalid(activation)));
+                            (activation, arguments) -> {
+                                requireReceiver(activation, file);
+                                return arguments.size() == 1
+                                        ? flow.truncate(activation, arguments.get(0))
+                                        : invalid(activation);
+                            }));
         }
         if (capabilities.syncable()) {
             file.createLocalSlot(
                     "sync",
                     ProtosClosureValue.nativeClosure(
                             ProtosBuiltinDeclaration.STANDARD_FILE_PROTOCOL_SYNC,
-                            (activation, arguments) ->
-                                    arguments.isEmpty() && activation.receiver() == file
-                                            ? flow.sync(activation)
-                                            : invalid(activation)));
+                            (activation, arguments) -> {
+                                requireReceiver(activation, file);
+                                return arguments.isEmpty()
+                                        ? flow.sync(activation)
+                                        : invalid(activation);
+                            }));
         }
 
         file.createLocalSlot(
                 "close",
                 ProtosClosureValue.nativeClosure(
                         ProtosBuiltinDeclaration.STANDARD_FILE_PROTOCOL_CLOSE,
-                        (activation, arguments) ->
-                                arguments.isEmpty() && activation.receiver() == file
-                                        ? flow.close(activation)
-                                        : invalid(activation)));
+                        (activation, arguments) -> {
+                            requireReceiver(activation, file);
+                            return arguments.isEmpty()
+                                    ? flow.close(activation)
+                                    : invalid(activation);
+                        }));
         return file;
+    }
+
+    /** An object that only delegates to the File is no receiver of its operations. */
+    private static void requireReceiver(ProtosActivation activation, ProtosFileValue file) {
+        if (activation.receiver() != file) {
+            throw new ProtosSignalException(ProtosCoreErrors.newError(activation));
+        }
     }
 
     private static ProtosFutureValue invalid(ProtosActivation activation) {

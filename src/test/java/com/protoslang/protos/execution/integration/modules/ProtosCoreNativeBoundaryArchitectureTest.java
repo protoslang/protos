@@ -127,7 +127,8 @@ final class ProtosCoreNativeBoundaryArchitectureTest {
                     Map.entry("execution/facilities/ProtosEntropyHostFacility.java", 1),
                     Map.entry("execution/facilities/ProtosClockHostFacility.java", 1),
                     // I222, I233: private host path bridge; public locate and resolve are source.
-                    Map.entry("execution/facilities/ProtosHostPathsHostFacility.java", 2),
+                    // BUG081: private recognition of a valid receiver.
+                    Map.entry("execution/facilities/ProtosHostPathsHostFacility.java", 3),
                     // Private host Timing bridge; the public protocol is source-backed.
                     Map.entry("execution/facilities/ProtosTimingHostFacility.java", 1),
                     // I166: private host external-execution bridge, not a Core selector.

@@ -60,6 +60,11 @@ authority.
 A wrapper does not automatically inherit every capability of the object it
 wraps.
 
+An object that only delegates to a File, a Filesystem or another capability
+cannot use its operations. With `derived: file {}`, `derived.read(1)` signals an
+`Error` when it is invoked and returns no Future. Resolver and Timing are the
+exceptions: their Futures fail with `InvalidIOArgument`.
+
 I/O that may wait returns ordinary Futures and suspends only when ordinary Future
 operations such as `value()` are used.
 

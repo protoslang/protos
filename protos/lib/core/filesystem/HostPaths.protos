@@ -22,8 +22,13 @@
 // the host. Its locate answers the located Filesystem and the exact final name,
 // or null when the text denotes a directory without a final name. Its resolve
 // answers the absolute text with links resolved.
+//
+// An invalid receiver signals an Error before any Future exists (IO_CORE.md §2).
 _coreHostPathsLocateMethod: (text, followLink: false) => {
     hostPaths: this
+    if(!_coreHostPathsBridge.isHostPaths(hostPaths)) {
+        Error().signal()
+    }
     (() => {
         valid: String.recognizes(text) && ((followLink === true) || (followLink === false))
         if(valid) {
@@ -48,6 +53,9 @@ _coreHostPathsLocateMethod: (text, followLink: false) => {
 
 _coreHostPathsResolveMethod: (text) => {
     hostPaths: this
+    if(!_coreHostPathsBridge.isHostPaths(hostPaths)) {
+        Error().signal()
+    }
     (() => {
         valid: String.recognizes(text)
         if(valid) {

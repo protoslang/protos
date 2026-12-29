@@ -164,11 +164,13 @@ final class ProtosI166ExternalExecutionEmbeddingTest {
     void imitationsAreNotAuthority() {
         try (Context context = granted()) {
             assertTrue(run(context, """
+                    signals: (body) => {
+                        Error.handle(() => { body(); false }, (error) => { error.parent() === Error })
+                    }
                     forged: execution {}
-                    InvalidIOArgument.handle(() => {
-                        forged.start("/bin/echo", [], Map(), null).value()
-                        false
-                    }, (error) => { true })
+                    signals(() => { forged.start("/bin/echo", [], Map(), null) }) &&
+                        signals(() => { forged.start(1, [], Map(), null) }) &&
+                        signals(() => { forged.startGroup("/bin/echo", [], Map(), null) })
                     """).asBoolean());
         }
     }

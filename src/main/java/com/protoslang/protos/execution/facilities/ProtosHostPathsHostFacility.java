@@ -49,6 +49,14 @@ final class ProtosHostPathsHostFacility {
     static ProtosObjectValue createBridge() {
         ProtosObjectValue bridge = new ProtosObjectValue(ProtosObjectValue.rootObject());
         bridge.createLocalSlot(
+                "isHostPaths",
+                ProtosClosureValue.nativeClosure(
+                        ProtosBuiltinDeclaration.HOST_PATHS_HOST_FACILITY_IS_HOST_PATHS,
+                        (activation, supplied) ->
+                                supplied.size() == 1
+                                        && supplied.get(0) instanceof ProtosHostPathsValue hostPaths
+                                        && hostPaths.locatorForRuntime() != null));
+        bridge.createLocalSlot(
                 "locate",
                 ProtosClosureValue.nativeClosure(
                         ProtosBuiltinDeclaration.HOST_PATHS_HOST_FACILITY_LOCATE,

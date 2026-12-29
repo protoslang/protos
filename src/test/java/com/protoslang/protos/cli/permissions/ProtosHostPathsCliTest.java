@@ -196,6 +196,24 @@ final class ProtosHostPathsCliTest {
         assertTrue(Files.notExists(root.resolve("absent")));
     }
 
+    @Test
+    void anObjectThatOnlyDelegatesToTheCapabilityIsNotAReceiver() {
+        assertOutput(
+                "true\ntrue\ntrue\ntrue\n",
+                run(
+                        "-e",
+                        """
+                        signals: (body) => {
+                            Error.handle(() => { body(); false }, (error) => { error.parent() === Error })
+                        }
+                        derived: hostPaths {}
+                        print(signals(() => { derived.locate("/") }))
+                        print(signals(() => { derived.locate(1) }))
+                        print(signals(() => { derived.resolve("/") }))
+                        print(hostPaths.resolve("/").value() == "/")
+                        """));
+    }
+
     /** I233 / D322-C: the absolute text of each argument, or the category of the failure. */
     private static final String RESOLVE =
             """

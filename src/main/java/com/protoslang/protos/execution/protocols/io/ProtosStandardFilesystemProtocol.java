@@ -32,6 +32,7 @@ import com.protoslang.protos.runtime.ProtosObjectValue;
 import com.protoslang.protos.runtime.ProtosPathValue;
 import com.protoslang.protos.runtime.io.ProtosPathComponents;
 import com.protoslang.protos.runtime.ProtosPrelude;
+import com.protoslang.protos.runtime.ProtosSignalException;
 import com.protoslang.protos.runtime.ProtosStringValue;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -410,6 +411,7 @@ public final class ProtosStandardFilesystemProtocol {
      * {@code open(receiver, path, options)} admits only a genuine host-provisioned Filesystem
      * capability whose open flow was installed, and delegates to that capability's own flow, which
      * keeps its Actor-domain check and remains the single validator of the internal option tuple.
+     * Any other receiver signals an ordinary Error and produces no Future.
      * Knowing the bridge or copying the method therefore confers no Filesystem authority.
      */
     public static ProtosObjectValue createOpenBridge() {
@@ -419,14 +421,15 @@ public final class ProtosStandardFilesystemProtocol {
                 ProtosClosureValue.nativeClosure(
                         ProtosBuiltinDeclaration.STANDARD_FILESYSTEM_PROTOCOL_OPEN,
                         (activation, arguments) -> {
-                            if (activation.receiver() != bridge
-                                    || arguments.size() != 3
-                                    || !(arguments.get(0) instanceof ProtosFilesystemValue filesystem)) {
+                            if (activation.receiver() != bridge || arguments.size() != 3) {
                                 return invalid(activation);
                             }
-                            ProtosFilesystemOpenFlow openFlow = filesystem.openFlowForRuntime();
+                            ProtosFilesystemOpenFlow openFlow =
+                                    arguments.get(0) instanceof ProtosFilesystemValue filesystem
+                                            ? filesystem.openFlowForRuntime()
+                                            : null;
                             if (openFlow == null) {
-                                return invalid(activation);
+                                throw invalidReceiver(activation);
                             }
                             return openFlow.open(activation, arguments.get(1), arguments.get(2));
                         }));
@@ -799,7 +802,7 @@ public final class ProtosStandardFilesystemProtocol {
                 operation.declaration,
                 (activation, arguments) -> {
                     if (activation.receiver() != filesystem) {
-                        return invalid(activation);
+                        throw invalidReceiver(activation);
                     }
                     return switch (operation) {
                         case REPLACE ->
@@ -992,6 +995,11 @@ public final class ProtosStandardFilesystemProtocol {
                 ProtosCoreErrors.newOccurrence(
                         activation, ProtosCoreErrors.StandardError.I_O_ERROR));
         return future;
+    }
+
+    /** An object that only delegates to a Filesystem is no receiver of its operations. */
+    private static ProtosSignalException invalidReceiver(ProtosActivation activation) {
+        return new ProtosSignalException(ProtosCoreErrors.newError(activation));
     }
 
     private static ProtosFutureValue invalid(ProtosActivation activation) {

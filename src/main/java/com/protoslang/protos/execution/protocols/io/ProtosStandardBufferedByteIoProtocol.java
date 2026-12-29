@@ -111,19 +111,24 @@ public final class ProtosStandardBufferedByteIoProtocol {
         ProtosBufferedByteIo io=reader?ProtosBufferedByteIo.reader(wrapper,target,bp,a,owning):ProtosBufferedByteIo.writer(wrapper,target,bp,a,owning);
         if(reader) wrapper.createLocalSlot("read",readerReadClosure(io,wrapper));
         else {
-            wrapper.createLocalSlot("write",ProtosClosureValue.nativeClosure(ProtosBuiltinDeclaration.STANDARD_BUFFERED_BYTE_IO_PROTOCOL_WRITE, (x,xs)->xs.size()==1&&x.receiver()==wrapper?io.write(x,xs.get(0)):invalid(x)));
+            wrapper.createLocalSlot("write",ProtosClosureValue.nativeClosure(ProtosBuiltinDeclaration.STANDARD_BUFFERED_BYTE_IO_PROTOCOL_WRITE, (x,xs)->{
+                requireReceiver(x,wrapper);
+                return xs.size()==1?io.write(x,xs.get(0)):invalid(x);
+            }));
             wrapper.createLocalSlot("flush",writerFlushClosure(io,wrapper));
         }
         wrapper.createLocalSlot(
                 "close",
                 ProtosClosureValue.nativeClosure(
                         ProtosBuiltinDeclaration.STANDARD_BUFFERED_BYTE_IO_PROTOCOL_CLOSE,
-                        (x,xs) ->
-                                xs.isEmpty() && x.receiver() == wrapper
-                                        ? io.closeForCPrimeRuntime(
-                                                x,
-                                                ProtosIoReleaseCPrimeExecution.planForEnteredContext())
-                                        : invalid(x)));
+                        (x,xs) -> {
+                            requireReceiver(x, wrapper);
+                            return xs.isEmpty()
+                                    ? io.closeForCPrimeRuntime(
+                                            x,
+                                            ProtosIoReleaseCPrimeExecution.planForEnteredContext())
+                                    : invalid(x);
+                        }));
         return wrapper;
     }
     private static ProtosClosureValue writerFlushClosure(
@@ -154,7 +159,8 @@ public final class ProtosStandardBufferedByteIoProtocol {
             ProtosActivation activation,
             List<?> supplied,
             boolean cPrime) {
-        if (!supplied.isEmpty() || activation.receiver() != wrapper) {
+        requireReceiver(activation, wrapper);
+        if (!supplied.isEmpty()) {
             return invalid(activation);
         }
         if (cPrime || ProtosLanguageContext.currentIfEnteredForRuntime() != null) {
@@ -193,7 +199,8 @@ public final class ProtosStandardBufferedByteIoProtocol {
             ProtosActivation activation,
             List<?> supplied,
             boolean cPrime) {
-        if (supplied.size() != 1 || activation.receiver() != wrapper) {
+        requireReceiver(activation, wrapper);
+        if (supplied.size() != 1) {
             return invalid(activation);
         }
         if (cPrime || ProtosLanguageContext.currentIfEnteredForRuntime() != null) {
@@ -213,6 +220,13 @@ public final class ProtosStandardBufferedByteIoProtocol {
                         activation.prelude().orElseThrow())
                 .filter(result -> result.home() != ProtosObjectValue.rootObject())
                 .isPresent();
+    }
+
+    /** An object that only delegates to the wrapper is no receiver of its operations. */
+    private static void requireReceiver(ProtosActivation activation, ProtosObjectValue wrapper) {
+        if (activation.receiver() != wrapper) {
+            throw new ProtosSignalException(ProtosCoreErrors.newError(activation));
+        }
     }
 
     private static Object invalid(ProtosActivation a){

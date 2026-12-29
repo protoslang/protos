@@ -93,7 +93,8 @@ final class ProtosNetworkListenAcquisitionTest {
         Fixture x=fixture();
         assertFailedAs(future(x.network,"listenTcp",List.of(),x.activation),x.prelude,"InvalidIOArgument");
         ProtosObjectValue child=new ProtosObjectValue(x.prelude.networkPrototype());
-        assertFailedAs(future(child,"listenTcp",arguments(request(integer(4),ProtosNullValue.INSTANCE,integer(51000))),x.activation),x.prelude,"InvalidIOArgument");
+        ProtosSignalException signal=assertThrows(ProtosSignalException.class,()->ProtosInvocation.invokeMessage(child,"listenTcp",arguments(request(integer(4),ProtosNullValue.INSTANCE,integer(51000))),x.activation));
+        assertSame(x.prelude.errorPrototype(),signal.error().parent().orElseThrow());
         assertEquals(0,x.backend.invocations.size());
     }
 

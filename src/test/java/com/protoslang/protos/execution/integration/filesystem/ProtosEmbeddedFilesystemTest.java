@@ -267,7 +267,7 @@ final class ProtosEmbeddedFilesystemTest {
             }
             delegatedOpenFails: () => {
                 child: filesystem {}
-                invalidFails(() => child.open(at("plain.txt")).value())
+                associationFails(() => child.open(at("plain.txt")))
             }
             shadowedOpen: () => {
                 shadow: filesystem {

@@ -50,15 +50,16 @@ _coreExecutionLaunch: (grant, args, ownGroup) => {
         valid = String.recognizes(workingDirectory)
     }
 
+    // The bridge authenticates the receiver, then refuses a null argv.
+    if(!valid) {
+        argv = null
+    }
+
     answer: null
-    if(valid) {
-        if(ownGroup) {
-            answer = bridge.startGroup(grant, executable, argv, environment, workingDirectory)
-        } else {
-            answer = bridge.start(grant, executable, argv, environment, workingDirectory)
-        }
+    if(ownGroup) {
+        answer = bridge.startGroup(grant, executable, argv, environment, workingDirectory)
     } else {
-        answer = bridge.failed(InvalidIOArgument {})
+        answer = bridge.start(grant, executable, argv, environment, workingDirectory)
     }
     answer
 }
