@@ -17,6 +17,14 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.46
+
+- Endless `parallel` computations that suspend no longer keep other `parallel`
+  work from running. Before, when they occupied every carrier, whoever observed
+  another computation waited forever. A computation now gives its carrier back at
+  each suspension and waits for its next turn, so a parent that waits for nested
+  work no longer has to run that work on its own carrier.
+
 ## 0.5.45
 
 - Preserve pending automatic PR coordination jobs with GitHub's bounded native concurrency queue, preventing overlapping merge and CI events from cancelling each other's checks. Keep manual and periodic recovery, strict PR acceptance and existing mutation guards; document queue limits and live verification, with focused duplicate-event regression coverage.
