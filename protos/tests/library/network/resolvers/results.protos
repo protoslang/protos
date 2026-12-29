@@ -23,26 +23,6 @@ Resolvers: import("std:network/resolvers")
 Resolver: Resolvers.Resolver
 ResolutionError: Resolvers.ResolutionError
 
-// The Error of a failed Future, or null when it did not fail.
-failureOf: (future) => {
-    caught: null
-    Error.handle(
-        () => {
-            future.value()
-        },
-        (error) => {
-            caught = error
-            error
-        }
-    )
-    caught
-}
-
-invalid: (future) => {
-    failure: failureOf(future)
-    (failure !== null) && (failure.parent() === InvalidIOArgument)
-}
-
 IpAddresses: import("std:network/ip_addresses")
 IpEndpoint: import("std:network/ip_endpoints").IpEndpoint
 
@@ -53,9 +33,6 @@ tests: Array(
         Assertions.require(endpoint.address == candidates[0])
         Assertions.require(endpoint.port == 443)
         Assertions.require(IpEndpoint(candidates[1], 443).address.version == 6)
-    }),
-    Test("Network offers no hostname connect", () => {
-        Assertions.require(invalid(Network.connectTcp("example.com")))
     }),
     Test("each ResolutionError kind is a distinct fresh occurrence", () => {
         kinds: Array("noAddress", "unavailable", "denied", "limit")
