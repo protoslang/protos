@@ -211,9 +211,11 @@ text-reader/factory-and-lifecycle.protos	suite-native	-
 text-reader/readline-framing.protos	suite-native	-
 text-reader/readline-limits-and-errors.protos	suite-native	-
 text-reader/readtext.protos	suite-native	-
+text-reader/delegating-receivers.protos	suite-native	-
 text-writer/argument-validation.protos	suite-native	-
 text-writer/lifecycle.protos	suite-native	-
 text-writer/write-and-encoding.protos	suite-native	-
+text-writer/delegating-receivers.protos	suite-native	-
 core-surface/required-core-bindings.protos	suite-native	-
 core-surface/removed-fixed-width-bindings.protos	suite-native	-
 core-surface/removed-byte-region-surface.protos	suite-native	-

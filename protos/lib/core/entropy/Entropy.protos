@@ -19,7 +19,6 @@
 
 Entropy: {
     bytes: (...args) => {
-        bridge: _coreEntropyBridge
         count: null
 
         if(args.size() == 1) {
@@ -33,13 +32,8 @@ Entropy: {
             }
         }
 
-        answer: null
-        if(count === null) {
-            answer = bridge.failed(InvalidIOArgument {})
-        } else {
-            answer = bridge.generate(this, count)
-        }
-        answer
+        // The bridge authenticates the receiver, then refuses a null count.
+        _coreEntropyBridge.generate(this, count)
     }
 
     close: (...args) => {
@@ -48,7 +42,8 @@ Entropy: {
         if(args.size() == 0) {
             answer = bridge.close(this)
         } else {
-            answer = bridge.failed(InvalidIOArgument {})
+            // Refused like a null count, after the same receiver check.
+            answer = bridge.generate(this, null)
         }
         answer
     }

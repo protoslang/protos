@@ -48,42 +48,48 @@ public final class ProtosStandardByteIoProtocol {
         ProtosByteIoFlow flow=new ProtosByteIoFlow(receiver,bytesPrototype,activation,backend);
         installTransfer(receiver,flow);
         installDirectionalShutdown(receiver,flow,backend);
-        receiver.createLocalSlot("flush",ProtosClosureValue.nativeClosure(ProtosBuiltinDeclaration.STANDARD_BYTE_IO_PROTOCOL_FLUSH, (a,args)->args.isEmpty()&&a.receiver()==receiver?flow.flush(a):invalid(a)));
-        receiver.createLocalSlot("position",ProtosClosureValue.nativeClosure(ProtosBuiltinDeclaration.STANDARD_BYTE_IO_PROTOCOL_POSITION, (a,args)->args.isEmpty()&&a.receiver()==receiver?flow.position(a):invalid(a)));
-        receiver.createLocalSlot("seek",ProtosClosureValue.nativeClosure(ProtosBuiltinDeclaration.STANDARD_BYTE_IO_PROTOCOL_SEEK, (a,args)->args.size()==1&&a.receiver()==receiver?flow.seek(a,args.get(0)):invalid(a)));
-        receiver.createLocalSlot("seekBy",ProtosClosureValue.nativeClosure(ProtosBuiltinDeclaration.STANDARD_BYTE_IO_PROTOCOL_SEEK_BY, (a,args)->args.size()==1&&a.receiver()==receiver?flow.seekBy(a,args.get(0)):invalid(a)));
-        receiver.createLocalSlot("seekToEnd",ProtosClosureValue.nativeClosure(ProtosBuiltinDeclaration.STANDARD_BYTE_IO_PROTOCOL_SEEK_TO_END, (a,args)->args.isEmpty()&&a.receiver()==receiver?flow.seekToEnd(a):invalid(a)));
-        receiver.createLocalSlot("size",ProtosClosureValue.nativeClosure(ProtosBuiltinDeclaration.STANDARD_BYTE_IO_PROTOCOL_SIZE, (a,args)->args.isEmpty()&&a.receiver()==receiver?flow.size(a):invalid(a)));
-        receiver.createLocalSlot("truncate",ProtosClosureValue.nativeClosure(ProtosBuiltinDeclaration.STANDARD_BYTE_IO_PROTOCOL_TRUNCATE, (a,args)->args.size()==1&&a.receiver()==receiver?flow.truncate(a,args.get(0)):invalid(a)));
+        receiver.createLocalSlot("flush",ProtosClosureValue.nativeClosure(ProtosBuiltinDeclaration.STANDARD_BYTE_IO_PROTOCOL_FLUSH, (a,args)->{requireReceiver(a,receiver);return args.isEmpty()?flow.flush(a):invalid(a);}));
+        receiver.createLocalSlot("position",ProtosClosureValue.nativeClosure(ProtosBuiltinDeclaration.STANDARD_BYTE_IO_PROTOCOL_POSITION, (a,args)->{requireReceiver(a,receiver);return args.isEmpty()?flow.position(a):invalid(a);}));
+        receiver.createLocalSlot("seek",ProtosClosureValue.nativeClosure(ProtosBuiltinDeclaration.STANDARD_BYTE_IO_PROTOCOL_SEEK, (a,args)->{requireReceiver(a,receiver);return args.size()==1?flow.seek(a,args.get(0)):invalid(a);}));
+        receiver.createLocalSlot("seekBy",ProtosClosureValue.nativeClosure(ProtosBuiltinDeclaration.STANDARD_BYTE_IO_PROTOCOL_SEEK_BY, (a,args)->{requireReceiver(a,receiver);return args.size()==1?flow.seekBy(a,args.get(0)):invalid(a);}));
+        receiver.createLocalSlot("seekToEnd",ProtosClosureValue.nativeClosure(ProtosBuiltinDeclaration.STANDARD_BYTE_IO_PROTOCOL_SEEK_TO_END, (a,args)->{requireReceiver(a,receiver);return args.isEmpty()?flow.seekToEnd(a):invalid(a);}));
+        receiver.createLocalSlot("size",ProtosClosureValue.nativeClosure(ProtosBuiltinDeclaration.STANDARD_BYTE_IO_PROTOCOL_SIZE, (a,args)->{requireReceiver(a,receiver);return args.isEmpty()?flow.size(a):invalid(a);}));
+        receiver.createLocalSlot("truncate",ProtosClosureValue.nativeClosure(ProtosBuiltinDeclaration.STANDARD_BYTE_IO_PROTOCOL_TRUNCATE, (a,args)->{requireReceiver(a,receiver);return args.size()==1?flow.truncate(a,args.get(0)):invalid(a);}));
         if(backend instanceof ProtosByteIoFlow.SyncBackend)
-            receiver.createLocalSlot("sync",ProtosClosureValue.nativeClosure(ProtosBuiltinDeclaration.STANDARD_BYTE_IO_PROTOCOL_SYNC, (a,args)->args.isEmpty()&&a.receiver()==receiver?flow.sync(a):invalid(a)));
+            receiver.createLocalSlot("sync",ProtosClosureValue.nativeClosure(ProtosBuiltinDeclaration.STANDARD_BYTE_IO_PROTOCOL_SYNC, (a,args)->{requireReceiver(a,receiver);return args.isEmpty()?flow.sync(a):invalid(a);}));
         return flow;
     }
 
     private static void installDirectionalShutdown(ProtosObjectValue receiver,ProtosByteIoFlow flow,ProtosByteIoFlow.Backend backend){
         if(backend instanceof ProtosByteIoFlow.ReadShutdownBackend){
             ensureAbsent(receiver,"shutdownRead");
-            receiver.createLocalSlot("shutdownRead",ProtosClosureValue.nativeClosure(ProtosBuiltinDeclaration.STANDARD_BYTE_IO_PROTOCOL_SHUTDOWN_READ, (a,args)->args.isEmpty()&&a.receiver()==receiver?flow.shutdownRead(a):invalid(a)));
+            receiver.createLocalSlot("shutdownRead",ProtosClosureValue.nativeClosure(ProtosBuiltinDeclaration.STANDARD_BYTE_IO_PROTOCOL_SHUTDOWN_READ, (a,args)->{requireReceiver(a,receiver);return args.isEmpty()?flow.shutdownRead(a):invalid(a);}));
         }
         if(backend instanceof ProtosByteIoFlow.WriteShutdownBackend){
             ensureAbsent(receiver,"shutdownWrite");
-            receiver.createLocalSlot("shutdownWrite",ProtosClosureValue.nativeClosure(ProtosBuiltinDeclaration.STANDARD_BYTE_IO_PROTOCOL_SHUTDOWN_WRITE, (a,args)->args.isEmpty()&&a.receiver()==receiver?flow.shutdownWrite(a):invalid(a)));
+            receiver.createLocalSlot("shutdownWrite",ProtosClosureValue.nativeClosure(ProtosBuiltinDeclaration.STANDARD_BYTE_IO_PROTOCOL_SHUTDOWN_WRITE, (a,args)->{requireReceiver(a,receiver);return args.isEmpty()?flow.shutdownWrite(a):invalid(a);}));
         }
     }
 
     private static void installTransfer(ProtosObjectValue receiver,ProtosByteIoFlow flow){
         receiver.createLocalSlot("read",ProtosClosureValue.nativeClosure(ProtosBuiltinDeclaration.STANDARD_BYTE_IO_PROTOCOL_READ, (a,args)->{
-            if(a.receiver()!=receiver||args.size()!=1)return invalid(a);
+            requireReceiver(a,receiver);
+            if(args.size()!=1)return invalid(a);
             return flow.read(a,args.get(0));
         }));
         receiver.createLocalSlot("write",ProtosClosureValue.nativeClosure(ProtosBuiltinDeclaration.STANDARD_BYTE_IO_PROTOCOL_WRITE, (a,args)->{
-            if(a.receiver()!=receiver||args.size()!=1)return invalid(a);
+            requireReceiver(a,receiver);
+            if(args.size()!=1)return invalid(a);
             return flow.write(a,args.get(0));
         }));
     }
     private static void ensureAbsent(ProtosObjectValue receiver,String...names){
         for(String name:names)if(receiver.hasLocalSlot(name))
             throw new IllegalStateException("byte I/O receiver already defines "+name);
+    }
+    /** An object that only delegates to the receiver is no receiver of its operations. */
+    private static void requireReceiver(ProtosActivation a,ProtosObjectValue receiver){
+        if(a.receiver()!=receiver)throw new ProtosSignalException(ProtosCoreErrors.newError(a));
     }
     private static Object invalid(ProtosActivation a){
         ProtosFutureValue f=new ProtosFutureValue(a.prelude().orElseThrow().futurePrototype(),a.executionDomain());

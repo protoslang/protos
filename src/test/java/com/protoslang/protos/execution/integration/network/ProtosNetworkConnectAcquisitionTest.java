@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.protoslang.protos.runtime.ProtosActivation;
@@ -33,6 +34,7 @@ import com.protoslang.protos.runtime.ProtosNetworkCapabilityValue;
 import com.protoslang.protos.runtime.io.ProtosNetworkConnectFlow;
 import com.protoslang.protos.runtime.ProtosObjectValue;
 import com.protoslang.protos.runtime.ProtosPrelude;
+import com.protoslang.protos.runtime.ProtosSignalException;
 import com.protoslang.protos.runtime.ProtosTcpConnectionFlow;
 import com.protoslang.protos.runtime.io.ProtosTcpConnectionValue;
 import java.nio.file.Path;
@@ -121,13 +123,14 @@ final class ProtosNetworkConnectAcquisitionTest {
         assertTrue(x.backend.invocations.isEmpty());
 
         ProtosObjectValue prototypeChild = new ProtosObjectValue(x.prelude.networkPrototype());
-        ProtosFutureValue noAuthority =
-                future(
-                        prototypeChild,
-                        "connectTcp",
-                        List.of(endpoint(x.prelude, x.activation, 0x01010101L, 443)),
-                        x.activation);
-        assertFailedAs(noAuthority, x.prelude, "InvalidIOArgument");
+        ProtosObjectValue valid = endpoint(x.prelude, x.activation, 0x01010101L, 443);
+        ProtosSignalException noAuthority =
+                assertThrows(
+                        ProtosSignalException.class,
+                        () ->
+                                ProtosInvocation.invokeMessage(
+                                        prototypeChild, "connectTcp", List.of(valid), x.activation));
+        assertSame(x.prelude.errorPrototype(), noAuthority.error().parent().orElseThrow());
         assertTrue(x.backend.invocations.isEmpty());
     }
 

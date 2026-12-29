@@ -199,6 +199,8 @@ When validation depends only on already-evaluated Protos values, an implementati
 
 This rule begins only after ordinary Protos invocation has successfully identified and dispatched the standardized I/O operation. Ordinary language-level failures that prevent such an invocation from existing at all — for example message lookup failure, a receiver outside the operation's receiver domain, or ordinary call-arity failure before method body/operation dispatch — retain their normal language semantics rather than being retroactively wrapped in an I/O Future.
 
+The receiver domain of a standardized I/O operation contains only the genuine capability, resource or wrapper that has the operation. An object that only delegates to one of them is outside that domain. The invocation signals an ordinary `Error` before argument validation and before any receiver/backend effect, and no Future is returned. This follows the receiver rule of `../semantics/OBJECT_MODEL.md`. A sibling document may state another failure for its own operations, as `NETWORK.md` §14.3, `TIMING.md` §5 and `CLOCK.md` do.
+
 The rule likewise does not change APIs that this document explicitly defines as synchronous/non-Future operations, such as one-shot `Encoding.encode/decode`, Process standard-stream accessors, or other ordinary in-memory/bootstrap queries. Their validation/failure behavior remains governed by their own synchronous contracts and the same portable category mapping where applicable.
 
 A standardized Future-returning I/O operation therefore has one operation-result channel after successful dispatch: immediate semantic argument invalidity is an already-known failed Future outcome, while later I/O/backend failure is a later failed Future outcome.

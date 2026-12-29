@@ -47,7 +47,6 @@ public final class ProtosEntropyHostFacility {
         ProtosObjectValue bridge =
                 new ProtosObjectValue(ProtosObjectValue.rootObject());
 
-        operation(bridge, "failed", ProtosBuiltinDeclaration.ENTROPY_HOST_FACILITY_FAILED, 1, ProtosHttpAsyncFacility::failed);
         operation(bridge, "generate", ProtosBuiltinDeclaration.ENTROPY_HOST_FACILITY_GENERATE, 2, ProtosEntropyHostFacility::generate);
         operation(bridge, "close", ProtosBuiltinDeclaration.ENTROPY_HOST_FACILITY_CLOSE, 1, ProtosEntropyHostFacility::close);
 
@@ -73,11 +72,9 @@ public final class ProtosEntropyHostFacility {
 
     private static Object generate(
             ProtosActivation activation, List<?> supplied) {
-        ProtosEntropyCapabilityValue entropy =
-                grantedOrNull(activation, supplied.get(0));
+        ProtosEntropyCapabilityValue entropy = granted(activation, supplied.get(0));
 
-        if (entropy == null
-                || !(supplied.get(1) instanceof Long count)) {
+        if (!(supplied.get(1) instanceof Long count)) {
             return invalidArgument(activation);
         }
 
@@ -94,12 +91,7 @@ public final class ProtosEntropyHostFacility {
 
     private static Object close(
             ProtosActivation activation, List<?> supplied) {
-        ProtosEntropyCapabilityValue entropy =
-                grantedOrNull(activation, supplied.get(0));
-
-        if (entropy == null) {
-            return invalidArgument(activation);
-        }
+        ProtosEntropyCapabilityValue entropy = granted(activation, supplied.get(0));
 
         return entropy.lifecycleForRuntime(activation).close(activation);
     }
@@ -129,6 +121,16 @@ public final class ProtosEntropyHostFacility {
         ProtosProcessRuntime owner = process.orElseThrow();
         return actor.orElseThrow() == owner.rootActorForRuntime()
                 && entropy.ownerForRuntime().orElse(null) == owner;
+    }
+
+    /** An object that only delegates to an Entropy grant is no receiver of its operations. */
+    private static ProtosEntropyCapabilityValue granted(
+            ProtosActivation activation, Object receiver) {
+        ProtosEntropyCapabilityValue entropy = grantedOrNull(activation, receiver);
+        if (entropy == null) {
+            throw new ProtosSignalException(ProtosCoreErrors.newError(activation));
+        }
+        return entropy;
     }
 
     private static ProtosEntropyCapabilityValue grantedOrNull(

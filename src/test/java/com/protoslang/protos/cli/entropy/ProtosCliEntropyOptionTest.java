@@ -94,6 +94,31 @@ final class ProtosCliEntropyOptionTest {
     }
 
     @Test
+    void anObjectThatOnlyDelegatesToTheGrantIsNotAReceiver() {
+        Result result = run(
+                "--allow-entropy",
+                "-e",
+                """
+                signals: (body) => {
+                    Error.handle(() => { body(); false }, (error) => { error.parent() === Error })
+                }
+                invalid: (body) => {
+                    InvalidIOArgument.handle(() => { body().value(); false }, (error) => { true })
+                }
+                derived: entropy {}
+                print(signals(() => { derived.bytes(1) }))
+                print(signals(() => { derived.bytes("1") }))
+                print(signals(() => { derived.close() }))
+                print(signals(() => { derived.close(1) }))
+                print(invalid(() => { entropy.bytes("1") }))
+                print(invalid(() => { entropy.close(1) }))
+                print(entropy.bytes(1).value().size())
+                """);
+        assertEquals(0, result.code(), result.stderr());
+        assertEquals("true\n".repeat(6) + "1\n", result.stdout());
+    }
+
+    @Test
     void otherPermissionsNeverImplyEntropy() {
         Result networkOnly = run(
                 "--allow-network",

@@ -1,0 +1,65 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// An object that only delegates to a Filesystem or a File signals an Error when
+// its operation is invoked: no Future exists and the resource is not affected.
+signalsError: (body) => {
+    answered: false
+    parent: null
+    Error.handle(() => {
+        body()
+        answered = true
+        null
+    }, (error) => {
+        parent = error.parent()
+        null
+    })
+    !answered && (parent === Error)
+}
+
+path: Path.relative().child("source")
+other: Path.relative().child("target")
+bytes: Encoding.UTF8.encode("x")
+
+derivedFilesystem: filesystem {}
+filesystemRejects: signalsError(() => { derivedFilesystem.open(path) }) &&
+    signalsError(() => { derivedFilesystem.open(1) }) &&
+    signalsError(() => { derivedFilesystem.replace(path, other) }) &&
+    signalsError(() => { derivedFilesystem.remove(path) }) &&
+    signalsError(() => { derivedFilesystem.entries(Path.relative()) }) &&
+    signalsError(() => { derivedFilesystem.entries() })
+
+file: filesystem.open(path, read: true, write: true).value()
+derived: file {}
+fileRejects: signalsError(() => { derived.read(1) }) &&
+    signalsError(() => { derived.read(0) }) &&
+    signalsError(() => { derived.write(bytes) }) &&
+    signalsError(() => { derived.position() }) &&
+    signalsError(() => { derived.seek(1) }) &&
+    signalsError(() => { derived.seekBy(1) }) &&
+    signalsError(() => { derived.seekToEnd() }) &&
+    signalsError(() => { derived.size() }) &&
+    signalsError(() => { derived.truncate(0) }) &&
+    signalsError(() => { derived.close() }) &&
+    signalsError(() => { derived.close(1) })
+
+unaffected: (file.position().value() == 0) &&
+    (file.size().value() == 4) &&
+    (Encoding.UTF8.decode(file.read(4).value()) == "keep")
+file.close().value()
+
+print(filesystemRejects)
+print(fileRejects)
+print(unaffected)

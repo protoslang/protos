@@ -139,8 +139,9 @@ public final class ProtosStandardTextReaderProtocol {
             ProtosActivation activation,
             List<?> supplied,
             boolean cPrime) {
+        // An object that only delegates to the wrapper is no receiver of its operations.
         if (activation.receiver() != wrapper) {
-            return invalidFuture(activation);
+            throw new ProtosSignalException(ProtosCoreErrors.newError(activation));
         }
 
         return switch (operation) {

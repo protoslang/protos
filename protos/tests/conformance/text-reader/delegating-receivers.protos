@@ -1,0 +1,73 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// An object that only delegates to a standard I/O wrapper signals an Error when
+// its operation is invoked. The wrapped endpoint is not used.
+
+Assertions: import("std:test/assertions")
+Test: import("std:test/test")
+BufferedReader: import("std:io/buffered_reader").BufferedReader
+
+makeEndpoint: () => {
+    endpoint: {
+        calls: 0
+        read: (maximum) => {
+            endpoint.calls = endpoint.calls + 1
+            (() => { null }).future()
+        }
+        write: (bytes) => {
+            endpoint.calls = endpoint.calls + 1
+            (() => { endpoint }).future()
+        }
+        flush: () => {
+            endpoint.calls = endpoint.calls + 1
+            (() => { endpoint }).future()
+        }
+        close: () => {
+            endpoint.calls = endpoint.calls + 1
+            (() => { endpoint }).future()
+        }
+    }
+    endpoint
+}
+
+rejects: (body) => {
+    Assertions.require(Assertions.signals(Error, body).parent() === Error)
+}
+
+tests: [
+    Test("a TextReader descendant is not a receiver", () => {
+        endpoint: makeEndpoint()
+        reader: TextReader.owning(endpoint, Encoding.UTF8)
+        derived: reader {}
+        rejects(() => { derived.readText() })
+        rejects(() => { derived.readText(1) })
+        rejects(() => { derived.readLine() })
+        rejects(() => { derived.readLine(0) })
+        rejects(() => { derived.close() })
+        Assertions.require(endpoint.calls == 0)
+        Assertions.require(reader.readText().value() === null)
+    }),
+    Test("a BufferedReader descendant is not a receiver", () => {
+        endpoint: makeEndpoint()
+        reader: BufferedReader.owning(endpoint)
+        derived: reader {}
+        rejects(() => { derived.read(1) })
+        rejects(() => { derived.read() })
+        rejects(() => { derived.close() })
+        Assertions.require(endpoint.calls == 0)
+        Assertions.require(reader.read(1).value() === null)
+    })
+]
