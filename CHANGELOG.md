@@ -17,6 +17,12 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.48
+
+- `protos run` no longer ends with an internal error when an Actor of the program
+  is still initializing after the program has finished. The run now waits until
+  the Process has terminated, as the direct execution of a file already did.
+
 ## 0.5.47
 
 - BUG081: an object that only delegates to a File, a Filesystem, `hostPaths`, a `TextReader`, a `TextWriter`, a buffered reader or writer, a Network, an Entropy grant, or an execution grant, child or child endpoint is not a valid receiver of their operations. The invocation now signals an ordinary `Error` and has no effect. Before, it answered a Future that failed with `InvalidIOArgument`. Invalid arguments with a valid receiver still fail the Future.
