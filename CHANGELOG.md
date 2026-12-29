@@ -17,6 +17,13 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.50
+
+- Reuse completed isolated-parallel execution workers within their owning Context while preserving suspended stacks, structured cleanup and CPU admission; keep Actor and host execution separate.
+- Add focused worker reuse, Context isolation and shutdown regressions plus an opt-in Linux JVM/Native thread census; document cooperative children inside parallel work in the guides, example and tutorial.
+- Reconcile the parallel scheduling specification's CPU-carrier bound with physical threads retained for live suspended stacks, and exclude unbounded thread accumulation from completed work.
+- Update CLI and real DAP regression expectations for the parallel example's cooperative-work output.
+
 ## 0.5.49
 
 - GITHUB041: State in the coordination instructions that formal Issues without a
