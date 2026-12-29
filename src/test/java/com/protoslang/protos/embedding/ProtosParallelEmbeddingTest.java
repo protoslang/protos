@@ -50,7 +50,7 @@ final class ProtosParallelEmbeddingTest {
                 .build();
     }
 
-    private static ProtosEmbeddedParallelCarriers carriers(Context context) {
+    private static ProtosEmbeddedCarrierPool carriers(Context context) {
         context.enter();
         try {
             return ProtosLanguageContext.current()
@@ -92,7 +92,7 @@ final class ProtosParallelEmbeddingTest {
         assertTrue(threads.stream().noneMatch(Thread::isAlive));
     }
 
-    /** More simultaneous parents than carriers: waiting parents must help their children. */
+    /** More simultaneous parents than carriers: waiting parents must not keep their children waiting. */
     @Test
     void nestedWorkProgressesWithEveryCarrierOccupied() {
         int parents = ProtosParallelRuntime.configuredCarrierLimit() * 2;
@@ -104,6 +104,32 @@ final class ProtosParallelEmbeddingTest {
             sum.append(" + f").append(i).append(".value()");
         }
         assertEquals(parents, evaluate(source.append(sum).toString()));
+    }
+
+    /** BUG082: endless computations that suspend share the carriers with the others. */
+    @Test
+    void endlessSuspendingJobsDoNotKeepAnotherOneFromRunning() {
+        // Closed only once: closing a cancelled Context again throws its cancellation.
+        Context context = context();
+        try {
+            context.eval(
+                    ProtosLanguage.ID,
+                    """
+                    start: () => {
+                        (() => { while(true) { (() => { null }).future().value() } }).parallel()
+                        0
+                    }
+                    0
+                    """);
+            for (int i = 0; i < ProtosParallelRuntime.configuredCarrierLimit(); i++) {
+                start(context);
+            }
+            assertEquals(
+                    1,
+                    context.eval(ProtosLanguage.ID, "(() => { 1 }).parallel().value()").asLong());
+        } finally {
+            context.close(true);
+        }
     }
 
     /** Calls {@code start}, whose host entry does not wait for the jobs it submits. */

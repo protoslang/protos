@@ -420,7 +420,7 @@ final class ProtosActorExecutionDomainTest {
         assertTrue(task.resume(dependency));
         assertEquals(1, domain.runnableCount());
 
-        domain.dispatchUntilTerminal(task, () -> false);
+        domain.dispatchUntilTerminal(task);
         assertEquals(ProtosTask.State.COMPLETED, task.state());
         assertEquals("resumed", task.result().orElseThrow());
         assertEquals(2, segments.get());
