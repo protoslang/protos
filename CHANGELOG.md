@@ -17,6 +17,10 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.51
+
+- Defer Native parallel carrier configuration and the Actor scheduler's default parallelism to executable startup so they use the running machine's processors and `protos.parallel.carriers` property instead of image-build values. Extend the Native initialization-policy regression to cover both classes.
+
 ## 0.5.50
 
 - Reuse completed isolated-parallel execution workers within their owning Context while preserving suspended stacks, structured cleanup and CPU admission; keep Actor and host execution separate.
