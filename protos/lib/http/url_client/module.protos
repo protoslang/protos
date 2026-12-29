@@ -32,7 +32,11 @@
 //! cookies or decodes content. Any final status, including 3xx, 4xx and 5xx,
 //! is a successful response.
 
-/// The one-shot URL client.
+/// The one-shot URL client. `UrlClient.requestOne(url, request, limits, network:
+/// network, resolver: resolver, trust: trust)` sends one request and answers a fresh
+/// Future of `{ status, headers, body }`. The three named authorities are required,
+/// although `resolver` and `trust` may be `null` when the URL does not need them. An
+/// invalid argument fails the Future with InvalidIOArgument before any effect.
 this.UrlClient: ((facility) => {
     ClientLimits: import("../internal/ClientLimits.protos")
     ClientHead: import("../internal/ClientHead.protos")

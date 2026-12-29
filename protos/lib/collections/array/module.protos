@@ -129,13 +129,22 @@ this.drop: (array, count) => ArrayEdits.drop(
 // D242: resolve the private SOURCE during MODULE initialization.
 // This lexical binding is not a public MODULE export.
 ArrayBulk: import("../internal/ArrayBulk.protos")
-/// Maps each source element once; snapshots each Array chunk immediately and flattens one level.
+/// Answers a fresh Array with the elements of every Array that `transform(element)`
+/// answers, in order, flattened exactly one level. `transform` is called once for each
+/// element of a snapshot of `array`, and its result is copied at once. An `array` or a
+/// result that `Array.recognizes` rejects signals an Error.
 this.flatMap: (array, transform) => ArrayBulk.flatMap(array, transform)
-/// Answers fresh element pairs up to the shorter Array length, without padding.
+/// Answers a fresh Array whose element `i` is the fresh Array `[left[i], right[i]]`. It
+/// is as long as the shorter operand; the remaining elements of the longer one are left
+/// out. An operand that `Array.recognizes` rejects signals an Error.
 this.zip: (left, right) => ArrayBulk.zip(left, right)
-/// Splits a snapshot by a strict Boolean predicate into two fresh stable-order Arrays.
+/// Answers `[matching, rejected]`, two fresh Arrays with the elements of a snapshot of
+/// `array` for which `predicate(element)` answers `true` and `false`, both in source
+/// order. Any other result signals `InvalidPredicateResult`.
 this.partition: (array, predicate) => ArrayBulk.partition(array, predicate)
-/// Retains first occurrences in source order using ordinary Set hash and equality semantics.
+/// Answers a fresh Array with the first occurrence of each element of `array`, in
+/// source order. Elements are compared as members of a `std:collections/set`, by
+/// ordinary `hash` and `==`. `array` is not mutated.
 this.distinct: (array) => ArrayBulk.distinct(array)
 
 // Parallel algorithms (D160): Standard Library policy composed only from the

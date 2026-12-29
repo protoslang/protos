@@ -56,7 +56,12 @@ this.Trust: ((facility) => {
     TrustSource.constructors(facility)
 })(_tlsBackendFacility)
 
-/// The TLS client handshake.
+/// The TLS client handshake. `Client.handshake(duplex, serverIdentity, trust,
+/// minimumVersion: "1.2", alpn: "http/1.1", maxHandshakeBytes: 1048576,
+/// maxQueuedWriteBytes: 33554432)` borrows the connected `duplex`;
+/// `Client.handshake.owning`, with the same parameters, also closes it. Both answer a
+/// fresh Future of a secure duplex with `read`, `write` and `close`. A failed handshake
+/// fails the Future with a TlsError or with the Error of the transport.
 this.Client: ((facility) => {
     Options: import("../internal/Options.protos")
     Identity: import("../internal/Identity.protos")

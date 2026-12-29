@@ -24,31 +24,75 @@ Help: import("./internal/Help.protos")
 // by `option`, `positional` and `command` below and are not module surface.
 _commandLineNormalizers: Normalizers.create()
 
-/// Canonicalizes one option, given by its nine required named parameters, into
-/// a fresh frozen OptionSpec record.
+/// Answers a fresh frozen option specification. Its nine named parameters are all
+/// required:
+///
+/// - `key`: the nonempty String that identifies the option in the result of `parse`.
+/// - `long` and `short`: the names without hyphens, or `null`, but not both `null`.
+///   `long` is an ASCII letter followed by ASCII letters, digits or `-`; `short` is one
+///   ASCII letter or digit.
+/// - `minValues` and `maxValues`: both `0` for a flag, or both `1` for an option with a
+///   value.
+/// - `minOccurrences`: `1` for a required option, otherwise `0`.
+/// - `maxOccurrences`: `1`, or `null` for no limit.
+/// - `valueName`: the nonempty String that help shows for the value; `null` for a flag.
+/// - `help`: a String or `null`.
+///
+/// A missing or invalid parameter signals an Error whose `message` gives the reason.
 this.option: Specification.createOption(_commandLineNormalizers.option)
 
-/// Canonicalizes one positional, given by its five required named parameters,
-/// into a fresh frozen PositionalSpec record.
+/// Answers a fresh frozen specification of a positional argument. Its five named
+/// parameters `key`, `minOccurrences`, `maxOccurrences`, `valueName` and `help` are all
+/// required and have the same meaning as in `option`; `valueName` is always a nonempty
+/// String. A missing or invalid parameter signals an Error whose `message` gives the
+/// reason.
 this.positional: Specification.createPositional(_commandLineNormalizers.positional)
 
-/// Canonicalizes one command descriptor and its complete nested specification graph.
+/// Answers a fresh frozen command specification, the argument of `parse` and
+/// `renderHelp`.
+///
+/// It takes one object with five slots: `name`, an ASCII letter followed by ASCII
+/// letters, digits or `-`; `help`, a String or `null`; and the Arrays `options`,
+/// `positionals` and `subcommands`. The Arrays hold results of `option` and
+/// `positional`, and objects like this one for the subcommands. The object is copied
+/// and does not change.
+///
+/// Within one command, repeated option keys, option names, positional keys or
+/// subcommand names signal an Error, as does a positional without a maximum that is not
+/// the last one, or a command that contains itself. The `message` of the Error gives
+/// the reason.
 this.command: Specification.createCommand(_commandLineNormalizers.option, _commandLineNormalizers.positional)
 
 // The normalizers are captured privately above; they are not module surface.
 context.removeSlot("_commandLineNormalizers")
 
-/// Parses a canonical CommandSpec tree into a fresh frozen lossless result.
+// Traversal follows D115 Candidate C-prime.
+/// Parses an Array of argument Strings, without the program name, against a result of
+/// `command`: `parse(specification, arguments)`. Answers a fresh frozen `{ kind,
+/// arguments, command }`, with a copy of the arguments.
 ///
-/// Traversal follows D115 Candidate C-prime: the earliest feasible exact-child
-/// boundary, parent-minimum reservation, current-scope `--` escape and
-/// irreversible child scope transfer.
+/// `command` has the slots `name`, `tokenIndex`, `endOfOptionsIndex` (the index of
+/// `--`, or `null`), `options`, `positionals` and `subcommand`, which is `null` or a
+/// record like it. Each element of `options` has `key`, `spelling`, `tokenIndex`,
+/// `value` and `valueTokenIndex`, the last two `null` for a flag. Each element of
+/// `positionals` has `key`, `value` and `tokenIndex`. Values are the exact Strings
+/// supplied.
+///
+/// The first argument that is exactly the name of a subcommand selects it, once the
+/// required positionals of the parent are present. The arguments after it belong to the
+/// subcommand. `--` ends the options of the current command only.
+///
+/// An unknown option, a missing or unexpected value, or too few or too many occurrences
+/// signal an Error.
 this.parse: Parser.slotValue("parse")
 
-/// Renders canonical pure help for one exact command path.
+// The text is fixed by D118 Candidate F-prime and D119 Candidate A-prime.
+/// Answers the help text of one command: `renderHelp(specification, commandPath)`.
+/// `specification` is a result of `command` and `commandPath` an Array with the
+/// subcommand names that lead to the selected command, empty for the root.
 ///
-/// D118 Candidate F-prime fixes deterministic unwrapped plain text with explicit
-/// path context and no terminal/output authority. D119 Candidate A-prime ensures
-/// every value-bearing canonical specification already carries a non-empty
-/// presentation valueName.
+/// The text has a usage line and, when they exist, the help of the command and its
+/// arguments, options and subcommands. Lines are not wrapped and the text does not end
+/// with a line break. Nothing is written to a stream. An unknown subcommand or an
+/// invalid argument signals an Error.
 this.renderHelp: Help.slotValue("renderHelp")

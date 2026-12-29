@@ -50,7 +50,14 @@
 /// "shutdown".
 this.HostError: Error {}
 
-/// The continuous HTTP/1.1 host.
+/// The continuous HTTP/1.1 host. `Host.owning(listener, handlerModule, handlerBinding,
+/// workers: 1, maxConnections: 64, maxPendingAccepts: workers, limits: null)` serves
+/// the connections of `listener` with a handler that each Worker imports.
+/// `Host.owningWithFactory(listener, factoryModule, factoryBinding, initialization,
+/// ...)`, with the same options, lets each Worker build its handler from its copy of
+/// `initialization`. Both take custody of `listener` and answer the host, with
+/// `ready()`, `shutdown(mode)` and `termination()`. An invalid argument signals
+/// InvalidIOArgument before any effect.
 this.Host: ((facility) => {
     HostConfig: import("../internal/HostConfig.protos")
     HostLifecycle: import("../internal/HostLifecycle.protos")

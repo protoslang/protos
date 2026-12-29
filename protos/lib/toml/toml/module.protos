@@ -21,40 +21,42 @@ TemporalNodes: import("./internal/TemporalNodes.protos")
 Encoder: import("./internal/Encoder.protos")
 Parser: import("./internal/Parser.protos")
 
-/// Answers a fresh TOML string node; `value` must be a String.
+/// Answers a fresh TOML string node: `string(value)`. `value` must be a String;
+/// anything else signals an Error.
 this.string: Nodes.slotValue("string")
 
-/// Answers a fresh TOML integer node; `value` must be an Integer.
+/// Answers a fresh TOML integer node: `integer(value)`. `value` must be an Integer;
+/// anything else signals an Error.
 this.integer: Nodes.slotValue("integer")
 
-/// Answers a fresh TOML float node; `value` must be a Float.
+/// Answers a fresh TOML float node: `float(value)`. `value` must be a Float; anything
+/// else signals an Error.
 this.float: Nodes.slotValue("float")
 
-/// Answers a fresh TOML boolean node; `value` must be canonical `true` or `false`.
+/// Answers a fresh TOML boolean node: `boolean(value)`. `value` must be canonical
+/// `true` or `false`; anything else signals an Error.
 this.boolean: Nodes.slotValue("boolean")
 
-/// Answers a fresh TOML local-date node. Validates the year (1..9999), month, and day
-/// against the proleptic Gregorian calendar.
+/// Answers a fresh TOML local-date node: `localDate(year, month, day)`. The year
+/// (1..9999), month, and day must form a valid proleptic Gregorian date; anything else
+/// signals an Error.
 this.localDate: TemporalNodes.slotValue("localDate")
 
-/// Answers a fresh TOML local-time node. Validates hour (0..23), minute (0..59), and
-/// second (0..60); the fraction is `fractionCoefficient` over `fractionDigits` decimal
-/// digits.
+/// Answers a fresh TOML local-time node: `localTime(hour, minute, second,
+/// fractionCoefficient, fractionDigits)`. The hour is 0..23, the minute 0..59 and the
+/// second 0..60. The fraction is `fractionCoefficient` over `fractionDigits` decimal
+/// digits, and both are `0` for no fraction. Anything else signals an Error.
 this.localTime: TemporalNodes.slotValue("localTime")
 
-/// Answers a fresh TOML local-date-time node.
-/// Validates the year (1..9999), month, and day against the proleptic Gregorian
-/// calendar.
-/// Validates hour (0..23), minute (0..59), and second (0..60); the fraction is
-/// `fractionCoefficient` over `fractionDigits` decimal digits.
+/// Answers a fresh TOML local-date-time node: `localDateTime(year, month, day, hour,
+/// minute, second, fractionCoefficient, fractionDigits)`. The arguments are as in
+/// `localDate` and `localTime`; an invalid one signals an Error.
 this.localDateTime: TemporalNodes.slotValue("localDateTime")
 
-/// Answers a fresh TOML offset-date-time node.
-/// Validates the year (1..9999), month, and day against the proleptic Gregorian
-/// calendar.
-/// Validates hour (0..23), minute (0..59), and second (0..60); the fraction is
-/// `fractionCoefficient` over `fractionDigits` decimal digits.
-/// `offsetMinutes` must lie in -1439..1439.
+/// Answers a fresh TOML offset-date-time node: `offsetDateTime(year, month, day, hour,
+/// minute, second, fractionCoefficient, fractionDigits, offsetMinutes)`. The arguments
+/// are as in `localDateTime`, and `offsetMinutes` must lie in -1439..1439; an invalid
+/// one signals an Error.
 this.offsetDateTime: TemporalNodes.slotValue("offsetDateTime")
 
 /// Answers a fresh TOML array node whose elements are `nodes`, in order.

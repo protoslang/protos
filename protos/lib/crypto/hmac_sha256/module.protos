@@ -23,19 +23,20 @@
 //! An empty key is algorithmically valid but insecure for authentication.
 //! Verification requires a complete 32-octet tag.
 
-/// Calculate HMAC-SHA256 over exact Bytes.
-/// Answers fresh, independent, open standard Bytes of 32 octets.
-/// Invalid argument domains and bounds signal an ordinary Error.
+/// Answers the HMAC-SHA256 of `message` under `key`: `digest(key, message)`. The result
+/// is fresh, independent, open standard Bytes of 32 octets. Both arguments must be
+/// exact standard Bytes within the bounds of this module; anything else signals an
+/// ordinary Error.
 this.digest: ((facility) => {
     (key, message) => {
         facility.digest(key, message)
     }
 })(_hmacSha256Facility)
 
-/// Verify a complete HMAC-SHA256 tag.
-/// Answers true only for a matching 32-octet tag.
-/// Incorrect well-typed tags answer false.
-/// Invalid argument domains and bounds signal an ordinary Error.
+/// Answers whether `tag` is the HMAC-SHA256 of `message` under `key`: `verify(key,
+/// message, tag)`. A well-typed tag that does not match, or whose size is not 32
+/// octets, answers `false`. Invalid argument domains and bounds signal an ordinary
+/// Error.
 this.verify: ((facility) => {
     (key, message, tag) => {
         facility.verify(key, message, tag)

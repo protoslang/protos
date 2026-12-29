@@ -15,32 +15,44 @@
 
 //! Latin-1 text encoding helpers: one-shot conversion and Latin-1 text-I/O wrappers.
 
-/// Encodes `text` with `Encoding.Latin1`, answering a fresh Bytes value.
+/// Encodes the String `text` with `Encoding.Latin1`, answering a fresh Bytes value. A
+/// character above U+00FF or a non-String argument signals an Error; nothing is
+/// replaced.
 this.encode: (text) => {
     Encoding.Latin1.encode(text)
 }
 
-/// Decodes `bytes` with `Encoding.Latin1`, answering a String.
+/// Decodes the Bytes `bytes` with `Encoding.Latin1`, answering a String. Every octet is
+/// one character from U+0000 through U+00FF, so no Bytes value is malformed. Any other
+/// argument signals an Error.
 this.decode: (bytes) => {
     Encoding.Latin1.decode(bytes)
 }
 
-/// Answers a fresh borrowing TextReader that decodes `source` as Latin-1.
+/// Answers a fresh TextReader that decodes the ByteReadable `source` as Latin-1. It
+/// borrows `source`: closing the reader does not close it. An invalid `source` signals
+/// an Error.
 this.reader: (source) => {
     TextReader(source, Encoding.Latin1)
 }
 
-/// Answers a fresh owning TextReader that decodes `source` as Latin-1.
+/// Answers a fresh TextReader that decodes the ByteReadable `source` as Latin-1 and
+/// owns it: closing the reader also closes `source`. An invalid `source` signals an
+/// Error.
 this.owningReader: (source) => {
     TextReader.owning(source, Encoding.Latin1)
 }
 
-/// Answers a fresh borrowing TextWriter that encodes to `target` as Latin-1.
+/// Answers a fresh TextWriter that encodes to the ByteWritable `target` as Latin-1. It
+/// borrows `target`: closing the writer does not close it. An invalid `target` signals
+/// an Error.
 this.writer: (target) => {
     TextWriter(target, Encoding.Latin1)
 }
 
-/// Answers a fresh owning TextWriter that encodes to `target` as Latin-1.
+/// Answers a fresh TextWriter that encodes to the ByteWritable `target` as Latin-1 and
+/// owns it: closing the writer also closes `target`. An invalid `target` signals an
+/// Error.
 this.owningWriter: (target) => {
     TextWriter.owning(target, Encoding.Latin1)
 }

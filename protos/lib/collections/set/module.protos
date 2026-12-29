@@ -16,7 +16,9 @@
 //! Sets represented as ordinary Maps keyed by their members (ordinary `hash` plus `==`
 //! key equality).
 
-/// Answers a fresh Set containing `elements`.
+/// Answers a fresh Set containing `elements`. Members are compared by ordinary `hash`
+/// and `==`, and repeated elements are kept once. The result is an ordinary Map, for
+/// the operations of this module.
 this.construct: (...elements) => {
     result: Map()
     for(element in elements) {
@@ -25,7 +27,8 @@ this.construct: (...elements) => {
     result
 }
 
-/// Answers whether `element` is a member of `set`.
+/// Answers whether `element` is a member of `set`, compared by ordinary `hash` and
+/// `==`.
 this.contains: (set, element) => {
     set.containsKey(element)
 }
@@ -35,19 +38,23 @@ this.size: (set) => {
     set.size()
 }
 
-/// Adds `element` to `set` in place and answers `set`.
+/// Adds `element` to `set` in place and answers `set`. Adding an existing member keeps
+/// the original one. A closed or frozen `set` signals an Error for a new member.
 this.add: (set, element) => {
     set[element] = true
     set
 }
 
-/// Removes `element` from `set` in place and answers `set`.
+/// Removes `element` from `set` in place and answers `set`. An `element` that is not a
+/// member signals an Error, as does a closed or frozen `set`; use `contains` first when
+/// it may be absent.
 this.remove: (set, element) => {
     set.remove(element)
     set
 }
 
-/// Calls `block(element)` for each member of `set` and answers `set`.
+/// Calls `block(element)` for each member of a snapshot of `set`, in insertion order,
+/// and answers `set`. The results of `block` are ignored.
 this.each: (set, block) => {
     set.each((element, marker) => {
         block(element)
@@ -55,7 +62,8 @@ this.each: (set, block) => {
     set
 }
 
-/// Answers a fresh Set of the members of `left` or `right`.
+/// Answers a fresh Set of the members of `left` followed by the members of `right` that
+/// are not in `left`. Neither operand is mutated.
 this.union: (left, right) => {
     result: Map()
     left.each((element, marker) => {
@@ -67,7 +75,8 @@ this.union: (left, right) => {
     result
 }
 
-/// Answers a fresh Set of the members of `left` that are also in `right`.
+/// Answers a fresh Set of the members of `left` that are also in `right`, in the order
+/// of `left`. Neither operand is mutated.
 this.intersection: (left, right) => {
     result: Map()
     left.each((element, marker) => {
@@ -78,7 +87,8 @@ this.intersection: (left, right) => {
     result
 }
 
-/// Answers a fresh Set of the members of `left` that are not in `right`.
+/// Answers a fresh Set of the members of `left` that are not in `right`, in the order
+/// of `left`. Neither operand is mutated.
 this.difference: (left, right) => {
     result: Map()
     left.each((element, marker) => {
@@ -89,7 +99,7 @@ this.difference: (left, right) => {
     result
 }
 
-/// Answers whether `left` and `right` have exactly the same members.
+/// Answers whether `left` and `right` have exactly the same members, in any order.
 this.sameMembers: (left, right) => {
     (left.size() == right.size()).ifFalse(() => {
         ^false
@@ -102,7 +112,8 @@ this.sameMembers: (left, right) => {
     true
 }
 
-/// Answers whether every member of `left` is a member of `right`.
+/// Answers whether every member of `left` is a member of `right`. An empty `left`
+/// answers `true`.
 this.isSubset: (left, right) => {
     left.each((element, marker) => {
         right.containsKey(element).ifFalse(() => {
@@ -112,7 +123,8 @@ this.isSubset: (left, right) => {
     true
 }
 
-/// Answers whether every member of `right` is a member of `left`.
+/// Answers whether every member of `right` is a member of `left`. An empty `right`
+/// answers `true`.
 this.isSuperset: (left, right) => {
     right.each((element, marker) => {
         left.containsKey(element).ifFalse(() => {
@@ -122,7 +134,8 @@ this.isSuperset: (left, right) => {
     true
 }
 
-/// Answers whether `left` and `right` have no member in common.
+/// Answers whether `left` and `right` have no member in common. An empty operand
+/// answers `true`.
 this.isDisjoint: (left, right) => {
     left.each((element, marker) => {
         if(right.containsKey(element)) {

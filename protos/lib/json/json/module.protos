@@ -19,21 +19,24 @@
 
 Nodes: import("./internal/Nodes.protos")
 
-/// Answers a fresh JSON null node.
+/// Answers a fresh JSON null node: `nullValue()`.
 this.nullValue: Nodes.slotValue("nullValue")
 
-/// Answers a fresh JSON boolean node; `value` must be canonical `true` or `false`.
+/// Answers a fresh JSON boolean node: `boolean(value)`. `value` must be canonical
+/// `true` or `false`; anything else signals an Error.
 this.boolean: Nodes.slotValue("boolean")
 
-/// Answers a fresh JSON string node; `value` must be a String.
+/// Answers a fresh JSON string node: `string(value)`. `value` must be a String;
+/// anything else signals an Error.
 this.string: Nodes.slotValue("string")
 
-/// Answers a fresh JSON number node of value `coefficient` × 10^`exponent`; both must
-/// be Integers.
+/// Answers a fresh JSON number node of value `coefficient` × 10^`exponent`:
+/// `number(coefficient, exponent)`. Both must be Integers; anything else signals an
+/// Error.
 this.number: Nodes.slotValue("number")
 
-/// Answers a fresh JSON array node of `nodes`; each argument must have one of the six
-/// JSON node kinds.
+/// Answers a fresh JSON array node of its arguments, in order: `array(...nodes)`. Each
+/// argument must have one of the six JSON node kinds; anything else signals an Error.
 this.array: Nodes.slotValue("array")
 
 /// Answers a fresh JSON object node from alternating String names and nodes. A
@@ -44,8 +47,9 @@ this.object: Nodes.slotValue("object")
 TreeParserSource: import("./internal/TreeParser.protos")
 TreeParser: TreeParserSource.create(() => nullValue, () => boolean, () => string, () => number, () => array, () => object)
 
-/// Parses one complete JSON text into a node tree. Malformed text, trailing
-/// content, or a duplicate object name signals an Error.
+/// Parses one complete JSON text into a fresh node tree: `parse(text)`. A non-String
+/// argument, malformed text, trailing content, or a duplicate object name signals an
+/// Error.
 this.parse: TreeParser.slotValue("parse")
 
 Encoder: import("./internal/Encoder.protos")

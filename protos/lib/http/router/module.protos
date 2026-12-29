@@ -28,7 +28,11 @@
 //! The Router acquires no authority, reads no request body, decodes no
 //! percent escape, creates no Task or Actor, and installs no global state.
 
-/// The request router.
+/// The request router. `Router.compile(routes)` answers a handler for the Array
+/// `routes` of `{ method, path, handle }` entries, which is copied. The handler calls
+/// `route.handle(request, match)` for the selected route, where `match` is `{ params,
+/// query }`, and otherwise answers a 404 or 405 response. Invalid, duplicate or
+/// crossing routes signal an Error.
 this.Router: ((facility) => {
     RouteTable: import("../internal/RouteTable.protos")
 

@@ -22,4 +22,7 @@
 // D242: publish the runtime-provided prototypes explicitly; the runtime
 // installs them only into this initializer's private context.
 /// The canonical frozen `BufferedReader` prototype provided by the runtime.
+/// `BufferedReader(source)` answers a fresh reader that borrows the ByteReadable
+/// `source` and may read ahead; `BufferedReader.owning(source)` also closes `source`
+/// when the reader is closed. An invalid source signals an Error before any I/O.
 this.BufferedReader: BufferedReader

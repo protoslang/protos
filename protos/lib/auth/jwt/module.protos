@@ -17,10 +17,24 @@
 //! Caller-provided trusted keys, policy and Instant; no ambient authority.
 //! Only issue, verify and JwtError are public.
 
-/// Prototype for a fresh JWT authentication or token-format failure.
+/// Prototype of the failures that `verify` signals for a malformed, unauthenticated or
+/// unacceptable token. Each failure is a fresh occurrence. An invalid key, policy or
+/// time signals an ordinary Error instead.
 this.JwtError: Error {}
 
-/// Issue a canonical compact HS256 JWT from explicit structured JSON claims.
+/// Issues an HS256 JWT and answers its compact String.
+///
+/// `claims` is a JSON object node of `std:json/json`. It must contain `iss`, `aud`,
+/// `sub`, `iat` and `exp`, and satisfy `policy` at the time `now`; no claim is added.
+/// `signingKey` is Bytes of 32 through 4096 octets and `now` is a
+/// `std:datetime/instant`.
+///
+/// `policy` is an object with the own slots `issuer`, `audience` and `type` (nonempty
+/// Strings), `maxLifetimeSeconds` (a positive Integer) and, optionally,
+/// `clockSkewSeconds` (an Integer from 0 through 300; 0 when absent).
+///
+/// The encoded claims take at most 4096 octets and the token at most 8192. An invalid
+/// argument or an exceeded limit signals an Error.
 this.issue: (claims, signingKey, policy, now) => {
     JSON: import("std:json/json")
     Base64url: import("std:text/base64url")
@@ -70,7 +84,16 @@ this.issue: (claims, signingKey, policy, now) => {
     )
 }
 
-/// Verify a compact HS256 JWT and return claims only after authentication.
+/// Verifies the compact HS256 JWT `token` and answers its claims as a fresh JSON object
+/// node of `std:json/json`.
+///
+/// `verificationKey`, `policy` and `now` are as in `issue`. The claims are read only
+/// after the signature is authenticated. The token type, the issuer, the audience, the
+/// subject, the lifetime and the times must then satisfy `policy` at `now`.
+///
+/// A token that fails any check signals a fresh JwtError. An invalid key, policy or
+/// time signals an ordinary Error. A verified token does not by itself authorize a
+/// user.
 this.verify: (token, verificationKey, policy, now) => {
     JSON: import("std:json/json")
     Base64url: import("std:text/base64url")
