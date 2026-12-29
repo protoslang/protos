@@ -49,7 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * BUG025 closure evidence: the original, unchanged {@code parallel-execution.protos} example runs
+ * BUG025 closure evidence: the maintained {@code parallel-execution.protos} example runs
  * through the real {@code protos debug} CLI entry and a real GraalVM DAP session under each
  * exception filter. The valid {@code ^index} inside the real {@code std:collections/array}
  * implementation must never surface as an exception stop. Unrelated stops are recorded with
@@ -75,6 +75,7 @@ final class ProtosBug025RealDapClosureTest {
             31
             null
             [1, 1, 2, 3, 4, 5, 6, 9]
+            [100, 100, 100, 100]
             """;
     private static final Pattern READINESS =
             Pattern.compile(

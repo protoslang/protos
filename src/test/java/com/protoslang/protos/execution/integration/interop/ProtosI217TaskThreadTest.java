@@ -58,6 +58,9 @@ final class ProtosI217TaskThreadTest {
             assertEquals(4, result);
             threads = embedded(context).taskThreadsForTesting();
             assertTrue(threads.startedCountForTesting() >= 1, "the Task ran on its own thread");
+            assertTrue(threads.threadsForTesting().stream()
+                    .noneMatch(thread -> thread.getName().startsWith("protos-task-worker-")),
+                    "Actor executions never enter the P reuse pool");
         }
         assertEquals(0, threads.liveCountForTesting(), "no Task thread outlives the Context");
     }

@@ -106,6 +106,55 @@ final class ProtosParallelEmbeddingTest {
         assertEquals(parents, evaluate(source.append(sum).toString()));
     }
 
+    /** BUG083: completed P stacks release workers even when their children really suspend. */
+    @Test
+    void repeatedParallelJobsReuseWorkersAfterSuspendingChildren() {
+        List<Thread> workers;
+        try (Context context = context()) {
+            assertEquals(42 * 128, context.eval(ProtosLanguage.ID, """
+                    job: () => {
+                        (() => { (() => { 42 }).future().value() }).future().value()
+                    }
+                    total: 0
+                    for(i, 0, 128) { total = total + job.parallel().value() }
+                    total
+                    """).asLong());
+            workers = taskThreads(context).threadsForTesting();
+            assertTrue(workers.size() <= 3, "three simultaneously live stacks reuse three workers");
+            assertFalse(workers.isEmpty());
+            assertTrue(workers.stream().allMatch(thread -> thread.getName().startsWith("protos-task-worker-")));
+        }
+        assertTrue(workers.stream().noneMatch(Thread::isAlive), "idle workers end with the Context");
+    }
+
+    private static com.protoslang.protos.runtime.ProtosTaskThreads taskThreads(Context context) {
+        context.enter();
+        try {
+            return ProtosLanguageContext.current().embeddedProcessOrNull().taskThreadsForTesting();
+        } finally {
+            context.leave();
+        }
+    }
+
+    /** BUG083: sharing executable roots never shares P workers between Contexts. */
+    @Test
+    void sharedEngineContextsKeepSeparateWorkers() {
+        try (var engine = org.graalvm.polyglot.Engine.create();
+                Context first = Context.newBuilder(ProtosLanguage.ID).engine(engine)
+                        .option("protos.CoreRoot", CORE).allowCreateThread(true).build();
+                Context second = Context.newBuilder(ProtosLanguage.ID).engine(engine)
+                        .option("protos.CoreRoot", CORE).allowCreateThread(true).build()) {
+            String job = "(() => { (() => { 1 }).future().value() }).parallel().value()";
+            assertEquals(1, first.eval(ProtosLanguage.ID, job).asLong());
+            assertEquals(1, second.eval(ProtosLanguage.ID, job).asLong());
+            List<Thread> firstWorkers = taskThreads(first).threadsForTesting();
+            List<Thread> secondWorkers = taskThreads(second).threadsForTesting();
+            assertFalse(firstWorkers.isEmpty());
+            assertFalse(secondWorkers.isEmpty());
+            assertTrue(firstWorkers.stream().noneMatch(secondWorkers::contains));
+        }
+    }
+
     /** BUG082: endless computations that suspend share the carriers with the others. */
     @Test
     void endlessSuspendingJobsDoNotKeepAnotherOneFromRunning() {

@@ -157,6 +157,12 @@ public final class ProtosParallelRuntime {
         return placement==null?null:placement.host();
     }
 
+    /** Whether the domain is registered isolated work, rather than Actor or task-free execution. */
+    @TruffleBoundary
+    public static boolean isIsolatedDomainForRuntime(ProtosActorExecutionDomain domain){
+        return PlacementRegistry.DOMAINS.containsKey(domain);
+    }
+
     public static int configuredCarrierLimit(){
         return CarrierConfiguration.LIMIT;
     }

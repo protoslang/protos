@@ -35,6 +35,13 @@ entry text:
 - [0.1.100–0.1.199](changelog/PROTOS_SPEC_CHANGELOG-0.1.100-0.1.199.md)
 - [0.1.041–0.1.099](changelog/PROTOS_SPEC_CHANGELOG-0.1.041-0.1.099.md)
 
+## [0.1.559] - 2026-12-29
+
+### BUG083 — Parallel CPU admission and physical thread lifetime
+
+- Reconcile `concurrency/PARALLEL_EXECUTION.md` §71.7 with the approved stack-preserving platform-thread architecture: nested progress uses bounded CPU carriers, while suspended stacks may retain separate physical threads without CPU admission.
+- Require bounded outstanding execution to avoid unbounded physical-thread accumulation merely from repeated completed work.
+
 ## [0.1.558] - 2026-12-29
 
 ### BUG081 — Receivers of I/O operations

@@ -520,6 +520,33 @@ that can continue after a suspension takes turns with the others. Endless
 computations that suspend therefore do not keep other `parallel` work from
 running. A computation that never suspends does occupy its carrier until it ends.
 
+CPU carriers and stack-preserving workers have different lifetimes. A suspended
+execution retains its platform thread without holding CPU admission. The current
+runtime reuses a completed P execution's worker within the same embedding
+Context, after its stack and cleanup have finished. Actor-local work and host
+entries do not use that reuse pool. A bounded set of outstanding computations
+can therefore keep creating and completing cooperative children without needing
+a new physical thread for every completed child. Many simultaneously suspended
+stacks may still retain many threads.
+
+Cooperative work composes inside P through the same public operations:
+
+```protos
+cooperate: (steps) => {
+    for(i, 0, steps) { (() => null).future().value() }
+    steps
+}
+jobs: []
+for(i, 0, 4) { jobs = [...jobs, cooperate.parallel(100)] }
+print(Future.all(...jobs).value())
+```
+
+This prints `[100, 100, 100, 100]`. Cooperative children stay in their respective
+parent P domains, and the caller observes all results. The [parallel example](../../protos/examples/concurrency/parallel-execution.protos)
+and [cooperative P tutorial](../../protos/tutorials/09-futures/05-cooperative-parallel-work.protos)
+contain the runnable program. The public API remains `future()`, `parallel(...)`
+and ordinary Future observation; no worker handle is exposed.
+
 Correct programs must not depend on:
 
 ```text
