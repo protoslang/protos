@@ -17,6 +17,17 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.44
+
+- Cancelling a `parallel` computation before it starts now ends its Future.
+  Before, whoever observed that Future waited forever.
+- `cancel()` now reaches a `parallel` computation that has already started, which
+  stops at its next suspension. The Future takes the outcome that the
+  computation reaches: `Cancelled`, the Error of an `ensure` cleanup, or its
+  value when it ends without suspending.
+- The cancellation of a `parallel` computation also reaches the nested `parallel`
+  work that it waits for when no other thread is free to run that work.
+
 ## 0.5.43
 
 - `cancel()` now cancels a Future that adopts another Future that is still
