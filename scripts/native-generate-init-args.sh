@@ -42,12 +42,14 @@ main() {
         fi
     done
 
-    # Keep host native linkage and Unicode case tables out of the image heap.
-    # Process-provider instances and library loading belong to execution time.
+    # Keep host native linkage, Unicode case tables and machine-dependent
+    # scheduler configuration out of the image heap.
     run_time_classes=(
         'com.protoslang.protos.execution.ProtosPosixProcessHandler'
         'com.protoslang.protos.execution.ProtosLinuxConfinedFilesystemNative$Bridge'
         'com.protoslang.protos.execution.ProtosRegexUnicodeFacility$CaseOrbits'
+        'com.protoslang.protos.execution.ProtosParallelRuntime$CarrierConfiguration'
+        'com.protoslang.protos.runtime.ProtosActorScheduler'
     )
 
     for class in "${run_time_classes[@]}"; do
