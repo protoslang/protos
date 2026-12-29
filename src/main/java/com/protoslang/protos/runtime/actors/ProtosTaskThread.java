@@ -27,7 +27,8 @@ import java.util.concurrent.LinkedBlockingQueue;
 
 /**
  * The stack-preserving thread of one resumable execution: a Task, or a Task-free unit such as an
- * Actor initialization.
+ * Actor initialization. P execution records can run on reused workers, but each record and its
+ * suspension messages belong to exactly one execution.
  *
  * <p>The execution's segments run on this thread, which keeps their Java stack while it is
  * suspended, so ordinary operations need no suspension protocol. Exactly one side runs at a time:
@@ -101,7 +102,11 @@ public final class ProtosTaskThread {
         if (!post(new Start(Objects.requireNonNull(segment, "segment"), reply))) {
             throw new IllegalStateException("execution thread already ended");
         }
-        thread.start();
+        if (thread == null) {
+            owner.startReusable(this);
+        } else {
+            thread.start();
+        }
         awaitReply(reply);
     }
 
@@ -222,13 +227,12 @@ public final class ProtosTaskThread {
         post(Shutdown.INSTANCE);
     }
 
-    /** Runs unentered before the thread first enters: waits for the first segment. */
+    /**
+     * Runs unentered before the execution's first segment. That segment is posted before its thread
+     * starts or a worker receives it, so this never waits and a pending interrupt stays pending.
+     */
     void beforeEnter() {
-        try {
-            firstMessage = (Start) messages.take();
-        } catch (InterruptedException e) {
-            throw CompilerDirectives.shouldNotReachHere("unexpected interrupt before thread entry");
-        }
+        firstMessage = (Start) Objects.requireNonNull(messages.poll(), "first segment");
     }
 
     /** The entered body of this thread. */
@@ -250,8 +254,13 @@ public final class ProtosTaskThread {
         }
     }
 
-    /** Runs after the thread left the Context: answers every waiting sender and retires. */
+    /** Runs unentered, including for an abandoned first segment: answers senders and retires. */
     void afterLeave() {
+        if (firstMessage != null) {
+            resumer = firstMessage.reply();
+            firstMessage = null;
+            lastReply = new ProtosExecutionAbandoned();
+        }
         if (task != null) {
             task.detachStackThreadForRuntime(this);
         }
@@ -265,7 +274,9 @@ public final class ProtosTaskThread {
         }
         Object queued;
         while ((queued = messages.poll()) != null) {
-            if (queued instanceof Resume resume) {
+            if (queued instanceof Start start) {
+                start.reply().add(new ProtosExecutionAbandoned());
+            } else if (queued instanceof Resume resume) {
                 resume.reply().add(new ProtosExecutionAbandoned());
             } else if (queued instanceof Abandon abandon) {
                 abandon.reply().add(FINISHED);

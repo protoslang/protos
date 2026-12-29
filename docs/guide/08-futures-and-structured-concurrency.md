@@ -256,6 +256,13 @@ thread to the wait.
 The semantic guarantee is about task suspension/resumption and observable
 ordering, not the scheduler representation.
 
+The current runtime preserves a suspended execution's stack on a platform
+thread. That thread holds no CPU admission while waiting. Within isolated
+`parallel(...)` work, completed executions can release their workers for later
+P-local `future()` work; a suspended execution keeps its worker until its final
+unwind. Actor-local Tasks use dedicated threads. These choices do not change
+Future identity, structured ownership, or cancellation boundaries.
+
 ## Waiting cannot lose a terminal notification
 
 The registration of a pending `value()` waiter and the Future's first terminal

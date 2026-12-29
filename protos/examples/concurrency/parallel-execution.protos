@@ -84,3 +84,13 @@ sorted: Arrays.parallelSort(source, (a, b) => {
     a < b
 })
 print(sorted.value())
+
+// Cooperative children remain in their parent computation's isolated domain.
+// Observe each child before creating the next one, then collect all P results.
+cooperate: (steps) => {
+    for(i, 0, steps) { (() => null).future().value() }
+    steps
+}
+jobs: []
+for(i, 0, 4) { jobs = [...jobs, cooperate.parallel(100)] }
+print(Future.all(...jobs).value())

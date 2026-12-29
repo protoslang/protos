@@ -438,12 +438,17 @@ more efficient, the runtime may do so provided that all observable
 semantics remain unchanged.
 
 This preserves the pay-for-what-you-use principle and prevents nested or
-multi-Actor parallelism from requiring unbounded operating-system-thread
-creation.
+multi-Actor parallelism from requiring unbounded CPU-carrier creation.
+
+Preserving live suspended execution stacks may retain physical threads
+independently of CPU admission. Those suspended executions hold no CPU
+admission. When the number of outstanding executions remains bounded, repeated
+creation and completion of work must not require unbounded accumulation of
+physical threads merely because earlier work has finished.
 
 Nested isolated parallelism must remain capable of progress with bounded CPU
 carriers. A parent parallel computation waiting for child parallel work must not
-semantically require an additional unused operating-system thread or carrier to
+semantically require an additional unused CPU carrier to
 exist before that child can run. An implementation may satisfy this requirement
 through continuation scheduling, helping, work stealing, inline execution,
 carrier release, or another mechanism whose choice is not observable.
