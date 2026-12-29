@@ -85,9 +85,11 @@ jobs:
         github.event.workflow_run.repository.full_name == 'protoslang/protos' &&
         github.event.workflow_run.head_repository.full_name == 'protoslang/protos'))
     # Job-level, after the eligibility condition: skipped fork or
-    # ineligible events never enter or replace the coordinator group.
+    # ineligible events never enter the coordinator group. Overlapping
+    # push/closed/CI events must not replace an already pending job.
     concurrency:
       group: auto-rebase-main
+      queue: max
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10

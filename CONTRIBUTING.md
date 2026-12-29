@@ -804,7 +804,30 @@ When enabled, `.github/workflows/auto-rebase.yml` runs after every push to
 disablement, synchronization, reopening, ready-for-review, conversion to draft
 and closing of same-repository maintainer PRs, so the queue moves on when its
 selected or finalized PR leaves it. One job-level concurrency group, after the
-eligibility condition, serializes coordination. It checks out only trusted
+eligibility condition, serializes coordination with `queue: max` and
+`cancel-in-progress: false`. Overlapping events wait instead of replacing a
+pending coordinator job and marking its integrated commit as cancelled. The
+native queue holds at most 100 pending jobs; additional jobs are cancelled
+when it is full. This is a visible capacity limit, not a coordinator or test
+failure. See [GitHub's concurrency limits](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).
+Each admitted job reads current state after acquiring the slot; it never waits
+for another coordinator job or FULL validation to finish. Duplicate events and
+an empty PR queue are successful no-ops when there is no work. Keep both push
+and PR closing events: a merge advances `main`, while closing without merging
+also releases the selected PR. Failed and cancelled CI completions must still
+wake the coordinator. Manual dispatch and the periodic sweep independently
+recover missed or overflowed events; progress depends on GitHub availability.
+
+After publishing a coordinator change, inspect multiple ordinary integrations:
+record the PR, exact resulting `main` revision, successful strict
+`protos-pr-exhaustive` acceptance, and the overlapping coordinator run IDs and
+conclusions. Check that no pending job was replaced and no post-merge FULL
+validation was introduced. Investigate actual coordination, evidence or
+validation failures separately; they must remain visible. Historical cancelled
+coordinator checks can remain as historical evidence: do not rerun obsolete
+jobs merely to repaint old commits, since a rerun can act on today's PR queue.
+
+The coordinator checks out only trusted
 `main` code with credential persistence disabled and stops without mutation if
 `main` has moved past that checkout. Authenticated fetches of exact OIDs pass
 the token only through per-process Git environment configuration, never in
