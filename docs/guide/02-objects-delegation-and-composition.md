@@ -434,6 +434,41 @@ object.removeSlot("name")
 `close()` and `freeze()` are shallow. They do not recursively close or freeze the
 objects reachable through stored slots.
 
+### Structural API reference
+
+| Message | Arguments | Successful result | Effect on an ordinary receiver |
+| --- | --- | --- | --- |
+| `close()` | None | The exact receiver | Prevents slot creation and removal; existing slots remain writable unless frozen. Repeating it on a closed or frozen receiver returns that receiver. |
+| `freeze()` | None | The exact receiver | Prevents slot creation, removal and reassignment. Repeating it on a frozen receiver returns that receiver. |
+
+Number values of every numeric family, String values, `true`, `false` and `null`
+are immutable by value semantics. The standard structural `close()` and
+`freeze()` behaviors signal a fresh generic `Error` on these receivers, even on
+repeated calls. Intrinsic value immutability is distinct from an ordinary
+object's frozen state; it is not a successful no-op structural transition.
+Supplying arguments to either standard operation also signals an `Error`.
+
+An ordinary object that delegates to one of these values still has its own
+structure and admits ordinary transitions:
+
+```protos
+record: ("name") { label: "editable" }
+record.close() === record       // true
+record.label = "closed"
+record.freeze() === record      // true
+```
+
+The original String remains a String value. The child does not acquire String
+membership or value identity through delegation. Ordinary overriding is
+unchanged: these contracts describe the standard structural behaviors. A
+resource's selected `close()` has its own [lifecycle contract](library/io.md),
+including its Future result, rather than the structural contract above.
+
+The [normative object model](../../spec/semantics/OBJECT_MODEL.md#return-contracts-of-standard-structural-object-messages)
+owns these rules. See the [reflective-slots tutorial](../../protos/tutorials/02-objects/03-reflective-slots.protos)
+and [structural-state example](../../protos/examples/objects/structural-state.protos)
+for executable demonstrations.
+
 The delegation parent is immutable independently of these state transitions.
 
 ## Removing a local override can reveal delegated state

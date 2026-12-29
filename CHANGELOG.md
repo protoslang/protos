@@ -17,6 +17,10 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.52
+
+- Implement D330-A's structural `close()` and `freeze()` receiver contract in the specification: Number values, Strings, Booleans and `null` signal an Error, while ordinary descendants retain ordinary transitions. Add Protos conformance for repeated fresh generic failures, extracted methods, numeric families, descendants and overrides; document the public structural API and demonstrate it in the object tutorial and a runnable example.
+
 ## 0.5.51
 
 - Defer Native parallel carrier configuration and the Actor scheduler's default parallelism to executable startup so they use the running machine's processors and `protos.parallel.carriers` property instead of image-build values. Extend the Native initialization-policy regression to cover both classes.
