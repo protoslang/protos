@@ -817,6 +817,43 @@ class CoordinationTests(unittest.TestCase):
         self.assertNotIn("  push:", trigger)
         self.assertEqual(1, tests.count("'protos-pr-exhaustive'"))
 
+    def test_overlapping_events_keep_pending_coordinators_and_recovery_triggers(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / ".github/workflows/auto-rebase.yml").read_text(encoding="utf-8")
+        self.assertIn("    concurrency:\n      group: auto-rebase-main\n"
+                      "      queue: max\n      cancel-in-progress: false\n", workflow)
+        self.assertNotIn("\nconcurrency:", workflow)
+        self.assertEqual(1, workflow.count("    concurrency:"))
+        self.assertLess(workflow.index("    if: >-"), workflow.index("    concurrency:"))
+        trigger = workflow.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        for token in ("  push:\n    branches:\n      - main\n", "  workflow_dispatch:",
+                      "  schedule:", "  workflow_run:", "      - completed\n",
+                      "  pull_request_target:", "      - closed\n",
+                      "      - synchronize\n", "      - auto_merge_disabled\n"):
+            self.assertIn(token, trigger)
+        self.assertNotIn("continue-on-error", workflow)
+        self.assertIn("    timeout-minutes: 10\n", workflow)
+
+    def test_duplicate_wakeups_after_merge_leave_an_empty_queue_idle(self):
+        github = FakeGitHub(self.repo, self.repo.base, [node(1, self.branch("one"))])
+        self.assertEqual("finalized", self.coordinator(github).run())
+        for event in ("synchronize", "CI completion", "manual dispatch"):
+            with self.subTest(event=event):
+                self.assertEqual("waiting", self.coordinator(github).run())
+                self.assertEqual(1, len(github.mutations))
+        # Native Auto-merge has integrated the accepted PR before these
+        # overlapping wakeups acquire the slot; each reads the new state.
+        github.main = github.nodes[0]["headRefOid"]
+        github.nodes.clear()
+        for event in ("push", "closed", "CI completion", "periodic sweep"):
+            with self.subTest(event=event):
+                self.assertEqual("idle", self.coordinator(github).run())
+                self.assertEqual(1, len(github.mutations))
+        # A later independent PR can still progress after the duplicate events.
+        github.nodes.append(node(2, self.branch("two", github.main)))
+        self.assertEqual("finalized", self.coordinator(github).run())
+        self.assertEqual(2, len(github.mutations))
+
     def test_eligibility_rejects_main_head_branch(self):
         self.assertFalse(coordinate.eligible(node(1, "a" * 40, headRefName="main")))
         self.assertTrue(coordinate.eligible(node(1, "a" * 40)))
