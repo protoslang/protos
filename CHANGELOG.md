@@ -17,6 +17,15 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.42
+
+- Complete the Standard Library API documentation: 160 slots of 35 modules now
+  state their arguments, results and errors. Functions whose signature the API
+  page cannot show, such as those of `std:ffi`, `std:xml/xml`, `std:uri`,
+  `std:toml/toml` and `std:cli/command_line`, now give it in their text.
+- Use the parameter names of the signatures in the documentation of
+  `std:io/files`, and correct the introduction of `std:network/ip_addresses`.
+
 ## 0.5.41
 
 - **BUG077.** The `hash` of a key can now change the Map that is searching for
