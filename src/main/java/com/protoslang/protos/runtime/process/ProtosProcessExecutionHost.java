@@ -18,11 +18,11 @@ package com.protoslang.protos.runtime.process;
 
 import com.protoslang.protos.runtime.ProtosActor;
 import com.protoslang.protos.runtime.ProtosActorScheduler;
-import com.protoslang.protos.runtime.ProtosTask;
 import com.protoslang.protos.runtime.ProtosTaskThreads;
 import java.util.Objects;
 import java.util.Arrays;
 import java.util.Optional;
+import java.util.concurrent.Executor;
 import java.util.function.Supplier;
 
 /**
@@ -225,26 +225,12 @@ public interface ProtosProcessExecutionHost {
         return true;
     }
 
-    /** The carriers one execution host owns for isolated parallel jobs. */
-    interface ParallelCarriers {
-        /**
-         * Accepts {@code job} for a carrier entered in the owning Context.
-         *
-         * @throws java.util.concurrent.RejectedExecutionException when no carrier can take it
-         */
-        void execute(Runnable job);
-
-        /** Registers the running root Task of a job, so closing the host can cancel it. */
-        void begin(ProtosTask root);
-
-        void end(ProtosTask root);
-    }
-
     /**
-     * Returns the carriers of this host's isolated parallel jobs. Jobs of a host that
-     * returns empty use the shared carriers, which enter through {@link #callForRuntime}.
+     * Returns the carriers of this host's isolated parallel jobs, which are entered in the owning
+     * Context and reject a job that none of them can take. Jobs of a host that returns empty use
+     * the shared carriers, which enter through {@link #callForRuntime}.
      */
-    default Optional<ParallelCarriers> parallelCarriersForRuntime() {
+    default Optional<Executor> parallelCarriersForRuntime() {
         return Optional.empty();
     }
 

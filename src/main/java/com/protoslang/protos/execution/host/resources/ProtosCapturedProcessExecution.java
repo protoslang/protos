@@ -232,7 +232,7 @@ public final class ProtosCapturedProcessExecution {
                 processContext.callForRuntime(
                         () -> {
                             activation.executionDomain()
-                                    .dispatchUntilTerminal(inspectorTask, () -> false);
+                                    .dispatchUntilTerminal(inspectorTask);
                             return null;
                         });
                 if (activation.executionDomain().liveTaskCount() != 0) {

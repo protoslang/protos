@@ -538,11 +538,10 @@ public final class ProtosActorExecutionDomain {
      * Context or whose Context is never cancelled. An interrupt of the waiting thread requests the
      * cancellation of {@code root}.
      */
-    public void dispatchUntilTerminal(ProtosTask root, BooleanSupplier helper) {
+    public void dispatchUntilTerminal(ProtosTask root) {
         Objects.requireNonNull(root, "root");
-        Objects.requireNonNull(helper, "helper");
         while (!isTerminal(root)) {
-            if (dispatchOne() || helper.getAsBoolean()) {
+            if (dispatchOne()) {
                 continue;
             }
             synchronized (this) {
@@ -1002,7 +1001,8 @@ public final class ProtosActorExecutionDomain {
         }
     }
 
-    void bindSchedulerWakeup(Runnable wakeup) {
+    /** Installs what runs whenever this domain has new work; at most one per domain. */
+    public void bindSchedulerWakeup(Runnable wakeup) {
         Objects.requireNonNull(wakeup, "wakeup");
         synchronized (this) {
             if (schedulerWakeup != NOOP_WAKEUP) {

@@ -515,6 +515,11 @@ The current implementation uses a bounded process-local carrier pool.
 That is useful implementation evidence, not an API promise that programs may
 observe or select a particular worker count.
 
+A computation that waits for something occupies no carrier meanwhile, and one
+that can continue after a suspension takes turns with the others. Endless
+computations that suspend therefore do not keep other `parallel` work from
+running. A computation that never suspends does occupy its carrier until it ends.
+
 Correct programs must not depend on:
 
 ```text
