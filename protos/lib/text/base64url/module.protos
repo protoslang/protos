@@ -171,9 +171,13 @@ decode: (text) => {
 }
 
 // Publish only the two supported operations.
-/// Encode standard Bytes as canonical unpadded Base64url text.
+/// Encodes standard Bytes as Base64url text without padding: `encode(bytes)`. The
+/// source is copied without retaining or modifying it. Any other argument signals an
+/// Error.
 this.encode: encode
-/// Decode canonical unpadded Base64url text to fresh Bytes.
+/// Decodes the text that `encode` writes into fresh standard Bytes: `decode(text)`. Any
+/// other character, padding, an impossible length, nonzero unused final bits or a
+/// non-String argument signals an Error.
 this.decode: decode
 
 // The helpers remain private initializer bindings, captured by the

@@ -15,7 +15,8 @@
 
 //! Exact mathematical algorithms over ordinary unbounded Core `Integer` values.
 
-/// Returns the non-negative greatest common divisor of two ordinary Integers.
+/// Answers the nonnegative greatest common divisor of the Integers `a` and `b`. `gcd(0,
+/// 0)` is `0`. A non-Integer argument signals an Error.
 this.gcd: (a, b) => {
     // Validate the exact ordinary-Integer family without conversion or delegation.
     Integer.recognizes(a).ifFalse(() => {
@@ -44,7 +45,8 @@ this.gcd: (a, b) => {
     left
 }
 
-/// Returns the non-negative least common multiple of two ordinary Integers.
+/// Answers the nonnegative least common multiple of the Integers `a` and `b`, which is
+/// `0` when either is `0`. A non-Integer argument signals an Error.
 this.lcm: (a, b) => {
     // gcd validates both arguments before any zero short-circuit.
     divisor: gcd(a, b)
@@ -65,7 +67,8 @@ this.lcm: (a, b) => {
     result
 }
 
-/// Returns the exact factorial of a non-negative ordinary Integer.
+/// Answers the exact factorial of the Integer `n`. `factorial(0)` is `1`. A negative or
+/// non-Integer argument signals an Error.
 this.factorial: (n) => {
     // Preserve the strict ordinary-Integer family boundary without conversion.
     Integer.recognizes(n).ifFalse(() => {
@@ -98,7 +101,8 @@ this.factorial: (n) => {
     productRange(2, n)
 }
 
-/// Returns the exact non-negative-integer power using exponentiation by squaring.
+/// Answers the Integer `base` raised to the nonnegative Integer `exponent`, exactly.
+/// `pow(0, 0)` is `1`. A negative exponent or a non-Integer argument signals an Error.
 this.pow: (base, exponent) => {
     Integer.recognizes(base).ifFalse(() => {
         Error().signal()
@@ -130,7 +134,10 @@ this.pow: (base, exponent) => {
     result
 }
 
-/// Returns canonical mathematical modular exponentiation for a positive modulus.
+/// Answers `base` raised to `exponent`, modulo `modulus`, always in the range `[0,
+/// modulus)` even for a negative `base`. It does not construct the full power. All
+/// arguments must be Integers, with `exponent >= 0` and `modulus > 0`; anything else
+/// signals an Error.
 this.powMod: (base, exponent, modulus) => {
     Integer.recognizes(base).ifFalse(() => {
         Error().signal()

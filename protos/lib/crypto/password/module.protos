@@ -23,14 +23,17 @@
 //! Results are delivered as Futures on the originating Actor.
 //! Invalid or unsupported records never verify as false.
 
-/// Password operation error prototype.
-/// The stable own kind is invalidArgument, invalidRecord,
-/// unsupportedRecord, unavailable or capacity.
+/// Prototype of every password failure. Each failure is a fresh occurrence whose own
+/// `kind` is "invalidArgument", "invalidRecord" (a malformed record),
+/// "unsupportedRecord" (a record of another format or profile), "unavailable" (no
+/// hashing service) or "capacity" (too much pending work).
 this.PasswordError: Error {}
 
-/// Hash a password with a caller-supplied sixteen-octet standard Bytes salt.
-/// Answers Future<String>. The private backend snapshots both inputs
-/// before dispatching expensive Argon2id computation.
+/// Hashes a password with a salt of the caller: `hashWithSalt(password, salt)`. Answers
+/// a Future of the record String to store. `password` is a String and `salt` is
+/// standard Bytes of exactly 16 octets, both copied before the work starts. For real
+/// passwords use `hash`, or a salt that is unpredictable and never repeated. A failure
+/// fails the Future with a PasswordError.
 this.hashWithSalt: ((facility, errors) => {
     codec: import("./internal/Record.protos")
 
@@ -47,9 +50,11 @@ this.hashWithSalt: ((facility, errors) => {
     }
 })(_passwordArgon2Facility, this.PasswordError)
 
-/// Hash a password using exactly sixteen octets from an authentic
-/// explicitly supplied D243-C entropy grant.
-/// Answers Future<String>; no implicit randomness is available.
+/// Hashes a password with a new random salt: `hash(password, entropy)`. Answers a
+/// Future of the record String to store, which `verify` accepts. `password` is a
+/// String, and `entropy` is the entropy capability granted to the program, from which
+/// exactly 16 octets are requested; there is no implicit randomness. An invalid
+/// argument fails the Future with a PasswordError.
 this.hash: ((facility, errors, explicitHash) => {
     (password, entropy) => {
         result: null
@@ -78,9 +83,10 @@ this.hash: ((facility, errors, explicitHash) => {
     }
 })(_passwordArgon2Facility, this.PasswordError, this.hashWithSalt)
 
-/// Verify against an exact supported persistent password record.
-/// Answers Future<Boolean>. Only an incorrect password against a
-/// valid record resolves to false.
+/// Checks a password against a stored record: `verify(password, record)`. Answers a
+/// Future of `true` when it matches, or of `false` only when the password is incorrect
+/// and the record is valid. An invalid or unsupported record, or any other failure,
+/// fails the Future with a PasswordError.
 this.verify: ((facility, errors) => {
     codec: import("./internal/Record.protos")
 
@@ -112,9 +118,10 @@ this.verify: ((facility, errors) => {
     }
 })(_passwordArgon2Facility, this.PasswordError)
 
-/// Return false for a valid current-profile record.
-/// Reject invalid and unsupported records synchronously.
-/// This operation never executes Argon2id or acquires entropy.
+/// Answers `false` when the String `record` uses the current profile:
+/// `needsRehash(record)`. Only that profile exists today, so no record answers `true`;
+/// an invalid or unsupported record signals a PasswordError at once. It neither hashes
+/// nor acquires entropy.
 this.needsRehash: ((errors) => {
     codec: import("./internal/Record.protos")
 

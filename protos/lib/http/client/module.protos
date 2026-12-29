@@ -35,7 +35,11 @@
 /// "unsupportedFeature"; it carries no HTTP status.
 this.ClientError: Error {}
 
-/// The single-exchange HTTP/1.1 client.
+/// The single-exchange HTTP/1.1 client. `Client.exchangeOne(duplex, request,
+/// onResponse, limits)` borrows the connected `duplex`;
+/// `Client.exchangeOne.owning(duplex, request, onResponse, limits)` also closes it
+/// exactly once. Both answer a fresh Future of the result of `onResponse(response)`. An
+/// invalid argument fails the Future with InvalidIOArgument before any I/O.
 this.Client: ((facility) => {
     ClientLimits: import("../internal/ClientLimits.protos")
     ClientHead: import("../internal/ClientHead.protos")

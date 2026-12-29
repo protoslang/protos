@@ -117,7 +117,8 @@ compress: (schedule, roundConstants, state) => {
     state[7] = (state[7] + h) & mask32
 }
 
-/// Answers a fresh 32-octet Bytes value holding the SHA-256 digest of `bytes`.
+/// Answers a fresh 32-octet Bytes value holding the SHA-256 digest of `bytes`. `bytes`
+/// must be standard Bytes and is not modified; any other argument signals an Error.
 this.digest: (bytes) => {
     maxBytes: 2305843009213693951
 

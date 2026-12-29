@@ -22,4 +22,8 @@
 // D242: publish the runtime-provided prototypes explicitly; the runtime
 // installs them only into this initializer's private context.
 /// The canonical frozen `BufferedWriter` prototype provided by the runtime.
+/// `BufferedWriter(target)` answers a fresh writer that borrows the ByteWritable
+/// `target`; `BufferedWriter.owning(target)` also closes `target` when the writer is
+/// closed. A completed `write` may leave bytes in the buffer: `flush()` passes them to
+/// `target`. An invalid target signals an Error before any I/O.
 this.BufferedWriter: BufferedWriter

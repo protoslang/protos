@@ -296,6 +296,8 @@ this.rowParser: (emit) => {
 }
 
 /// Parses complete CSV `text` and answers an Array of rows, each an Array of Strings.
+/// An empty text has no rows. Malformed quoting signals an Error, and no partial result
+/// is answered.
 this.parse: (text) => {
     table: Builders.array()
 

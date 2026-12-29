@@ -33,7 +33,11 @@
 /// HTTP status Integer.
 this.HttpError: Error {}
 
-/// The single-request HTTP/1.1 server.
+/// The single-request HTTP/1.1 server. `Server.serveOne(duplex, handler, limits)`
+/// borrows the connected `duplex`; `Server.serveOne.owning(duplex, handler, limits)`
+/// also closes it. Both answer a fresh Future of `null` once the response that
+/// `handler(request)` answers has been sent. An invalid argument fails the Future with
+/// InvalidIOArgument before any I/O.
 this.Server: ((facility) => {
     Session: import("../internal/Session.protos")
     Limits: import("../internal/Limits.protos")

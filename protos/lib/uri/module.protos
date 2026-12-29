@@ -21,11 +21,22 @@ Formatter: FormatterSource.create((text) => parse(text))
 ResolutionSource: import("./internal/Resolution.protos")
 Resolution: ResolutionSource.create((reference) => format(reference))
 
-/// Parses one RFC 3986 URI-reference and preserves its accepted component spelling.
+/// Parses one RFC 3986 URI reference: `parse(text)`. Answers a fresh frozen object with
+/// the slots `scheme`, `userInfo`, `host`, `port`, `path`, `query` and `fragment`. Each
+/// is a String with the exact spelling of the text, including `port`, or `null` when
+/// the component is absent; `path` is always a String. Nothing is normalized or
+/// percent-decoded. A non-String argument or invalid text, such as a space or a
+/// non-ASCII character, signals an Error.
 this.parse: Parser.slotValue("parse")
 
-/// Serializes one validated seven-component RFC 3986 URI-reference record.
+/// Answers the text of a URI reference: `format(reference)`. `reference` is any object
+/// with the seven slots that `parse` answers. A component that is invalid, or that
+/// would not be read back unchanged by `parse`, signals an Error.
 this.format: Formatter.slotValue("format")
 
-/// Resolves one RFC 3986 URI-reference against one absolute-URI base.
+/// Resolves a reference against a base by the rules of RFC 3986 section 5:
+/// `resolve(base, reference)`. Both are objects like the ones `parse` answers, not
+/// Strings. Answers a fresh frozen object of the same form, with the dot segments
+/// removed from its path when it does not come unchanged from `base`. A `base` without
+/// a scheme or with a fragment, or an invalid component, signals an Error.
 this.resolve: Resolution.slotValue("resolve")

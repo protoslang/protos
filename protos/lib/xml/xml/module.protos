@@ -16,7 +16,10 @@
 //! Secure DTD-free XML 1.0 and Namespaces 1.0, in ordinary Actor-local Protos.
 //! Importing this module acquires no I/O authority. See spec/semantics/XML.md.
 
-/// Prototype of XML-owned failures, with own kind, offset and limit payload slots.
+/// Prototype of the failures of this module. Each failure is a fresh occurrence with
+/// three own slots: `kind`, one of "syntax", "namespace", "unsupported", "limit",
+/// "argument" and "lifecycle"; `offset`, the Unicode scalar position in the original
+/// input or `null`; and `limit`, the name of the exceeded limit or `null`.
 this.XmlError: Error {}
 ErrorsSource: import("./internal/Errors.protos")
 Errors: ErrorsSource.create(XmlError)
@@ -34,13 +37,31 @@ Markup: MarkupSource.create(Errors, Characters, Limits, References, Records)
 ParserSource: import("./internal/EventParser.protos")
 Parser: ParserSource.create(Errors, Characters, Limits, References, Records, Namespaces, Markup)
 
-/// Creates a parser with feed(String) and finish(), delivering frozen events.
-/// Limits are snapshotted; text blocks contain exactly 4096 scalars plus residuals.
+/// Answers an incremental parser: `eventParser(emit, limits: null)`. `feed(text)`
+/// consumes a String and `finish()` ends the document; both answer the parser.
+/// `emit(event)` receives fresh frozen events of `kind` `declaration`, `startElement`,
+/// `text`, `comment`, `processingInstruction` or `endElement`. Long text arrives in
+/// blocks of 4096 scalars and a shorter last one.
+///
+/// `limits` is `null` or an object that replaces any of the default limits:
+/// `maxDocumentScalars` 2097152, `maxDepth` 256, `maxAttributesPerElement` 256,
+/// `maxNamespaceDeclarationsPerElement` 128, `maxNameScalars` 1024,
+/// `maxAttributeScalars` 262144, `maxTokenScalars` 1048576 and `maxNodes` 250000. Each
+/// is a positive Integer.
+///
+/// Invalid XML, an exceeded limit or use after `finish()` signals an XmlError. A
+/// failure during `feed` or `finish`, including one of `emit`, leaves the parser
+/// unusable.
 this.eventParser: Parser.slotValue("eventParser")
 
 TreeSource: import("./internal/TreeBuilder.protos")
 Tree: TreeSource.create(Records)
-/// Parses one complete String into a fresh, individually frozen ordinary XML tree.
+/// Parses the String `text`, one complete XML document, and answers a fresh tree of
+/// individually frozen objects. The document has `declaration` (or `null`), `prolog`,
+/// `root` and `epilog`. An element has `name`, `attributes`, `namespaceDeclarations`
+/// and `children`, and a name has `namespaceURI`, `localName` and `prefix`. `limits` is
+/// as in `eventParser`. Invalid XML, including any DOCTYPE, or an exceeded limit
+/// signals an XmlError.
 this.parse: (text, limits: null) => {
     if(!String.recognizes(text)) { Errors.argument() }
     builder: Tree.builder()
@@ -50,33 +71,58 @@ this.parse: (text, limits: null) => {
 
 QueriesSource: import("./internal/Queries.protos")
 Queries: QueriesSource.create(Errors, Characters, Records)
-/// Returns a fresh open Array of matching direct Element children, in order.
+/// Answers a fresh open Array of the direct child elements of `element` with the given
+/// name, in document order: `elements(element, namespaceURI, localName)`.
+/// `namespaceURI` is `null` for a name without a namespace. The Array is empty when
+/// none matches. An invalid argument signals an XmlError.
 this.elements: Queries.slotValue("elements")
-/// Returns the first matching direct Element child, or null.
+/// Answers the first direct child element of `element` with the given name, or `null`
+/// when none matches: `firstElement(element, namespaceURI, localName)`. The arguments
+/// are as in `elements`.
 this.firstElement: Queries.slotValue("firstElement")
-/// Returns an ordinary attribute's String value, or null when absent.
+/// Answers the String value of an attribute of `element`, or `null` when it is absent:
+/// `attribute(element, namespaceURI, localName)`. An attribute without a prefix has no
+/// namespace, so its `namespaceURI` is `null` even below a default namespace. An
+/// invalid argument signals an XmlError.
 this.attribute: Queries.slotValue("attribute")
-/// Concatenates descendant Text in order, ignoring comments and PI; rejects cycles.
+/// Answers one String with all the text inside `element`, at any depth, in document
+/// order: `textContent(element)`. Comments and processing instructions are ignored and
+/// no separator is added. An invalid or cyclic tree signals an XmlError.
 this.textContent: Queries.slotValue("textContent")
 
 EscapingSource: import("./internal/Escaping.protos")
 Escaping: EscapingSource.create(Errors, Characters, Limits)
 WriterSource: import("./internal/EventWriter.protos")
 Writer: WriterSource.create(Errors, Limits, Records, Namespaces, Escaping)
-/// Creates a writer delivering one validated nonempty String per accepted event.
-/// finish() checks completion without emitting output; errors leave it terminal.
+/// Answers an incremental writer: `eventWriter(emit, limits: null)`. `feed(event)`
+/// accepts the events of `eventParser`, validates each one and calls `emit(text)` once
+/// with its nonempty text. `finish()` requires a complete document and emits nothing.
+/// Both answer the writer. `limits` is as in `eventParser` and applies to the output.
+/// An invalid event, an exceeded limit or use after `finish()` signals an XmlError; a
+/// failure during an accepted operation leaves the writer unusable.
 this.eventWriter: Writer.slotValue("eventWriter")
 EncoderSource: import("./internal/TreeEncoder.protos")
 Encoder: EncoderSource.create(Errors, Records, () => eventWriter)
-/// Encodes a canonical document through eventWriter; omits declaration encoding.
+/// Answers the XML text of a document like the ones `parse` answers: `encode(document,
+/// limits: null)`. `limits` is as in `eventParser`. Parsing the text gives an
+/// equivalent document, but the declaration omits `encoding`, and quotes, CDATA and
+/// empty-element spelling are not preserved. No namespace declaration is added. An
+/// invalid or cyclic tree, or an exceeded limit, signals an XmlError.
 this.encode: Encoder.slotValue("encode")
 
 ReaderSource: import("./internal/ReaderAdapter.protos")
 Reader: ReaderSource.create(Errors, () => eventParser)
-/// Borrows a reader; each read() performs one readText() and returns Future<Boolean>.
+/// Answers an adapter that parses from a TextReader: `readEvents(textReader, emit,
+/// limits: null)`. Each `read()` reads one chunk, feeds it to an `eventParser(emit,
+/// limits)` and answers a Future of `true`, or of `false` once the input has ended and
+/// the document is complete. A `read()` while another is pending, or after the end or a
+/// failure, signals an XmlError. The adapter does not close `textReader`.
 this.readEvents: Reader.slotValue("readEvents")
 WriterAdapterSource: import("./internal/WriterAdapter.protos")
 WriterAdapter: WriterAdapterSource.create(Errors, Records, () => eventWriter)
-/// Borrows a writer; feed/finish return Futures of the adapter. finish writes "" once.
-/// Neither adapter closes, flushes, retries, rewinds, or cancels its upstream operation.
+/// Answers an adapter that writes to a TextWriter: `writeEvents(textWriter, limits:
+/// null)`. `feed(event)` encodes one event and writes it, and `finish()` requires a
+/// complete document and then performs an ordered write of `""`. Both answer a Future
+/// of the adapter. An operation while another is pending, or after `finish()` or a
+/// failure, signals an XmlError. The adapter neither flushes nor closes `textWriter`.
 this.writeEvents: WriterAdapter.slotValue("writeEvents")

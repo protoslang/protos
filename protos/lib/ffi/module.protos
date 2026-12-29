@@ -140,7 +140,8 @@ checkedAdd: Layouts.slotValue("checkedAdd")
 checkedMultiply: Layouts.slotValue("checkedMultiply")
 alignUp: Layouts.slotValue("alignUp")
 
-/// Declare a named member of a struct or union. Any String is a field name.
+/// Declares a named member of a struct or union: `field(name, layout)`. `name` is any
+/// String and `layout` a storage layout.
 this.field: Layouts.slotValue("field")
 
 admitFields: Layouts.slotValue("admitFields")
@@ -149,32 +150,39 @@ member: Layouts.slotValue("member")
 
 aggregate: Layouts.slotValue("aggregate")
 
-/// Declare a C struct: source-ordered members with internal and tail padding.
+/// Declares a C struct from a nonempty Array of `field` declarations with distinct
+/// names: `struct(fields)`. Members keep the order of the Array, with the internal and
+/// tail padding of C.
 this.struct: Layouts.slotValue("struct")
 
-/// Declare a C union: every member at offset zero, no active-member tag.
+/// Declares a C union from a nonempty Array of `field` declarations with distinct
+/// names: `union(fields)`. Every member is at offset zero, and there is no
+/// active-member tag.
 this.union: Layouts.slotValue("union")
 
-/// Declare a fixed C array of a positive exact count; storage is not allocated.
+/// Declares a fixed C array of `count` elements, a positive Integer: `array(element,
+/// count)`. `element` is a storage layout. No storage is allocated.
 this.array: Layouts.slotValue("array")
 
-/// Declare a typed C data pointer to a storage layout or to FFI.void.
-/// The declaration is descriptive only: it carries no address.
+/// Declares a typed C data pointer: `pointer(pointee)`. `pointee` is a storage layout
+/// or `FFI.void`. The declaration is descriptive only: it carries no address.
 this.pointer: Layouts.slotValue("pointer")
 
-/// Declare a borrowed result of a plain typed pointer: admitted only as a
-/// return or out target. Each result is valid until the next call not
-/// declared preserving, a release, or the end of the native session.
+/// Declares a borrowed result of a plain typed pointer: `borrowedPointer(pointer)`. It
+/// is admitted only as a return or out target. Each result is valid until the next call
+/// not declared preserving, a release, or the end of the native session.
 this.borrowedPointer: Layouts.slotValue("borrowedPointer")
 
-/// Exact native byte size of a storage layout.
+/// Answers the exact native size of a storage layout, in bytes: `sizeOf(layout)`.
 this.sizeOf: Layouts.slotValue("sizeOf")
 
-/// Exact native alignment of a storage layout.
+/// Answers the exact native alignment of a storage layout, in bytes: `alignOf(layout)`.
 this.alignOf: Layouts.slotValue("alignOf")
 
-/// Byte offset reached by an Array path of field names and array indices.
-/// Pointers are never dereferenced; an empty path answers zero.
+/// Answers the byte offset reached inside a storage layout: `offsetOf(layout, path)`.
+/// `path` is an Array of field names and array indices. Pointers are never
+/// dereferenced; an empty path answers zero. A path that does not exist signals an
+/// Error.
 this.offsetOf: Layouts.slotValue("offsetOf")
 
 // The session context, acquired on the first operation that needs the
@@ -202,82 +210,94 @@ nativeType: NativeTypes.slotValue("nativeType")
 BindingsSource: import("./internal/Bindings.protos")
 Bindings: BindingsSource.create(Arrays, Interop, fail, isGroup, isOutTarget, isParameterDeclaration, isReturnDeclaration, isVariadicParameterDeclaration, make, metadata, nativeType, operation, owners, pointerType, providerContext, register, requireArity, requireString, voidDescriptor, () => nativeContext)
 
-/// Declare a logical opaque reference type in the supplied authorized library.
+/// Declares an opaque reference type of an authorized library: `opaque(library,
+/// nativeTypeName)`. `nativeTypeName` is a String with a C identifier.
 this.opaque: Bindings.slotValue("opaque")
 
 AssociationsSource: import("./internal/Associations.protos")
 Associations: AssociationsSource.create(associations, fail, isOrdinaryObject, requireArity, storage)
 
-/// Associate an exact ordinary prototype with an exact storage layout and
-/// answer the prototype. Repeating the same association is idempotent; a
-/// different layout for an already associated prototype is an Error. The
+/// Associates an ordinary prototype with a storage layout and answers the prototype:
+/// `prototype(layout, ordinaryPrototype)`. Repeating the same association is
+/// idempotent; a different layout for an already associated prototype is an Error. The
 /// prototype is neither mutated nor invoked.
 this.prototype: Associations.slotValue("prototype")
 
-/// The exact layout associated with this exact prototype; no delegation lookup.
+/// Answers the layout associated with exactly this prototype, without delegation
+/// lookup: `layoutOf(prototype)`. A prototype without an association signals an Error.
 this.layoutOf: Associations.slotValue("layoutOf")
 
-/// Admit null in addition to a plain opaque descriptor or typed pointer.
+/// Answers a descriptor that also admits null: `nullable(descriptor)`. `descriptor` is
+/// a plain opaque descriptor or typed pointer; anything else signals an Error.
 this.nullable: Bindings.slotValue("nullable")
 
-/// Declare result custody with a destructor returning void or i32.
-/// This declaration resolves the destructor; it does not acquire a resource.
+/// Declares a result that the program owns and releases with `FFI.release`:
+/// `owned(opaqueDescriptor, releaseSymbol, releaseReturnDescriptor)`. `releaseSymbol`
+/// names the C destructor, which takes one reference and returns `FFI.void` or
+/// `FFI.i32`. This declaration resolves the destructor; it does not acquire a resource.
 this.owned: Bindings.slotValue("owned")
 
-/// Declare a zero-initialized output position, consuming no call argument.
+/// Declares a zero-initialized output position, which consumes no call argument:
+/// `out(descriptor)`. Its value is part of the result of the call; see `bind`. `void`,
+/// `utf8z`, fields, fixed arrays and other outputs are not admitted.
 this.out: Bindings.slotValue("out")
 
 publish: Bindings.slotValue("publish")
 
 declareBinding: Bindings.slotValue("declareBinding")
 
-/// Bind a trusted ABI declaration and answer a fresh ordinary Closure.
-/// Parameters are snapshotted. Results with outs are fresh ordinary Arrays
-/// ordered [nativeReturn, out0, ...]; a C error status remains ordinary data.
-/// A struct or union parameter takes a live region of that exact layout,
-/// copied for the call; a struct or union return or out answers a fresh
-/// independently owned region, released with FFI.release.
+/// Binds a C function and answers a fresh ordinary Closure that calls it:
+/// `bind(library, symbol, returnDescriptor, argumentDescriptors)`. The declaration is
+/// trusted, and the Array of descriptors is copied. Without outputs, a call answers the
+/// native result; with outputs, a fresh ordinary Array ordered `[nativeReturn, out0,
+/// ...]`. A C error status remains ordinary data. A struct or union parameter takes a
+/// live region of that exact layout, copied for the call; a struct or union return or
+/// out answers a fresh independently owned region, released with FFI.release.
 this.bind: Bindings.slotValue("bind")
 
-/// Bind the C function at a pointer and answer a fresh ordinary Closure, with
-/// the declaration and results of bind. The pointer is a live FFI.void pointer
-/// that came from C, not borrowed and without a known extent. The anchor is a
-/// live owned C handle of this module, trusted to keep the function alive:
-/// after its release, every call is an Error before native code. A wrong
-/// pointer, signature or anchor can corrupt memory or terminate the process.
+/// Binds the C function at a pointer and answers a fresh ordinary Closure, with the
+/// declaration and results of `bind`: `bindPointer(library, pointer, returnDescriptor,
+/// argumentDescriptors, anchor)`. The pointer is a live FFI.void pointer that came from
+/// C, not borrowed and without a known extent. The anchor is a live owned C handle of
+/// this module, trusted to keep the function alive: after its release, every call is an
+/// Error before native code. A wrong pointer, signature or anchor can corrupt memory or
+/// terminate the process.
 this.bindPointer: Bindings.slotValue("bindPointer")
 
-/// Like bind, with the trusted declaration that the C function leaves earlier
-/// borrowed native regions valid; such calls do not revoke them.
+/// Like `bind`, with the same parameters and the trusted declaration that the C
+/// function leaves earlier borrowed native regions valid; such calls do not revoke
+/// them.
 this.bindPreserving: Bindings.slotValue("bindPreserving")
 
-/// Bind a trusted declaration of a variadic C function and answer a fresh
-/// ordinary Closure. Both descriptor Arrays are snapshotted; at least one
-/// fixed C position is required and the variadic part may be empty. Each
-/// variadic descriptor fixes its type: i8, u8, i16 and u16 travel promoted to
-/// int and f32 to double after the original range or binary32 rounding is
-/// applied. A variadic position admits only scalars, utf8z, typed pointers
-/// and opaque references, plain or nullable. Results are published exactly
-/// as by bind.
+/// Binds a variadic C function and answers a fresh ordinary Closure:
+/// `bindVariadic(library, symbol, returnDescriptor, fixedDescriptors,
+/// variadicDescriptors)`. The declaration is trusted, and both Arrays are copied; at
+/// least one fixed C position is required and the variadic part may be empty. Each
+/// variadic descriptor fixes its type: i8, u8, i16 and u16 travel promoted to int and
+/// f32 to double after the original range or binary32 rounding is applied. A variadic
+/// position admits only scalars, utf8z, typed pointers and opaque references, plain or
+/// nullable. Results are those of `bind`.
 this.bindVariadic: Bindings.slotValue("bindVariadic")
 
-/// Like bindVariadic, with the trusted declaration that the C function leaves
-/// earlier borrowed native regions valid; such calls do not revoke them.
+/// Like `bindVariadic`, with the same parameters and the trusted declaration that the C
+/// function leaves earlier borrowed native regions valid; such calls do not revoke
+/// them.
 this.bindVariadicPreserving: Bindings.slotValue("bindVariadicPreserving")
 
 releaseOwned: Bindings.slotValue("releaseOwned")
-/// Retire an owned handle before attempting its destructor, without retries.
-/// Answers the exact native destructor result, including an error status.
-/// An allocated native region root is retired, revoking every view, slice
-/// and pointer derived from it, and its storage freed; that answers null.
+/// Releases an owned handle or an allocated region once: `release(ownedHandle)`. A
+/// handle is retired before its C destructor is called, without retries, and the answer
+/// is the exact result of the destructor, including an error status. An allocated
+/// region is retired with every view, slice and pointer derived from it, its storage is
+/// freed, and the answer is null. Anything that is not owned, or is already released,
+/// signals an Error.
 this.release: Bindings.slotValue("release")
 
-/// Answer a pointer capability without an Integer address. For a live owned
-/// C handle of this module: a pass-only void pointer that retains the handle
-/// (which keeps its custody, destructor and release). For a live native
-/// region or view: a pointer to its exact layout (void for a byte slice)
-/// with its known extent, its permission and its provenance, and no
-/// destructor authority.
+/// Answers a pointer capability without an Integer address: `addressOf(value)`. For a
+/// live owned C handle of this module: a pass-only void pointer that retains the handle
+/// (which keeps its custody, destructor and release). For a live native region or view:
+/// a pointer to its exact layout (void for a byte slice) with its known extent, its
+/// permission and its provenance, and no destructor authority.
 this.addressOf: Bindings.slotValue("addressOf")
 
 // ---- native memory (RootActor provider session; no C library is acquired)
@@ -288,34 +308,35 @@ cTypes: DescriptorsSource.aliases(i32Descriptor, i64Descriptor, sizeTDescriptor,
 MemorySource: import("./internal/Memory.protos")
 Memory: MemorySource.create(cTypes, checkedAdd, checkedSize, fail, nativeContextFacility, operation, owners, physical, providerContext, requireArity, requirePositive, requireString, storage)
 
-/// The exact existing descriptor of a supported C type spelling: "int",
-/// "long", "long long", "size_t" or "double". Any other String is an Error.
-/// The native platform is verified; no library is acquired or called.
+/// Answers the existing descriptor of a supported C type spelling: `cType(name)`.
+/// `name` is "int", "long", "long long", "size_t" or "double"; any other String is an
+/// Error. The native platform is verified; no library is acquired or called.
 this.cType: Memory.slotValue("cType")
 
 allocateRoot: Memory.slotValue("allocateRoot")
 
-/// Allocate zero-initialized native storage of exactly a storage layout's
-/// size and alignment, independently owned until FFI.release. Answers a
+/// Allocates zero-initialized native storage with exactly the size and alignment of a
+/// storage layout, independently owned until FFI.release: `allocate(layout)`. Answers a
 /// typed native region indexed by field name or element position.
 this.allocate: Memory.slotValue("allocate")
 
-/// A non-owning byte view (indexed as u8) of byteLength bytes starting at
-/// byteOffset of a live region; nothing is copied and nothing is extended.
-/// An empty view (byteLength 0) is admitted and has no valid index.
+/// Answers a non-owning view, indexed as u8, of part of a live region: `slice(region,
+/// byteOffset, byteLength)`. Nothing is copied and nothing is extended. An empty view
+/// (`byteLength` 0) is admitted and has no valid index.
 this.slice: Memory.slotValue("slice")
 
-/// A borrowed typed region of a storage layout over a live pointer whose
-/// known extent covers it, natively aligned, whose pointee is that exact
-/// layout or void. A pointer of unknown extent is never viewed.
+/// Answers a borrowed typed region over a live pointer: `view(pointer, layout)`. The
+/// known extent of the pointer must cover the storage layout, with its native
+/// alignment, and its pointee must be that exact layout or void. A pointer of unknown
+/// extent is never viewed.
 this.view: Memory.slotValue("view")
 
-/// A bounded pointer for byteLength bytes at pointer, with access "read" or
-/// "readWrite", anchored by: a live allocation root containing the whole
-/// range, a live owned C handle of this module, the pointer itself when it
-/// is borrowed, or an authorized library facade for its static storage.
-/// Assertions over C storage are trusted, not proven; none widens a known
-/// extent, upgrades a read-only pointer or revives an expired one.
+/// Answers a bounded pointer to `byteLength` bytes at `pointer`: `assumeExtent(pointer,
+/// byteLength, anchor, access)`. `access` is "read" or "readWrite". `anchor` is a live
+/// allocation root containing the whole range, a live owned C handle of this module,
+/// the pointer itself when it is borrowed, or an authorized library facade for its
+/// static storage. Assertions over C storage are trusted, not proven; none widens a
+/// known extent, upgrades a read-only pointer or revives an expired one.
 this.assumeExtent: Memory.slotValue("assumeExtent")
 
 // ---- explicit aggregate projection to and from ordinary Maps and Arrays
@@ -323,11 +344,11 @@ this.assumeExtent: Memory.slotValue("assumeExtent")
 ProjectionPlanSource: import("./internal/ProjectionPlan.protos")
 ProjectionPlan: ProjectionPlanSource.create(Arrays, descriptors, fail, isGroup, isRegistered, layouts, operation, providerContext, register, requireArity, requireNonnegative, requireString, storage)
 
-/// Declare the explicit member selection of the union reached by an Array
-/// path of member names (Strings) and array indices (non-negative Integers);
-/// the empty path names a root union. The path is copied and frozen. The
-/// declaration is checked against a concrete layout only when it is used; it
-/// is never an ABI descriptor and acquires no provider.
+/// Declares which member of a union is selected: `unionArm(path, memberName)`. `path`
+/// is the Array of member names (Strings) and array indices (nonnegative Integers) that
+/// reaches the union; the empty path names a root union. The path is copied and frozen.
+/// The declaration is checked against a concrete layout only when it is used; it is
+/// never an ABI descriptor and acquires no provider.
 this.unionArm: ProjectionPlan.slotValue("unionArm")
 
 requireMap: ProjectionPlan.slotValue("requireMap")
@@ -355,10 +376,11 @@ Projection: ProjectionSource.create(allocateRoot, fail, operation, projectionLay
 
 readGroup: Projection.slotValue("readGroup")
 
-/// Read a live struct or union region into fresh ordinary containers: a Map
-/// per struct, a Map holding only the selected member per union, an Array per
-/// fixed array. Scalars are copied by value; pointer members stay pointer
-/// capabilities and are not dereferenced. `arms` selects every reached union.
+/// Reads a live struct or union region into fresh ordinary containers:
+/// `readFields(region, arms)`. The result has a Map per struct, a Map holding only the
+/// selected member per union, and an Array per fixed array. Scalars are copied by
+/// value; pointer members stay pointer capabilities and are not dereferenced. `arms` is
+/// an Array of `unionArm` declarations that selects every reached union.
 this.readFields: Projection.slotValue("readFields")
 
 captureGroup: Projection.slotValue("captureGroup")
@@ -367,12 +389,13 @@ writeGroup: Projection.slotValue("writeGroup")
 
 commitPrepared: Projection.slotValue("commitPrepared")
 
-/// Write fresh ordinary containers into a live writable struct or union
-/// region and answer the region. `fields` must match the selected shape
-/// exactly. Every selection and value is admitted before the destination is
-/// changed: a rejected write leaves every destination byte unchanged. Bytes
-/// outside the written members, padding included, keep their contents. The
-/// write is not atomic with respect to concurrently running C code.
+/// Writes ordinary containers into a live writable struct or union region and answers
+/// the region: `writeFields(region, fields, arms)`. `fields` has the form that
+/// `readFields` answers and must match the selected shape exactly; `arms` is as in
+/// `readFields`. Every selection and value is admitted before the destination is
+/// changed: a rejected write leaves every destination byte unchanged. Bytes outside the
+/// written members, padding included, keep their contents. The write is not atomic with
+/// respect to concurrently running C code.
 this.writeFields: Projection.slotValue("writeFields")
 
 // ---- ordinary object snapshots of an exactly associated prototype
@@ -388,21 +411,21 @@ ObjectProjection: ObjectProjectionSource.create(associations, captureGroup, comm
 snapshotGroup: ObjectProjection.slotValue("snapshotGroup")
 snapshotValue: ObjectProjection.slotValue("snapshotValue")
 
-/// Read a live struct or union region into a fresh open ordinary object whose
-/// immediate parent is `prototype`, exactly associated with the region's
-/// layout. Its local slots are exactly the projected member names; nested
-/// structs and unions are ordinary objects of Object and fixed arrays are
-/// Arrays. `arms` selects every reached union. The object owns no native
-/// memory; prototype's call, construct and init are never invoked.
+/// Reads a live struct or union region into a fresh open ordinary object:
+/// `readAs(prototype, region, arms)`. Its immediate parent is `prototype`, exactly
+/// associated with the layout of the region. Its local slots are exactly the projected
+/// member names; nested structs and unions are ordinary objects of Object and fixed
+/// arrays are Arrays. `arms` is as in `readFields`. The object owns no native memory;
+/// the call, construct and init of `prototype` are never invoked.
 this.readAs: ObjectProjection.slotValue("readAs")
 
 captureSlots: ObjectProjection.slotValue("captureSlots")
 captureSlotValue: ObjectProjection.slotValue("captureSlotValue")
 
-/// Write the local slots of an ordinary object into a live writable struct or
-/// union region and answer the region. The object's immediate parent, observed
-/// through the canonical `parent`, must be exactly associated with the
-/// region's layout; members are read through the canonical `slotValue` as
-/// local slots only. Every value is admitted before the destination changes,
-/// exactly as writeFields admits it.
+/// Writes the local slots of an ordinary object into a live writable struct or union
+/// region and answers the region: `writeFrom(region, value, arms)`. The immediate
+/// parent of `value`, observed through the canonical `parent`, must be exactly
+/// associated with the layout of the region; members are read through the canonical
+/// `slotValue` as local slots only. `arms` is as in `readFields`. Every value is
+/// admitted before the destination changes, exactly as writeFields admits it.
 this.writeFrom: ObjectProjection.slotValue("writeFrom")

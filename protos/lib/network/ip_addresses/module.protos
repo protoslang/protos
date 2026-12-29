@@ -13,9 +13,9 @@
 // WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
 // the specific language governing rights and limitations under the License.
 
-//! Construction, parsing, and formatting of canonical `IpAddress` values; the
+//! Construction, parsing, and formatting of canonical `IpAddress` values.
 //! The canonical `IpAddress` prototype is published by the runtime;
-//! its construction, equality and hash behavior are implemented in Protos. 
+//! its construction, equality and hash behavior are implemented in Protos.
 
 /// Private exact octet codec. Addresses are encoded as fixed-width arrays of 4
 /// (IPv4) or 16 (IPv6) Integer octets in network order using exact guest
@@ -511,9 +511,10 @@ this.parse: (text) => {
     result
 }
 
-/// Formats an `IpAddress`: IPv4 as dotted decimal, IPv6 as lowercase hextets
-/// with the leftmost longest run of two or more zero hextets compressed to `::`,
-/// and IPv4-mapped IPv6 as `::ffff:` followed by dotted decimal.
+/// Formats the `IpAddress` `address`: IPv4 as dotted decimal, IPv6 as lowercase hextets
+/// with the leftmost longest run of two or more zero hextets compressed to `::`, and
+/// IPv4-mapped IPv6 as `::ffff:` followed by dotted decimal. Any other argument signals
+/// an Error.
 this.format: ((codec) => (address) => {
     IpAddress.recognizes(address).ifFalse(() => {
         fail()
@@ -741,4 +742,8 @@ context.removeSlot("_ipOctets")
 // D242: publish the runtime-provided prototypes explicitly; the runtime
 // installs them only into this initializer's private context.
 /// The canonical frozen `IpAddress` prototype provided by the runtime.
+/// `IpAddress(version, bits)` answers a fresh frozen address from version 4 or 6 and
+/// the Integer value of its 32 or 128 bits; anything else signals an Error.
+/// `IpAddress.recognizes(value)` answers whether `value` is an address. Equal addresses
+/// are `==` and have the same `hash`.
 this.IpAddress: IpAddress

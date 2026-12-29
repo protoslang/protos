@@ -187,8 +187,9 @@ this.parse: (text) => {
     IpEndpoint(address, port)
 }
 
-/// Formats an `IpEndpoint` as `address:port` for IPv4 or `[address]:port` for
-/// IPv6, using `IpAddresses.format` and a decimal port.
+/// Formats the `IpEndpoint` `endpoint` as `address:port` for IPv4 or `[address]:port`
+/// for IPv6, using `IpAddresses.format` and a decimal port. Any other argument signals
+/// an Error.
 this.format: (endpoint) => {
     IpEndpoint.recognizes(endpoint).ifFalse(() => {
         fail()
@@ -265,4 +266,8 @@ this.format: (endpoint) => {
 // D242: publish the runtime-provided prototypes explicitly; the runtime
 // installs them only into this initializer's private context.
 /// The canonical frozen `IpEndpoint` prototype provided by the runtime.
+/// `IpEndpoint(address, port)` answers a fresh frozen endpoint of an `IpAddress` and an
+/// Integer port in 1..65535; anything else signals an Error.
+/// `IpEndpoint.recognizes(value)` answers whether `value` is an endpoint. Equal
+/// endpoints are `==` and have the same `hash`.
 this.IpEndpoint: IpEndpoint

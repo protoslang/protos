@@ -660,11 +660,21 @@ publicationOperations: {
 publicationOperations.freeze()
 publicationRead: this.readBoundedBytes
 
-/// Synchronously admits explicit writable Filesystem, nonempty Path, genuine
-/// Entropy, Bytes and nonnegative bound, and snapshots both byte values.
-/// Answers a fresh frozen receipt with completion and outcome(). Requires an
-/// explicitly assured supported provider. Observe completion and outcome for
-/// publication and possibly retained staging; cancellation never rolls back.
+/// Publishes the Bytes `newBytes` at `path` as one step, after writing them to a
+/// private temporary file beside it. With `expectedBytes` `null`, `path` must not
+/// exist. Otherwise it must be a regular file that contains exactly `expectedBytes`,
+/// and it is replaced; this check does not exclude other concurrent writers. `maxBytes`
+/// is a nonnegative Integer that limits both contents, and `entropy` supplies the
+/// temporary name.
+///
+/// Answers at once a fresh frozen receipt with two slots. `completion` is a Future of
+/// `fs`. `outcome()` answers a frozen record with `published`, `stagingPath` and
+/// `cleanupError`; read it also after a failure or cancellation, which roll nothing
+/// back and can leave temporary entries.
+///
+/// An invalid argument signals InvalidIOArgument before any effect. A provider without
+/// the required support, or a grant whose host does not assure it, fails `completion`
+/// with IOError.
 this.publishBytes: (fs, path, entropy, expectedBytes, newBytes, maxBytes) => {
     Publication.publish(publicationOperations, publicationRead,
         fs, path, entropy, expectedBytes, newBytes, maxBytes)
@@ -815,7 +825,7 @@ this.isLink: (fs, path) => {
 }
 
 /// Answers a Future that exclusively creates one directory at `path` and
-/// answers `filesystem`. Parents are never created. When the name is already
+/// answers `fs`. Parents are never created. When the name is already
 /// occupied, the Future fails with IOError unless `existOk` is `true` and a
 /// fresh no-follow observation finds an actual directory there; a link to a
 /// directory is not a directory. The grant root is never created.
@@ -831,7 +841,7 @@ this.createDirectory: (fs, path, existOk: false) => {
 
 /// Answers a Future that creates every missing directory of `path`, one exact
 /// component prefix at a time from `Path.relative()`, as by `createDirectory`
-/// with `existOk: true`, and answers `filesystem`. The empty Path only
+/// with `existOk: true`, and answers `fs`. The empty Path only
 /// requires the root to be a directory. Completed prefixes remain after a
 /// failure or cancellation.
 this.createDirectories: (fs, path) => {
@@ -855,7 +865,7 @@ this.createDirectories: (fs, path) => {
 }
 
 /// Answers a Future that writes a snapshot of `bytes` to a regular file
-/// exclusively created at `path` and answers `filesystem`. An existing entry
+/// exclusively created at `path` and answers `fs`. An existing entry
 /// of any kind fails the Future and is never changed. The snapshot is taken
 /// synchronously; writes are sequential and never retried; the File is always
 /// closed; a partially written file is not deleted.
@@ -879,8 +889,8 @@ this.writeNewText: (fs, path, text, encoding) => {
 }
 
 /// Answers a Future that streams the existing regular file `source` of
-/// `sourceFilesystem` into a regular file exclusively created at `target` of
-/// `targetFilesystem` and answers the exact Integer number of bytes copied.
+/// `sourceFs` into a regular file exclusively created at `target` of
+/// `targetFs` and answers the exact Integer number of bytes copied.
 /// `maxBytes` is `null` or a nonnegative Integer; a source longer than it
 /// fails the Future and no byte beyond it is written. Both Files are always
 /// closed. Nothing is overwritten, retried, rolled back or deleted. No metadata
@@ -906,8 +916,8 @@ this.copy: (sourceFs, source, targetFs, target, maxBytes: null, keepPermissions:
 }
 
 /// Answers a Future that copies the directory tree `source` of
-/// `sourceFilesystem` to a new directory `target` of `targetFilesystem` and
-/// answers `targetFilesystem`. Before any destination effect the source must
+/// `sourceFs` to a new directory `target` of `targetFs` and
+/// answers `targetFs`. Before any destination effect the source must
 /// be a directory, the target must not be the source or one of its
 /// descendants within the same capability, and a bounded plan of directories
 /// and regular files is built; any link or other entry fails the plan. The
@@ -992,7 +1002,7 @@ this.copyTree: (
 
 /// Answers a Future that sets exactly the nine permission bits `permissions`,
 /// an Integer from `0` to `0o777`, on the existing regular file or directory
-/// at `path` and answers `filesystem`. The process umask does not apply and
+/// at `path` and answers `fs`. The process umask does not apply and
 /// special bits are cleared. A link is never followed: a link, any other kind
 /// of entry, an absent entry, or a Filesystem that is read-only or has no
 /// POSIX permissions fails with IOError. So may an entry that its owner can
@@ -1008,7 +1018,7 @@ this.setPermissions: (fs, path, permissions) => {
 }
 
 /// Answers a Future that moves the entry `source` to the unoccupied name
-/// `target` of the same Filesystem and answers `filesystem`. An entry that
+/// `target` of the same Filesystem and answers `fs`. An entry that
 /// already exists at `target` is never replaced: it fails with IOError. The
 /// move is exclusive but is not one single step: it first claims the name with
 /// an empty entry, which other programs can see for a moment and which a forced
@@ -1036,7 +1046,7 @@ this.moveNew: (fs, source, target) => {
 
 /// Answers a Future that removes `path` and everything below it, children
 /// before their directory, one exact entry at a time through the confined
-/// `remove`, and answers `filesystem`. Links are removed as themselves and
+/// `remove`, and answers `fs`. Links are removed as themselves and
 /// never followed. The grant root is refused. A missing entry, a directory
 /// that is not empty when removed, revocation or exhausted budgets fail the
 /// Future; completed removals remain.
@@ -1065,7 +1075,7 @@ this.removeTree: (fs, path, maxDepth: 256, maxEntries: 1000000) => {
 
 /// Answers a Future that visits `root` and its descendants in preorder by
 /// calling `visit(path, kind)` directly in the same Task, and answers
-/// `filesystem`. `visit` must answer exactly `true` to continue or `false` to
+/// `fs`. `visit` must answer exactly `true` to continue or `false` to
 /// stop at once successfully; any other result, including a Future, fails the
 /// Future with InvalidIOArgument, and an Error of `visit` propagates. Only
 /// directories are descended into; links are never followed.
@@ -1104,7 +1114,7 @@ this.glob: (fs, root, pattern, maxDepth: 256, maxEntries: 1000000) => {
 
 /// Answers a Future of a frozen object with exactly `path`, the generated
 /// Path, and `file`, a live writable File of a new regular file created
-/// exclusively below `parent` in `filesystem`. The name is `prefix`, then 32
+/// exclusively below `parent` in `fs`. The name is `prefix`, then 32
 /// lowercase hexadecimal characters of 16 octets requested from the explicit
 /// `entropy` capability, then `suffix`, and must be one portable Path
 /// component. Exactly one creation is attempted: a collision fails the Future
@@ -1125,7 +1135,7 @@ this.createTemporaryFile: (fs, parent, entropy, prefix: "tmp-", suffix: "") => {
 }
 
 /// Answers a Future of the generated Path of a new directory created
-/// exclusively below `parent` in `filesystem`, named as by
+/// exclusively below `parent` in `fs`, named as by
 /// `createTemporaryFile`. Exactly one creation is attempted: an existing
 /// entry of any kind is a collision that fails the Future unchanged. Parents
 /// are never created and nothing is removed automatically. Where the provider

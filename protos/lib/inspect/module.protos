@@ -27,25 +27,29 @@
 //! authority, or an unavailable representation signals a fresh ordinary
 //! Error. No operation calls the inspected Closure.
 
-/// Answers a shallow classification of `value` without its contents.
+/// Answers a shallow classification of any value, without its contents:
+/// `representation(value)`.
 this.representation: ((facility) => (...arguments) => {
     facility.representation(...arguments)
 })(_inspectFacility)
 
-/// Describes a Closure: native or source-backed, its definition span, and
-/// whether its execution plan is prepared.
+/// Describes a Closure: `callableInfo(closure)` answers whether it is native or
+/// source-backed and, for a source-backed one, its definition span and whether its
+/// execution plan is prepared.
 this.callableInfo: ((facility) => (...arguments) => {
     facility.callableInfo(...arguments)
 })(_inspectFacility)
 
-/// Answers the physical Bytecode DSL instructions of a source-backed Closure
-/// in the current Context, without operand constant values.
+/// Answers the physical Bytecode DSL instructions of a source-backed Closure in the
+/// current Context, without operand constant values: `bytecode(closure)`. A native
+/// Closure signals an Error.
 this.bytecode: ((facility) => (...arguments) => {
     facility.bytecode(...arguments)
 })(_inspectFacility)
 
-/// Answers the physical Truffle node tree of a source-backed Closure in the
-/// current Context. It is neither the semantic AST nor Graal compiler IR.
+/// Answers the physical Truffle node tree of a source-backed Closure in the current
+/// Context: `truffleTree(closure)`. It is neither the semantic AST nor Graal compiler
+/// IR. A native Closure signals an Error.
 this.truffleTree: ((facility) => (...arguments) => {
     facility.truffleTree(...arguments)
 })(_inspectFacility)

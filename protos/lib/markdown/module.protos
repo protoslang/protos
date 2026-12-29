@@ -16,13 +16,24 @@
 //! CommonMark 0.31.2 and selected published GFM parsing into mutable semantic trees.
 //! Parsing grants no authority. Raw HTML and destinations remain untrusted data.
 
-/// Prototype for a fresh Markdown resource-limit failure.
+/// Prototype of the failures of `parse` when a document exceeds a resource limit. Each
+/// failure is a fresh occurrence.
 this.MarkdownLimitError: Error {}
 
-/// Parses a String with the exact CommonMark or CommonMark-plus-GFM profile.
-/// Optional spans are half-open original Unicode scalar intervals. Results are
-/// fresh open ordinary nodes and Arrays. Limits are inclusive: 1048576 input
-/// scalars, 262144 final nodes, depth 128 and 8388608 logical text scalars.
+/// Parses the String `source` and answers the document node of a fresh semantic tree.
+///
+/// `profile` is "commonmark-0.31.2" or "commonmark-0.31.2-gfm-extensions", which adds
+/// the supported GFM extensions. With `positions: true` every node also has a `span`: a
+/// half-open `{ start, end }` of Unicode scalar offsets in `source`, or `null` for a
+/// synthesized table cell.
+///
+/// Each node is an open ordinary object with a `kind` and the slots of that kind; nodes
+/// that contain others have an Array `children`. Raw HTML and link destinations are
+/// kept as untrusted data.
+///
+/// Limits are inclusive: 1048576 input scalars, 262144 final nodes, depth 128 and
+/// 8388608 logical text scalars. Exceeding one signals a MarkdownLimitError; an invalid
+/// argument signals an ordinary Error.
 this.parse: (
     source,
     profile: "commonmark-0.31.2",

@@ -24,20 +24,30 @@ Resources: import("./internal/Resources.protos")
 terminal: _terminalFutureFacility
 context.removeSlot("_terminalFutureFacility")
 
-/// Ordinary library error with safe operation and SQLite status code slots.
+/// Prototype of the failures that SQLite reports. Each failure has the slots
+/// `operation`, the String name of the step that failed, such as "open", "prepare" or
+/// "step", and `code`, the Integer SQLite status.
 this.SQLiteError: Error {}
 SQLiteError: this.SQLiteError
 
-/// Opens a private :memory: connection using the host-authorized ffi:sqlite3 provider.
-/// Importing this module grants no authority and loads no native library.
+/// Opens a private in-memory database and answers its Connection. A Connection has
+/// `prepare(sql)`, `begin()`, `commit()`, `rollback()`, `inTransaction()`,
+/// `busyTimeout(milliseconds)` and `close()`. The host must authorize the `ffi:sqlite3`
+/// library, which is loaded here and not when the module is imported. A SQLite failure
+/// signals a SQLiteError.
 this.openMemory: () => {
     ABI: import("./abi.protos")
     Resources.openMemory(ABI, terminal, SQLiteError)
 }
 
-/// Opens a file using readOnly, readWrite or readWriteCreate (the default).
-/// Native SQLite uses OS process authority, independently of guest Filesystem.
-/// Rejects empty/NUL paths, :memory: and file: URIs before acquiring the provider.
+/// Opens the database file at the String `path` and answers its Connection, as in
+/// `openMemory`. `mode` is "readOnly", "readWrite" or "readWriteCreate" (the default),
+/// which creates a missing file but no directories. SQLite uses the authority of the
+/// operating-system process, independently of any guest Filesystem.
+///
+/// An empty path, a path with NUL, ":memory:", a path that begins with "file:", or
+/// another mode signals an Error before the library is used. A file that cannot be
+/// opened in the requested mode signals a SQLiteError.
 this.openFile: (path, mode: "readWriteCreate") => {
     Resources.admitFile(path, mode)
     ABI: import("./abi.protos")

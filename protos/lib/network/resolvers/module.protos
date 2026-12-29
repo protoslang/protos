@@ -50,7 +50,11 @@
 
 // D242: publish the runtime-provided prototypes explicitly; the runtime
 // installs them only into this initializer's private context.
-/// The canonical frozen `Resolver` prototype provided by the runtime.
+/// The canonical frozen `Resolver` prototype provided by the runtime. It is the
+/// protocol of `lookupAddresses(name)` and `close()` and grants no authority: a usable
+/// Resolver is supplied by the host.
 this.Resolver: Resolver
-/// The canonical frozen `ResolutionError` prototype provided by the runtime.
+/// The canonical frozen prototype of the failures of `lookupAddresses`, provided by the
+/// runtime. Each failure is a fresh occurrence whose own `kind` is "noAddress",
+/// "unavailable", "denied" or "limit".
 this.ResolutionError: ResolutionError
