@@ -234,9 +234,6 @@ public interface ProtosProcessExecutionHost {
          */
         void execute(Runnable job);
 
-        /** Removes and returns an accepted job no carrier has taken, or {@code null}. */
-        Runnable pollQueued();
-
         /** Registers the running root Task of a job, so closing the host can cancel it. */
         void begin(ProtosTask root);
 

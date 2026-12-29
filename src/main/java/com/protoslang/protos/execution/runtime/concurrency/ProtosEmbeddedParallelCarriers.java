@@ -47,11 +47,6 @@ final class ProtosEmbeddedParallelCarriers implements ProtosProcessExecutionHost
     }
 
     @Override
-    public Runnable pollQueued() {
-        return pool.pollQueued();
-    }
-
-    @Override
     public void begin(ProtosTask root) {
         boolean cancel;
         synchronized (this) {
