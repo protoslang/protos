@@ -340,7 +340,6 @@ public final class ProtosWorkspacePackageApplicationExecution {
                 networkGrant,
                 resolverGrant,
                 entropyGrant, clockGrant, executionGrant, timingGrant,
-                false,
                 "workspace package application Process failed",
                 processObserver,
                 runtimeHost, applicationStart, association, applicationTerminal);
@@ -401,9 +400,9 @@ public final class ProtosWorkspacePackageApplicationExecution {
 
     /**
      * Bootstraps one fresh application Process over {@code resolver} and executes the canonical
-     * initial module {@code entryKey}. Termination of the Process is always requested before
-     * return; with {@code awaitTermination} this method also waits until the Process is
-     * TERMINATED, so a caller may release resources the resolver borrows immediately afterwards.
+     * initial module {@code entryKey}. This method returns only after the Process is TERMINATED
+     * and its Context reached its terminal disposition, so a caller may immediately release the
+     * resources the resolver borrows and close {@code runtimeHost}.
      *
      * <p>With {@link NetworkGrant#HOST_NETWORK} the Network capability is provisioned from the
      * Prelude created here on {@code runtimeHost}, which also hosts the Process; the caller keeps
@@ -415,13 +414,12 @@ public final class ProtosWorkspacePackageApplicationExecution {
             ProtosModuleKey entryKey,
             ApplicationAuthority authority,
             NetworkGrant networkGrant,
-            boolean awaitTermination,
             String failureMessage,
             Consumer<ProtosProcessRuntime> processObserver,
             ProtosPolyglotRuntimeHost runtimeHost) throws IOException {
         return executeEntry(
                 coreRoot, resolver, entryKey, authority,
-                networkGrant, EntropyGrant.NONE, awaitTermination,
+                networkGrant, EntropyGrant.NONE,
                 failureMessage, processObserver, runtimeHost);
     }
 
@@ -432,7 +430,6 @@ public final class ProtosWorkspacePackageApplicationExecution {
             ApplicationAuthority authority,
             NetworkGrant networkGrant,
             EntropyGrant entropyGrant,
-            boolean awaitTermination,
             String failureMessage,
             Consumer<ProtosProcessRuntime> processObserver,
             ProtosPolyglotRuntimeHost runtimeHost) throws IOException {
@@ -444,7 +441,6 @@ public final class ProtosWorkspacePackageApplicationExecution {
                 networkGrant,
                 entropyGrant,
                 ClockGrant.NONE,
-                awaitTermination,
                 failureMessage,
                 processObserver,
                 runtimeHost);
@@ -458,7 +454,6 @@ public final class ProtosWorkspacePackageApplicationExecution {
             NetworkGrant networkGrant,
             EntropyGrant entropyGrant,
             ClockGrant clockGrant,
-            boolean awaitTermination,
             String failureMessage,
             Consumer<ProtosProcessRuntime> processObserver,
             ProtosPolyglotRuntimeHost runtimeHost) throws IOException {
@@ -471,7 +466,6 @@ public final class ProtosWorkspacePackageApplicationExecution {
                 entropyGrant,
                 clockGrant,
                 ExecutionGrant.NONE,
-                awaitTermination,
                 failureMessage,
                 processObserver,
                 runtimeHost);
@@ -487,7 +481,6 @@ public final class ProtosWorkspacePackageApplicationExecution {
             EntropyGrant entropyGrant,
             ClockGrant clockGrant,
             ExecutionGrant executionGrant,
-            boolean awaitTermination,
             String failureMessage,
             Consumer<ProtosProcessRuntime> processObserver,
             ProtosPolyglotRuntimeHost runtimeHost) throws IOException {
@@ -501,7 +494,6 @@ public final class ProtosWorkspacePackageApplicationExecution {
                 clockGrant,
                 executionGrant,
                 TimingGrant.NONE,
-                awaitTermination,
                 failureMessage,
                 processObserver,
                 runtimeHost);
@@ -518,7 +510,6 @@ public final class ProtosWorkspacePackageApplicationExecution {
             ClockGrant clockGrant,
             ExecutionGrant executionGrant,
             TimingGrant timingGrant,
-            boolean awaitTermination,
             String failureMessage,
             Consumer<ProtosProcessRuntime> processObserver,
             ProtosPolyglotRuntimeHost runtimeHost) throws IOException {
@@ -531,7 +522,6 @@ public final class ProtosWorkspacePackageApplicationExecution {
                 ResolverGrant.NONE,
                 entropyGrant,
                 clockGrant, executionGrant, timingGrant,
-                awaitTermination,
                 failureMessage,
                 processObserver,
                 runtimeHost);
@@ -546,7 +536,6 @@ public final class ProtosWorkspacePackageApplicationExecution {
             ResolverGrant resolverGrant,
             EntropyGrant entropyGrant,
             ClockGrant clockGrant,
-            boolean awaitTermination,
             String failureMessage,
             Consumer<ProtosProcessRuntime> processObserver,
             ProtosPolyglotRuntimeHost runtimeHost) throws IOException {
@@ -560,7 +549,6 @@ public final class ProtosWorkspacePackageApplicationExecution {
                 entropyGrant,
                 clockGrant,
                 ExecutionGrant.NONE,
-                awaitTermination,
                 failureMessage,
                 processObserver,
                 runtimeHost);
@@ -577,7 +565,6 @@ public final class ProtosWorkspacePackageApplicationExecution {
             EntropyGrant entropyGrant,
             ClockGrant clockGrant,
             ExecutionGrant executionGrant,
-            boolean awaitTermination,
             String failureMessage,
             Consumer<ProtosProcessRuntime> processObserver,
             ProtosPolyglotRuntimeHost runtimeHost) throws IOException {
@@ -592,7 +579,6 @@ public final class ProtosWorkspacePackageApplicationExecution {
                 clockGrant,
                 executionGrant,
                 TimingGrant.NONE,
-                awaitTermination,
                 failureMessage,
                 processObserver,
                 runtimeHost);
@@ -610,11 +596,10 @@ public final class ProtosWorkspacePackageApplicationExecution {
             ClockGrant clockGrant,
             ExecutionGrant executionGrant,
             TimingGrant timingGrant,
-            boolean awaitTermination,
             String failureMessage,
             Consumer<ProtosProcessRuntime> processObserver,
             ProtosPolyglotRuntimeHost runtimeHost) throws IOException {
-        return executeEntry(coreRoot, resolver, entryKey, authority, networkGrant, resolverGrant, entropyGrant, clockGrant, executionGrant, timingGrant, awaitTermination, failureMessage, processObserver, runtimeHost, null, null, null);
+        return executeEntry(coreRoot, resolver, entryKey, authority, networkGrant, resolverGrant, entropyGrant, clockGrant, executionGrant, timingGrant, failureMessage, processObserver, runtimeHost, null, null, null);
     }
 
     static ProtosExecutionOutcome executeEntry(
@@ -628,7 +613,6 @@ public final class ProtosWorkspacePackageApplicationExecution {
             ClockGrant clockGrant,
             ExecutionGrant executionGrant,
             TimingGrant timingGrant,
-            boolean awaitTermination,
             String failureMessage,
             Consumer<ProtosProcessRuntime> processObserver,
             ProtosPolyglotRuntimeHost runtimeHost,
@@ -700,7 +684,7 @@ public final class ProtosWorkspacePackageApplicationExecution {
                 }
                 return executeBootstrappedEntry(
                         prelude, resolver, entryKey, bootstrap, filesystem,
-                        awaitTermination, failureMessage, processObserver, runtimeHost, applicationStart, association, applicationTerminal);
+                        failureMessage, processObserver, runtimeHost, applicationStart, association, applicationTerminal);
             }
         } finally {
             if (!resolverHandedToProcess && resolverCapability != null) {
@@ -744,7 +728,6 @@ public final class ProtosWorkspacePackageApplicationExecution {
             ProtosModuleKey entryKey,
             ProtosStandaloneProcessBootstrap.Result bootstrap,
             ProtosStandaloneHostedExecution.FilesystemProvisioning filesystem,
-            boolean awaitTermination,
             String failureMessage,
             Consumer<ProtosProcessRuntime> processObserver,
             ProtosPolyglotRuntimeHost runtimeHost,
@@ -791,7 +774,7 @@ public final class ProtosWorkspacePackageApplicationExecution {
                 } finally {
                     try {
                         process.requestTerminationForRuntime();
-                        if (awaitTermination && processContext != null) {
+                        if (processContext != null) {
                             process.awaitTerminationForRuntime();
                             processContext.awaitTerminalDispositionForRuntime();
                         }

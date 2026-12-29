@@ -312,7 +312,7 @@ final class ProtosWorkspacePackageAuthorityIsolationIntegrationTest {
                             ProtosWorkspacePackageApplicationExecution.executeEntry(
                                     CORE, modules, modules.entryModule("Main"), authority,
                                     NetworkGrant.NONE, ResolverGrant.HOST_RESOLVER, EntropyGrant.NONE,
-                                    ClockGrant.NONE, false, "bootstrap failed", process::set, host);
+                                    ClockGrant.NONE, "bootstrap failed", process::set, host);
                         }
                     });
                     assertEquals(null, process.get());
@@ -386,7 +386,7 @@ final class ProtosWorkspacePackageAuthorityIsolationIntegrationTest {
                                 CORE, modules, modules.entryModule("Main"),
                                 request(project, plan, standard, "Main").authority(),
                                 NetworkGrant.NONE, ResolverGrant.HOST_RESOLVER, EntropyGrant.NONE,
-                                ClockGrant.NONE, true, "bootstrap failed", failAfterBinding, host);
+                                ClockGrant.NONE, "bootstrap failed", failAfterBinding, host);
                     }
                 });
                 assertEquals(ProtosProcessRuntime.LifecycleState.TERMINATED, process.get().lifecycleState());
