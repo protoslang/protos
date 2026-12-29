@@ -53,6 +53,7 @@ regression/inline-region-module-shadowing.protos	suite-native	-
 future/all.protos	suite-native	-
 future/cancellation-and-terminal-errors.protos	suite-native	-
 future/parallel-cancellation.protos	suite-native	-
+future/parallel-fairness.protos	suite-native	-
 future/construction-and-identity.protos	suite-native	-
 future/suspension-root-activation.protos	suite-native	-
 future/then.protos	suite-native	-

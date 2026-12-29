@@ -51,6 +51,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
@@ -112,7 +113,7 @@ final class ProtosEmbeddedProcess implements ProtosProcessExecutionHost {
     private volatile boolean stopped;
     private ProtosEmbeddedCarrierPool actorCarrierPool;
     private ProtosTaskThreads taskThreads;
-    private ProtosEmbeddedParallelCarriers parallelCarriers;
+    private ProtosEmbeddedCarrierPool parallelCarriers;
     private ProtosActorScheduler actorScheduler;
     private final ProtosPasswordKdfCustody passwordKdfCustody;
 
@@ -668,16 +669,15 @@ final class ProtosEmbeddedProcess implements ProtosProcessExecutionHost {
 
     /** Lazily creates the parallel carriers when the owning Context allows thread creation. */
     @Override
-    public synchronized Optional<ParallelCarriers> parallelCarriersForRuntime() {
+    public synchronized Optional<Executor> parallelCarriersForRuntime() {
         if (parallelCarriers == null) {
             if (!permitsGuestThreadsForRuntime()) {
                 return Optional.empty();
             }
             parallelCarriers =
-                    new ProtosEmbeddedParallelCarriers(
-                            newCarrierPool(
-                                    ProtosParallelRuntime.configuredCarrierLimit(),
-                                    "protos-parallel-carrier-"));
+                    newCarrierPool(
+                            ProtosParallelRuntime.configuredCarrierLimit(),
+                            "protos-parallel-carrier-");
         }
         return Optional.of(parallelCarriers);
     }
@@ -842,14 +842,14 @@ final class ProtosEmbeddedProcess implements ProtosProcessExecutionHost {
     private void joinCarriers() {
         ProtosEmbeddedCarrierPool pool;
         ProtosTaskThreads tasks;
-        ProtosEmbeddedParallelCarriers parallel;
+        ProtosEmbeddedCarrierPool parallel;
         synchronized (this) {
             parallel = parallelCarriers;
             pool = actorCarrierPool;
             tasks = taskThreads;
         }
         if (parallel != null) {
-            // Cancelled jobs still unwind on their Task threads.
+            // The Task threads outlive the carriers that wait for a segment on them.
             parallel.closeAndJoin();
         }
         if (tasks != null) {
@@ -885,7 +885,7 @@ final class ProtosEmbeddedProcess implements ProtosProcessExecutionHost {
         return taskThreads;
     }
 
-    synchronized ProtosEmbeddedParallelCarriers parallelCarriersForTesting() {
+    synchronized ProtosEmbeddedCarrierPool parallelCarriersForTesting() {
         return parallelCarriers;
     }
 

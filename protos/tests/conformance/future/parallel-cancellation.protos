@@ -83,7 +83,7 @@ tests: [
         future.cancel()
         Assertions.require(outcomeOf(future) === Cancelled)
     }),
-    // More computations than carriers, so that some run inside their parents.
+    // More computations than carriers, so that they have to share them.
     Test("cancel reaches nested work when every carrier is occupied", () => {
         futures: Array()
         while(futures.size() < 40) {

@@ -310,7 +310,7 @@ final class ProtosI211StandaloneInterruptionTest {
         call(policy, "request", 130);
         call(policy, "request", 130);
         assertEquals(ProtosTask.State.RUNNABLE, consumer.state());
-        domain.dispatchUntilTerminal(consumer, () -> false);
+        domain.dispatchUntilTerminal(consumer);
         assertEquals(ProtosTask.State.CANCELLED, consumer.state());
         assertEquals(ProtosTask.State.COMPLETED, producer.state());
         assertEquals("producer", producer.result().orElseThrow());

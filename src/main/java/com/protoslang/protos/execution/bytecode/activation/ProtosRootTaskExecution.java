@@ -98,7 +98,7 @@ public final class ProtosRootTaskExecution {
         if (languageContext != null) {
             domain.dispatchEnteredUntilTerminal(rootTask);
         } else {
-            domain.dispatchUntilTerminal(rootTask, () -> false);
+            domain.dispatchUntilTerminal(rootTask);
         }
 
         return switch (rootTask.state()) {

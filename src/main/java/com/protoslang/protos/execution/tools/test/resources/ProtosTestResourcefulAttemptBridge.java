@@ -331,7 +331,7 @@ final class ProtosTestResourcefulAttemptBridge {
             processContext.callForRuntime(
                     () -> {
                         activation.executionDomain()
-                                .dispatchUntilTerminal(inspectorTask, () -> false);
+                                .dispatchUntilTerminal(inspectorTask);
                         return null;
                     });
 

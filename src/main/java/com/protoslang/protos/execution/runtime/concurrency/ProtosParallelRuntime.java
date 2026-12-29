@@ -30,7 +30,6 @@ import com.protoslang.protos.runtime.process.ProtosProcessExecutionHost;
 import com.protoslang.protos.runtime.ProtosSemanticTransferRecord;
 import com.protoslang.protos.runtime.ProtosSemanticTransferValue;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
-import com.oracle.truffle.api.TruffleSafepoint;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
@@ -79,23 +78,62 @@ public final class ProtosParallelRuntime {
         return CarrierExecutor.INSTANCE;
     }
 
-    /** Where a P domain runs, and the jobs it submitted that it may run itself while it waits. */
-    private record PPlacement(ProtosProcessExecutionHost host,Queue<Job> submitted) {
-        PPlacement(ProtosProcessExecutionHost host){this(host,new ConcurrentLinkedQueue<>());}
-        /** Runs one submitted job on this thread, unless a carrier already took it. */
-        boolean helpOne(){
-            Job job=submitted.poll();
-            if(job==null)return false;
-            job.run();
-            return true;
-        }
-    }
+    private record PPlacement(ProtosProcessExecutionHost host) {}
 
-    /** One submitted job. The first thread that runs it takes it; for any other it does nothing. */
-    private static final class Job extends AtomicReference<Runnable> implements Runnable {
-        private static final long serialVersionUID = 1L;
-        Job(Runnable body){super(body);}
-        public void run(){Runnable body=getAndSet(null);if(body!=null)body.run();}
+    /**
+     * One submitted computation. A carrier runs one segment of it and is then free for another
+     * job; a computation that can continue goes back to the end of the queue. A suspended one
+     * holds no carrier until its domain has work again, so a parent never keeps the carrier that
+     * its children need.
+     */
+    private static final class Job implements Runnable {
+        private final Snapshot snapshot;
+        private final Completion completion;
+        private final ProtosActorExecutionDomain domain=new ProtosActorExecutionDomain();
+        /* Whether the job is queued, running or ended. Only the thread that sets it submits the job. */
+        private final AtomicBoolean scheduled=new AtomicBoolean();
+        /* Written by the first segment. The carriers hand it over through {@code scheduled}. */
+        private ProtosTask root;
+
+        Job(Snapshot snapshot,Completion completion){
+            this.snapshot=snapshot;
+            this.completion=completion;
+        }
+
+        /** Queues the job unless it is already queued, running or ended. */
+        void schedule(){
+            if(!scheduled.compareAndSet(false,true))return;
+            Executor carriers=snapshot.executionHost==null?null
+                    :snapshot.executionHost.parallelCarriersForRuntime().orElse(null);
+            try{(carriers==null?executor():carriers).execute(this);}
+            catch(RejectedExecutionException closing){
+                PlacementRegistry.DOMAINS.remove(domain);
+                completion.fail(ProtosCoreErrors.newError(snapshot.caller));
+            }
+        }
+
+        private void scheduleIfRunnable(){if(domain.runnableCount()>0)schedule();}
+
+        public void run(){
+            boolean ended=true;
+            try{ended=settle(completion,snapshot.caller,()->hosted(snapshot,this::runSegment));}
+            finally{if(ended)PlacementRegistry.DOMAINS.remove(domain);}
+            if(ended)return;
+            // Work that arrived during the segment found the job scheduled, so look again.
+            scheduled.set(false);
+            scheduleIfRunnable();
+        }
+
+        /** The outcome, or null while the computation has not ended. */
+        private Outcome runSegment(){
+            if(root==null){
+                domain.bindSchedulerWakeup(this::scheduleIfRunnable);
+                root=createRoot(snapshot,domain);
+                completion.start(root);
+            }
+            domain.dispatchOne();
+            return terminal(root)?outcomeOf(root,snapshot.caller):null;
+        }
     }
 
     private static final class PlacementRegistry {
@@ -141,7 +179,7 @@ public final class ProtosParallelRuntime {
                 throw new ProtosSignalException(nonParallel(a));
             }
             if(runsInsideInvocation(snapshot.executionHost))return terminalFuture(snapshot);
-            return ownedFuture(a,c->submit(snapshot,c));
+            return ownedFuture(a,c->new Job(snapshot,c).schedule());
         }));
     }
 
@@ -287,47 +325,13 @@ public final class ProtosParallelRuntime {
             return f;
         }
         Outcome o;
-        try{o=runInline(s,null);}
+        try{o=hosted(s,()->runInsideCall(s));}
         catch(RuntimeException hostFailure){o=Outcome.fail(ProtosCoreErrors.newError(caller));}
         if(o==Outcome.CANCELLED){f.cancelTerminal();return f;}
         if(o.semanticRecords)o=materializeOutcome(o,caller);
         if(o.error!=null)f.fail((ProtosObjectValue)o.error);
         else f.resolve(o.value,caller);
         return f;
-    }
-
-    private static void submit(Runnable r){executor().execute(r);}
-    private static void submit(Snapshot s,Completion c){
-        ProtosProcessExecutionHost.ParallelCarriers carriers=carriers(s.executionHost);
-        Job job=new Job(()->run(s,c));
-        if(carriers==null)submit(job);
-        else try{carriers.execute(job);}
-        catch(RejectedExecutionException closing){c.fail(ProtosCoreErrors.newError(s.caller));return;}
-        PPlacement submitter=PlacementRegistry.DOMAINS.get(s.caller.executionDomain());
-        if(submitter!=null)submitter.submitted().add(job);
-    }
-
-    /** The host-owned carriers, or null when jobs of {@code host} use the shared ones. */
-    private static ProtosProcessExecutionHost.ParallelCarriers carriers(ProtosProcessExecutionHost host){
-        return host==null?null:host.parallelCarriersForRuntime().orElse(null);
-    }
-
-    /**
-     * Drives a job whose thread is entered in its Context for the whole job, running the jobs it
-     * submitted while it waits. It never runs an unrelated one, which could delay it without end.
-     * {@code carriers} is null when the host has none. The wait is Truffle-interruptible, so a
-     * cancelling Context close ends it.
-     */
-    private static void dispatchEntered(ProtosActorExecutionDomain d,ProtosTask root,
-            ProtosProcessExecutionHost.ParallelCarriers carriers,PPlacement placement){
-        if(carriers!=null)carriers.begin(root);
-        try{
-            while(!terminal(root)){
-                if(d.dispatchOne()||placement.helpOne())continue;
-                TruffleSafepoint.setBlockedThreadInterruptible(null,
-                        waiting->waiting.awaitHostEntryWakeupForRuntime(()->terminal(root)),d);
-            }
-        }finally{if(carriers!=null)carriers.end(root);}
     }
 
     private static boolean terminal(ProtosTask task){
@@ -337,8 +341,6 @@ public final class ProtosParallelRuntime {
         };
     }
 
-    private static void run(Snapshot s,Completion c){settle(c,s.caller,()->runInline(s,c));}
-
     /**
      * BUG017: P carrier execution boundary. Every admitted P job settles its Completion, so an
      * unexpected host failure cannot abandon the producer Task and leave its Future pending.
@@ -347,9 +349,11 @@ public final class ProtosParallelRuntime {
      * Errors are not converted into guest failures: the Completion is still failed so the
      * Future terminates, and the Error is rethrown to the carrier (ThreadPoolExecutor replaces
      * it). Completion terminalization stays exactly-once.
+     *
+     * @return false when {@code execution} answered null because the job has not ended
      */
-    private static void settle(Completion c,ProtosActivation caller,java.util.function.Supplier<Outcome> execution){
-        if(c.isReady())return;
+    private static boolean settle(Completion c,ProtosActivation caller,java.util.function.Supplier<Outcome> execution){
+        if(c.isReady())return true;
         Outcome o;
         try{o=execution.get();}
         catch(RuntimeException hostFailure){o=Outcome.fail(ProtosCoreErrors.newError(caller));}
@@ -358,7 +362,9 @@ public final class ProtosParallelRuntime {
             catch(RuntimeException|Error settleFailure){fatal.addSuppressed(settleFailure);}
             throw fatal;
         }
+        if(o==null)return false;
         c.complete(o);
+        return true;
     }
 
     /**
@@ -366,54 +372,60 @@ public final class ProtosParallelRuntime {
      * {@code hostFailure} through the real carrier {@link #settle} boundary.
      */
     static ProtosFutureValue hostFailingParallelForTesting(ProtosActivation caller,RuntimeException hostFailure){
-        return ownedFuture(caller,c->submit(()->settle(c,caller,()->{throw hostFailure;})));
+        return ownedFuture(caller,c->executor().execute(()->settle(c,caller,()->{throw hostFailure;})));
     }
 
-    /** Runs the job on this thread; {@code c} is null when nothing can request its cancellation. */
-    private static Outcome runInline(Snapshot s,Completion c){
-        if(s.executionHost==null)return runInlinePlaced(s,c);
-        return s.executionHost.callForRuntime(()->runInlinePlaced(s,c));
+    /** Runs {@code action} entered in the Context of the job's Process, when it has a host. */
+    private static Outcome hosted(Snapshot s,java.util.function.Supplier<Outcome> action){
+        return s.executionHost==null?action.get():s.executionHost.callForRuntime(action);
     }
 
-    private static Outcome runInlinePlaced(Snapshot s,Completion c){
+    /** Runs the whole job on the calling thread, which is entered in its Context. */
+    private static Outcome runInsideCall(Snapshot s){
         ProtosActorExecutionDomain d=new ProtosActorExecutionDomain();
-        PPlacement placement=new PPlacement(s.executionHost);
-        PlacementRegistry.DOMAINS.put(d,placement);
         try{
-            ProtosActivation creator=s.caller.prelude().orElseThrow().newModuleActivation(
-                    new ProtosActorModuleState(),null,s.caller.prelude().orElseThrow().newExecutionContext(),d);
-            ProtosTask root=d.createTask(null,t->{
-                creator.attachTask(t);
-                Snapshot local=s;
-                if(s.semanticRecords){
-                    // PLAT051-A2: records materialize inside this P domain before guest computation.
-                    try{local=s.materializedIn(creator);}
-                    catch(RuntimeException inconsistency){t.fail(ProtosCoreErrors.newError(creator));return;}
-                }
-                ProtosInvocation.executeInTaskForRuntime(local.callable,local.args,creator,t);
-            });
-            if(c!=null)c.start(root);
-            ProtosProcessExecutionHost.ParallelCarriers carriers=carriers(s.executionHost);
-            if(carriers!=null||runsInsideInvocation(s.executionHost))dispatchEntered(d,root,carriers,placement);
-            else d.dispatchUntilTerminal(root,placement::helpOne);
-            if(root.state()==ProtosTask.State.COMPLETED){
-                try{
-                    TransferMemo memo=new TransferMemo(false);
-                    Object v=Transfer.copy(root.result().orElse(ProtosNullValue.INSTANCE),s.caller,memo);
-                    return memo.semanticRecords?Outcome.detached(v,null):Outcome.ok(v);
-                }
-                catch(NonParallel e){return Outcome.fail(nonParallel(s.caller));}
-            }
-            if(root.state()==ProtosTask.State.FAILED&&root.failure().orElse(null) instanceof ProtosObjectValue e){
-                try{
-                    TransferMemo memo=new TransferMemo(false);
-                    Object x=Transfer.copy(e,s.caller,memo);
-                    return memo.semanticRecords?Outcome.detached(null,x):Outcome.fail((ProtosObjectValue)x);
-                }
-                catch(NonParallel x){return Outcome.fail(nonParallel(s.caller));}
-            }
-            return Outcome.CANCELLED;
+            ProtosTask root=createRoot(s,d);
+            d.dispatchEnteredUntilTerminal(root);
+            return outcomeOf(root,s.caller);
         }finally{PlacementRegistry.DOMAINS.remove(d);}
+    }
+
+    /** Places {@code d} under the host of the job and creates the job's root Task in it. */
+    private static ProtosTask createRoot(Snapshot s,ProtosActorExecutionDomain d){
+        PlacementRegistry.DOMAINS.put(d,new PPlacement(s.executionHost));
+        ProtosActivation creator=s.caller.prelude().orElseThrow().newModuleActivation(
+                new ProtosActorModuleState(),null,s.caller.prelude().orElseThrow().newExecutionContext(),d);
+        return d.createTask(null,t->{
+            creator.attachTask(t);
+            Snapshot local=s;
+            if(s.semanticRecords){
+                // PLAT051-A2: records materialize inside this P domain before guest computation.
+                try{local=s.materializedIn(creator);}
+                catch(RuntimeException inconsistency){t.fail(ProtosCoreErrors.newError(creator));return;}
+            }
+            ProtosInvocation.executeInTaskForRuntime(local.callable,local.args,creator,t);
+        });
+    }
+
+    /** The outcome of a terminal root Task, copied out of its P domain. */
+    private static Outcome outcomeOf(ProtosTask root,ProtosActivation caller){
+        if(root.state()==ProtosTask.State.COMPLETED){
+            try{
+                TransferMemo memo=new TransferMemo(false);
+                Object v=Transfer.copy(root.result().orElse(ProtosNullValue.INSTANCE),caller,memo);
+                return memo.semanticRecords?Outcome.detached(v,null):Outcome.ok(v);
+            }
+            catch(NonParallel e){return Outcome.fail(nonParallel(caller));}
+        }
+        if(root.state()==ProtosTask.State.FAILED&&root.failure().orElse(null) instanceof ProtosObjectValue e){
+            try{
+                TransferMemo memo=new TransferMemo(false);
+                Object x=Transfer.copy(e,caller,memo);
+                return memo.semanticRecords?Outcome.detached(null,x):Outcome.fail((ProtosObjectValue)x);
+            }
+            catch(NonParallel x){return Outcome.fail(nonParallel(caller));}
+        }
+        return Outcome.CANCELLED;
     }
 
     /**
