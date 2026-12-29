@@ -17,6 +17,12 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.49
+
+- GITHUB041: State in the coordination instructions that formal Issues without a
+  Priority chosen by the owner start as `status:ready`, and that `In progress`
+  and `Needs decision` require an explicit or inherited Priority.
+
 ## 0.5.48
 
 - `protos run` no longer ends with an internal error when an Actor of the program
