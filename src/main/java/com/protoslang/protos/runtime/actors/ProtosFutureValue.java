@@ -129,8 +129,11 @@ public final class ProtosFutureValue extends ProtosObjectValue {
         CancellationProducer cancellation;
         synchronized (this) {
             if (state != State.PENDING) return false;
-            producer = producerTask;
-            cancellation = cancellationProducer;
+            // The producer of an adopting Future has already finished, so it cannot honor the
+            // request: this Future is cancelled directly and the adopted one is left untouched.
+            boolean adopting = adoptedSource != null;
+            producer = adopting ? null : producerTask;
+            cancellation = adopting ? null : cancellationProducer;
         }
         if (producer != null) {
             producer.requestCancellation();

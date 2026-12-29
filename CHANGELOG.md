@@ -17,6 +17,13 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.43
+
+- `cancel()` now cancels a Future that adopts another Future that is still
+  pending, both for `future()` and for `then`. Before, the request had no effect
+  and the Future took the outcome of the adopted one. The adopted Future is not
+  cancelled.
+
 ## 0.5.42
 
 - Complete the Standard Library API documentation: 160 slots of 35 modules now

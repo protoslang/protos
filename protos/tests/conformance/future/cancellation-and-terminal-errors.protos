@@ -16,6 +16,40 @@
 Assertions: import("std:test/assertions")
 Test: import("std:test/test")
 
+/*
+ * A task that stays pending until `release()` and then answers 5, and Futures
+ * that adopt it. `awaitAdoption()` returns once `count` of them have adopted.
+ */
+adoptionFixture: () => {
+    released: false
+    adopted: 0
+    pause: () => { (() => { null }).future().value() }
+    pending: (() => {
+        while(!released) { pause() }
+        5
+    }).future()
+
+    {
+        source: pending
+        release: () => { released = true }
+        adopt: (future) => {
+            (() => {
+                adopted = adopted + 1
+                future
+            }).future()
+        }
+        adoptWithThen: (future) => {
+            (() => { null }).future().then((ignored) => {
+                adopted = adopted + 1
+                future
+            })
+        }
+        awaitAdoption: (count) => {
+            while(adopted < count) { pause() }
+        }
+    }
+}
+
 tests: [
     Test("cancel before start", () => {
         future: (() => { 42 }).future()
@@ -121,6 +155,58 @@ tests: [
         second: Assertions.signals(Error, () => { future.value() })
         Assertions.require(first === error)
         Assertions.require(second === error)
+    }),
+    Test("cancel while adopting a pending future", () => {
+        fixture: adoptionFixture()
+        adopter: fixture.adopt(fixture.source)
+        fixture.awaitAdoption(1)
+
+        Assertions.require(adopter.cancel() === adopter)
+        fixture.release()
+
+        caught: Assertions.signals(Cancelled, () => { adopter.value() })
+        Assertions.require(caught.parent() === Cancelled)
+        Assertions.require(fixture.source.value() == 5)
+        Assertions.signals(Cancelled, () => { adopter.value() })
+    }),
+    Test("cancel then destination while adopting a pending future", () => {
+        fixture: adoptionFixture()
+        destination: fixture.adoptWithThen(fixture.source)
+        fixture.awaitAdoption(1)
+
+        Assertions.require(destination.cancel() === destination)
+        fixture.release()
+
+        Assertions.signals(Cancelled, () => { destination.value() })
+        Assertions.require(fixture.source.value() == 5)
+    }),
+    Test("cancel in an adoption chain is downstream only", () => {
+        fixture: adoptionFixture()
+        middle: fixture.adopt(fixture.source)
+        outer: fixture.adopt(middle)
+        fixture.awaitAdoption(2)
+
+        middle.cancel()
+        fixture.release()
+
+        Assertions.signals(Cancelled, () => { middle.value() })
+        Assertions.signals(Cancelled, () => { outer.value() })
+        Assertions.require(fixture.source.value() == 5)
+    }),
+    Test("cancel after the adopted future finishes has no effect", () => {
+        fixture: adoptionFixture()
+        adopter: fixture.adopt(fixture.source)
+        destination: fixture.adoptWithThen(fixture.source)
+        fixture.awaitAdoption(2)
+
+        fixture.release()
+        Assertions.require(adopter.value() == 5)
+        Assertions.require(destination.value() == 5)
+
+        Assertions.require(adopter.cancel() === adopter)
+        Assertions.require(destination.cancel() === destination)
+        Assertions.require(adopter.value() == 5)
+        Assertions.require(destination.value() == 5)
     })
 ]
 tests.freeze()
