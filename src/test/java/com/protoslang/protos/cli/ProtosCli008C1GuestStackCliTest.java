@@ -154,7 +154,7 @@ final class ProtosCli008C1GuestStackCliTest {
     }
 
     /**
-     * BUG025 original complete program: the unchanged parallel-execution example runs through
+     * BUG025 complete program: the maintained parallel-execution example runs through
      * the normal CLI file entry, without DAP, with its exact output and no guest Error.
      */
     @Test
@@ -177,6 +177,7 @@ final class ProtosCli008C1GuestStackCliTest {
                 31
                 null
                 [1, 1, 2, 3, 4, 5, 6, 9]
+                [100, 100, 100, 100]
                 """,
                 result.out());
         assertTrue(result.err().isBlank(), result.err());
