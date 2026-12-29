@@ -1,1 +1,0 @@
-- Preserve pending automatic PR coordination jobs with GitHub's bounded native concurrency queue, preventing overlapping merge and CI events from cancelling each other's checks. Keep manual and periodic recovery, strict PR acceptance and existing mutation guards; document queue limits and live verification, with focused duplicate-event regression coverage.

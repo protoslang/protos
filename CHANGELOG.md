@@ -17,6 +17,10 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.45
+
+- Preserve pending automatic PR coordination jobs with GitHub's bounded native concurrency queue, preventing overlapping merge and CI events from cancelling each other's checks. Keep manual and periodic recovery, strict PR acceptance and existing mutation guards; document queue limits and live verification, with focused duplicate-event regression coverage.
+
 ## 0.5.44
 
 - Cancelling a `parallel` computation before it starts now ends its Future.
