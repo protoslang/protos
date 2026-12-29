@@ -123,6 +123,42 @@ class ProtosParallelExecutionTest{
  }
 
  /*
+  * BUG079: a request recorded before the producer Task first runs still ends the Future, although
+  * no carrier ever started the job.
+  */
+ @Test void cancellationBeforeStartEndsTheFuture()throws Exception{
+  var p=core();
+  try(var h=ProtosHostedExecutionTestFixture.open(p)){
+   var d=h.activation().executionDomain();
+   var f=h.callEntered(()->ProtosParallelRuntime.ownedFutureForTesting(h.activation(),(current,resolve)->
+     fail("a cancelled job must not be waited for")));
+   var producer=f.producerTask().orElseThrow();
+   assertTrue(f.cancelRequest());
+   dispatchHosted(h,d);
+   assertEquals(ProtosFutureValue.State.CANCELLED,f.state());
+   assertEquals(ProtosTask.State.CANCELLED,producer.state());
+   assertEquals(0,d.liveTaskCount());
+  }
+ }
+
+ /* BUG079: the same for a producer Task that already waits for a job no carrier has started. */
+ @Test void cancellationWhileWaitingForAnUnstartedJobEndsTheFuture()throws Exception{
+  var p=core();
+  try(var h=ProtosHostedExecutionTestFixture.open(p)){
+   var d=h.activation().executionDomain();
+   var f=h.callEntered(()->ProtosParallelRuntime.ownedFutureForTesting(h.activation(),(current,resolve)->{}));
+   var producer=f.producerTask().orElseThrow();
+   dispatchHosted(h,d);
+   assertEquals(ProtosTask.State.SUSPENDED,producer.state());
+   assertTrue(f.cancelRequest());
+   dispatchHosted(h,d);
+   assertEquals(ProtosFutureValue.State.CANCELLED,f.state());
+   assertEquals(ProtosTask.State.CANCELLED,producer.state());
+   assertEquals(0,d.liveTaskCount());
+  }
+ }
+
+ /*
   * BUG017: an unexpected host failure escaping P execution on a carrier must still settle the
   * Completion. Before the fix the carrier exited without an outcome and the Future stayed pending
   * forever; the bounded wait turns that hang into a failure.

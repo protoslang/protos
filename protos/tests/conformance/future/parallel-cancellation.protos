@@ -1,0 +1,122 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// Cancellation of `parallel` work (PARALLEL_EXECUTION.md §71.8). Whether the
+// computation has started when the request arrives is not observable, so the
+// tests accept every outcome that the specification allows.
+
+Arrays: import("std:collections/array")
+Assertions: import("std:test/assertions")
+Test: import("std:test/test")
+
+// Gives a computation that was just submitted time to start.
+letWorkStart: () => {
+    index: 0
+    while(index < 500) {
+        (() => { null }).future().value()
+        index = index + 1
+    }
+}
+
+// Answers what observing the Future gives: its value, or the parent of its Error.
+outcomeOf: (future) => {
+    Error.handle(() => { future.value() }, (error) => { error.parent() })
+}
+
+tests: [
+    Test("cancel right after the submission ends the future", () => {
+        index: 0
+        while(index < 50) {
+            future: (() => { 5 }).parallel()
+            Assertions.require(future.cancel() === future)
+            outcome: outcomeOf(future)
+            Assertions.require((outcome === Cancelled) || (outcome == 5))
+            index = index + 1
+        }
+    }),
+    Test("cancel of a finite loop ends the future", () => {
+        future: (() => {
+            count: 0
+            while(count < 1000) { count = count + 1 }
+            count
+        }).parallel()
+        future.cancel()
+        outcome: outcomeOf(future)
+        Assertions.require((outcome === Cancelled) || (outcome == 1000))
+    }),
+    Test("cancel before start of a computation that suspends", () => {
+        future: (() => {
+            while(true) { (() => { null }).future().value() }
+        }).parallel()
+        future.cancel()
+        Assertions.require(outcomeOf(future) === Cancelled)
+        Assertions.require(outcomeOf(future) === Cancelled)
+    }),
+    Test("cancel stops a started computation when it suspends", () => {
+        future: (() => {
+            while(true) { (() => { null }).future().value() }
+        }).parallel()
+        letWorkStart()
+        Assertions.require(future.cancel() === future)
+        Assertions.require(future.cancel() === future)
+        Assertions.require(outcomeOf(future) === Cancelled)
+    }),
+    Test("cancel reaches nested parallel work", () => {
+        future: (() => {
+            (() => {
+                while(true) { (() => { null }).future().value() }
+            }).parallel().value()
+        }).parallel()
+        letWorkStart()
+        future.cancel()
+        Assertions.require(outcomeOf(future) === Cancelled)
+    }),
+    // More computations than carriers, so that some run inside their parents.
+    Test("cancel reaches nested work when every carrier is occupied", () => {
+        futures: Array()
+        while(futures.size() < 40) {
+            future: (() => {
+                (() => {
+                    while(true) { (() => { null }).future().value() }
+                }).parallel().value()
+            }).parallel()
+            futures = Arrays.append(futures, future)
+        }
+        letWorkStart()
+        futures.each((future) => { future.cancel() })
+        futures.each((future) => {
+            Assertions.require(outcomeOf(future) === Cancelled)
+        })
+        Assertions.require(futures.size() == 40)
+    }),
+    Test("an error of the cleanup replaces the cancellation", () => {
+        future: (() => {
+            (() => {
+                while(true) { (() => { null }).future().value() }
+            }).ensure(() => { SlotNotFound().signal() })
+        }).parallel()
+        letWorkStart()
+        future.cancel()
+        outcome: outcomeOf(future)
+        Assertions.require((outcome === SlotNotFound) || (outcome === Cancelled))
+    }),
+    Test("cancel of a finished computation keeps its value", () => {
+        future: (() => { 5 }).parallel()
+        Assertions.require(future.value() == 5)
+        Assertions.require(future.cancel() === future)
+        Assertions.require(future.value() == 5)
+    })
+]
+tests.freeze()

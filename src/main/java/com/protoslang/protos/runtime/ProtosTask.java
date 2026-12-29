@@ -16,6 +16,7 @@
  */
 package com.protoslang.protos.runtime;
 
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.protoslang.protos.runtime.diagnostics.ProtosDiagnosticTrace;
 import java.util.LinkedHashSet;
 import java.util.Objects;
@@ -779,9 +780,15 @@ public final class ProtosTask {
      * Requests cooperative cancellation. A suspended task becomes runnable immediately so that
      * cancellation can be observed without waiting for its prerequisite. The prerequisite itself
      * is deliberately untouched.
+     *
+     * <p>A task that has started and is not running observes the request before any other ordinary
+     * instruction. Its structured children receive theirs here and not only at that observation,
+     * because the thread that drives the task may be running one of them until it ends.
      */
+    @TruffleBoundary
     public boolean requestCancellation() {
         boolean enqueue = false;
+        Set<ProtosTask> cancelChildren = Set.of();
         WaitDependency cancelledWait = null;
         synchronized (this) {
             if (isTerminal()) {
@@ -803,6 +810,9 @@ public final class ProtosTask {
             cancellationRequestRecorded = true;
             cancellationPhase = CancellationPhase.REQUESTED;
             resumedDependency = null;
+            if (state != State.RUNNING && continuationStarted && pendingCompletion == null) {
+                cancelChildren = childrenSnapshot();
+            }
             if (state == State.RUNNING && capturePendingDependency != null) {
                 /*
                  * Detach the registered waiter immediately, but keep capture-pending
@@ -825,6 +835,9 @@ public final class ProtosTask {
         } else if (hostDriven) {
             // A host-driven Task may be waiting in place on its host thread: wake it to observe.
             owner.wakeHostEntryWaiterForRuntime();
+        }
+        for (ProtosTask child : cancelChildren) {
+            child.requestCancellation();
         }
         return true;
     }

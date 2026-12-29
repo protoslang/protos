@@ -305,6 +305,11 @@ Keep those questions separate.
 Cancelling the Future returned by parallel work requests cancellation under the
 ordinary Future and P cancellation contracts.
 
+Work that has not started ends as cancelled without running. Work that has
+started observes the request at its next suspension, such as a `value()` that
+waits. A computation that never suspends runs to its end, and its Future then
+takes its value.
+
 It does not authorize arbitrary mid-instruction interruption and it does not roll
 back effects that have already committed under a specialized P operation.
 

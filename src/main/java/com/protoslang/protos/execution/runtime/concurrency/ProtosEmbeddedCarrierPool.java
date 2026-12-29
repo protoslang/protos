@@ -127,13 +127,6 @@ final class ProtosEmbeddedCarrierPool implements Executor {
         }
     }
 
-    /** Removes and returns the oldest command no carrier has taken, or {@code null}. */
-    Runnable pollQueued() {
-        synchronized (lock) {
-            return queue.pollFirst();
-        }
-    }
-
     /** Starts and registers one carrier whose first command is {@code first} (or the queue). */
     private void startCarrierLocked(Runnable first) {
         Thread carrier;
