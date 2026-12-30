@@ -222,11 +222,17 @@ class ProtosAPlusExecutionProjectionTest {
      * Shape and parent and by SmallInteger receivers of the observing
      * Prelude. Each entered Context executes its own projection of that
      * Closure, created by the selected send itself; the actual receiver is
-     * bound and its custom equality result is returned unchanged.
+     * bound and its custom equality runs exactly once per send.
      */
     private static final String SELECTED_MATCH_PROGRAM =
             """
-            EqBase: { equalTo: (other) => [this, other] }
+            seen: { receiver: null; other: null; calls: 0 }
+            EqBase: { equalTo: (other) => {
+                seen.receiver = this
+                seen.other = other
+                seen.calls = seen.calls + 1
+                other == 2
+            } }
             Eq: EqBase.alias("equalTo", "==")
             a: Eq()
             b: Eq()
@@ -235,12 +241,14 @@ class ProtosAPlusExecutionProjectionTest {
             rounds: [1, 2, 3, 4]
             rounds.each((round) => {
                 ra: probe(a, round)
+                aSeen: (seen.receiver === a) && (seen.other == round)
                 rb: probe(b, round)
-                ((ra[0] === a) && (ra[1] == round) && (rb[0] === b) && (rb[1] == round) &&
+                bSeen: (seen.receiver === b) && (seen.other == round)
+                (aSeen && bSeen && (ra === (round == 2)) && (rb === (round == 2)) &&
                         probe(round, round) && (probe(round, round + 1) == false))
                     .ifFalse(() => { state.mismatches = state.mismatches + 1 })
             })
-            state.mismatches == 0
+            (state.mismatches == 0) && (seen.calls == 8)
             """;
 
     @Test

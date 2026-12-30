@@ -35,6 +35,12 @@ entry text:
 - [0.1.100–0.1.199](changelog/PROTOS_SPEC_CHANGELOG-0.1.100-0.1.199.md)
 - [0.1.041–0.1.099](changelog/PROTOS_SPEC_CHANGELOG-0.1.041-0.1.099.md)
 
+## [0.1.563] - 2026-12-30
+
+### BUG088 — Boolean result of the inherited `Object.match`
+
+- `semantics/MATCHING.md` §2.1 states that the equality result answered by the inherited `Object.match` is a canonical Boolean, as D081 decided, and that any other equality answer signals the Error of the existing equality result contract. No semantics change.
+
 ## [0.1.562] - 2026-12-30
 
 ### I267 — Canonical numeric text (D332-C)

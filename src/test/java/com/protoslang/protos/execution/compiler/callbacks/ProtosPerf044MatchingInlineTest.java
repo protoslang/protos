@@ -136,7 +136,7 @@ final class ProtosPerf044MatchingInlineTest {
         assertTrue(count(names, "RichCompareEq") >= 1,
                 "== uses the direct equality operation");
         assertEquals(0, count(names, "RequireCanonicalBooleanResult"),
-                "an ordinary == result is not validated as an ordering is");
+                "the equality operation answers a canonical Boolean itself");
     }
 
     @Test
@@ -1033,8 +1033,9 @@ final class ProtosPerf044MatchingInlineTest {
         customEquality.freeze();
         ProtosPrelude compared = matchingPrelude(core, customEquality);
         assertFalse(ProtosBytecodeRootNode.AdmitsStandardLongMatch.frozenLongMatch(compared));
-        assertEquals(7L, ProtosTestExecutionSupport.evaluate("1.match(1)", compared.newModuleActivation()),
-                "Object.match returns custom equality results without coercion");
+        assertThrows(ProtosSignalException.class, () -> ProtosTestExecutionSupport.evaluate(
+                "1.match(1)", compared.newModuleActivation()),
+                "Object.match rejects a non-Boolean equality result");
         assertThrows(ProtosSignalException.class, () -> ProtosTestExecutionSupport.evaluate(
                 "1.caseOf(%{ 1: () => 37 })", compared.newModuleActivation()));
     }

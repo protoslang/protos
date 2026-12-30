@@ -1436,7 +1436,7 @@ final class ProtosI115UnaryPICConvergenceTest {
                         });
                         assertEquals(Boolean.TRUE, seen);
                         observations[index]++;
-                        return 900L + index;
+                        return index == 1;
                     }));
                     module.context().createLocalSlot("subject", subject);
                     var owner = ProtosLanguageContext.current();
@@ -1464,7 +1464,7 @@ final class ProtosI115UnaryPICConvergenceTest {
                         ProtosActivation module = contexts[index].module();
                         int before = arguments[index];
                         assertInteger(107L + 100L * index, evaluate("callWith(target, plain)", "shared-target.protos", module));
-                        assertInteger(900L + index, evaluate("callWith(published, plain)", "shared-template.protos", module));
+                        assertEquals(index == 1, evaluate("callWith(published, plain)", "shared-template.protos", module));
                         assertEquals(before + 2, arguments[index]);
                         var owner = ProtosLanguageContext.current();
                         int count = owner.projectedBytecodeExecutionPlanCountForTesting();

@@ -315,7 +315,7 @@ final class ProtosI115SharedEngineInternalExecutionTest {
             textA: "a"
             textB: "b"
             textAgain: "a"
-            redefinedEquality: { equals: (other) => 42 }.alias("equals", "==")
+            redefinedEquality: { equals: (other) => true }.alias("equals", "==")
             stringKeys: (key) => {
                 m: Map()
                 m["a"] = 1
@@ -654,15 +654,15 @@ final class ProtosI115SharedEngineInternalExecutionTest {
             first.enter();
             try {
                 ProtosObjectValue custom = new ProtosObjectValue(ProtosObjectValue.rootObject());
-                custom.createLocalSlot("==", ProtosClosureValue.externalClosure((activation, supplied) -> 913L));
+                custom.createLocalSlot("==", ProtosClosureValue.externalClosure((activation, supplied) -> true));
                 ProtosLanguageContext.current().embeddedProcessOrNull()
                         .selectedModuleContext().orElseThrow().createLocalSlot("customEquality", custom);
             } finally {
                 first.leave();
             }
-            assertEquals(913L, call(first, "booleanEquality",
+            assertTrue(call(first, "booleanEquality",
                     first.getBindings(ProtosLanguage.ID).getMember("customEquality"),
-                    first.getBindings(ProtosLanguage.ID).getMember("trueValue")).asLong());
+                    first.getBindings(ProtosLanguage.ID).getMember("trueValue")).asBoolean());
             assertInternal(engine, first, second, "booleanEquality",
                     value -> assertTrue(value.asBoolean()),
                     context -> call(context, "booleanEquality",
@@ -788,8 +788,8 @@ final class ProtosI115SharedEngineInternalExecutionTest {
                             bindings.getMember("falseValue"), bindings.getMember("trueValue")).asBoolean());
                     assertFalse(call(context, "stringEquality",
                             bindings.getMember("textA"), bindings.getMember("trueValue")).asBoolean());
-                    assertEquals(42L, call(context, "stringEquality",
-                            bindings.getMember("redefinedEquality"), bindings.getMember("textA")).asLong(),
+                    assertTrue(call(context, "stringEquality",
+                            bindings.getMember("redefinedEquality"), bindings.getMember("textA")).asBoolean(),
                             "the redefined equality is selected");
                 }
             }
@@ -811,8 +811,8 @@ final class ProtosI115SharedEngineInternalExecutionTest {
             // The warmed shared site still selects the redefined behavior in both Contexts.
             for (Context context : List.of(first, second)) {
                 Value bindings = context.getBindings(ProtosLanguage.ID);
-                assertEquals(42L, call(context, "stringEquality",
-                        bindings.getMember("redefinedEquality"), bindings.getMember("textA")).asLong(),
+                assertTrue(call(context, "stringEquality",
+                        bindings.getMember("redefinedEquality"), bindings.getMember("textA")).asBoolean(),
                         "the redefined equality is selected after warming");
                 assertTrue(call(context, "stringEquality",
                         bindings.getMember("textA"), bindings.getMember("textAgain")).asBoolean());

@@ -68,7 +68,10 @@ ordinary equality send:
 this == subject
 ```
 
-The result is returned unchanged.
+The equality protocol answers canonical `true` or `false`, or signals an Error
+(`VALUES_AND_COLLECTIONS.md`, "Equality and Identity"). That canonical Boolean
+result is returned unchanged; any other equality answer signals the Error and
+`match` returns nothing.
 
 Therefore:
 

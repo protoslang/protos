@@ -427,8 +427,15 @@ false
 ```
 
 Returning an arbitrary object, `null`, or a Future is not a truthy/falsy
-equality result. It violates the equality-result contract and signals Error at
-the applicable standard boundary.
+equality result. It violates the equality-result contract, and the comparison
+signals an Error:
+
+```protos
+broken: { equals: (other) => 7 }.alias("equals", "==")
+broken == 1             // signals an Error
+broken != 1             // signals an Error
+broken.match(1)         // signals an Error: it sends ==
+```
 
 The same strict Boolean-result principle applies to the standard ordering
 operators:

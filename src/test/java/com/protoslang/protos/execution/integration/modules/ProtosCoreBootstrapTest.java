@@ -467,18 +467,19 @@ class ProtosCoreBootstrapTest {
 
         Object result =
                 ProtosTestExecutionSupport.evaluate(
-                        "calls: { count: 0 }\n"
-                                + "marker: {}\n"
+                        "calls: { count: 0; answer: false }\n"
                                 + "source: {\n"
                                 + "    equals: (other) => {\n"
                                 + "        calls.count = calls.count + 1\n"
-                                + "        marker\n"
+                                + "        calls.answer\n"
                                 + "    }\n"
                                 + "}\n"
                                 + "view: source.alias(\"equals\", \"==\")\n"
                                 + "pattern: view {}\n"
                                 + "result: pattern.match(pattern)\n"
-                                + "(result === marker) && (calls.count == 1)",
+                                + "calls.answer = {}\n"
+                                + "failed: Error.handle(() => pattern.match(pattern), (error) => \"failed\")\n"
+                                + "(result === false) && (failed == \"failed\") && (calls.count == 2)",
                         prelude.newModuleActivation());
 
         assertSame(Boolean.TRUE, result);

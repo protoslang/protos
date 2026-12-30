@@ -101,11 +101,56 @@ tests: [
             view: source.alias("equals", "==")
             pattern: view {}
 
-            result: pattern.match(pattern)
+            Assertions.signals(Error, () => { pattern.match(pattern) })
 
-            (result === marker) && (calls.count == 1)
+            calls.count == 1
         }
         Assertions.require(tool009LegacyCase() === true)
+    }),
+    Test("non Boolean custom equality signals where it is used", () => {
+        calls: 0
+        answer: 7
+        source: { equals: (other) => { calls = calls + 1; answer } }
+        view: source.alias("equals", "==")
+        value: view {}
+        equal: (left, right) => left == right
+
+        for(invalid in [7, null, "true", [], {}]) {
+            answer = invalid
+            calls = 0
+            Assertions.signals(Error, () => { value == 1 })
+            Assertions.signals(Error, () => { result: value == 1; result })
+            Assertions.signals(Error, () => { [value == 1] })
+            Assertions.signals(Error, () => { equal(value, 1) })
+            Assertions.require(calls == 4)
+        }
+
+        for(valid in [true, false]) {
+            answer = valid
+            Assertions.require(equal(value, 1) === valid)
+            Assertions.require((value != 1) === !valid)
+        }
+        Assertions.require(equal(1, 1) === true)
+        null
+    }),
+    Test("non Boolean comparisons signal in default parameter values", () => {
+        calls: 0
+        answer: 7
+        source: { compare: (other) => { calls = calls + 1; answer } }
+        view: source.alias("compare", "==").alias("compare", "<")
+        value: view {}
+        equal: (left, result: left == 1) => result
+        less: (left, result: left < 1) => result
+
+        Assertions.signals(Error, () => { equal(value) })
+        Assertions.signals(Error, () => { less(value) })
+        Assertions.require(calls == 2)
+
+        answer = false
+        Assertions.require(equal(value) === false)
+        Assertions.require(less(value) === false)
+        Assertions.require(equal(1) === true)
+        Assertions.require(less(0) === true)
     })
 ]
 tests.freeze()
