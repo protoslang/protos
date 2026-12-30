@@ -127,15 +127,23 @@ final class ProtosPerf006B6BFinalConformanceArchitectureTest {
         String cliPrint = readMain("cli/ProtosCliPrintFacility.java");
         String futureProtocol = readMain("execution/protocols/actors/ProtosStandardFutureProtocol.java");
 
-        assertTrue(cliPrint.contains("ProtosClosureValue.suspensionCapableNativeClosure("));
-        assertTrue(cliPrint.contains("awaitFutureThenForContinuationForRuntime("));
-        assertTrue(cliPrint.contains("invokePrivateWriteLineForCPrime("));
-        assertTrue(cliPrint.contains("cPrimeBody.executeForBytecodeContinuation("));
-        assertTrue(cliPrint.contains("caller.task().ifPresent(invocation::attachTask)"));
-        assertFalse(cliPrint.contains("awaitTaskFutureThenForContinuationForRuntime("));
+        // I267: the write/await extent of CLI print executes as ordinary Protos source; the Java
+        // facility only borrows the stdout TextWriter, supplies literal/numeric parts and installs
+        // the source-backed closure. Backpressure remains on the C-prime Future observation path.
+        String cliPrintSource =
+                Files.readString(Path.of("protos/lib/text/internal/CliPrint.protos"));
         assertTrue(
                 cliPrint.contains(
-                        "instanceof ProtosSuspensionCapableNativeClosureBody cPrimeBody"));
+                        "ProtosModuleRuntime.loadCanonicalModuleThroughPreludeForRuntime("));
+        assertTrue(cliPrint.contains("std:text/internal/CliPrint.protos"));
+        assertTrue(cliPrint.contains("ProtosInvocation.invokeMessage("));
+        assertTrue(cliPrintSource.contains("writer.writeLine("));
+        assertTrue(cliPrintSource.contains(".value()"));
+        assertFalse(cliPrint.contains("ProtosClosureValue.suspensionCapableNativeClosure("));
+        assertFalse(cliPrint.contains("awaitFutureThenForContinuationForRuntime("));
+        assertFalse(cliPrint.contains("invokePrivateWriteLineForCPrime("));
+        assertFalse(cliPrint.contains("executeForBytecodeContinuation("));
+        assertFalse(cliPrint.contains("caller.task().ifPresent(invocation::attachTask)"));
         assertTrue(
                 futureProtocol.contains(
                         "public static Object awaitFutureThenForContinuationForRuntime("));

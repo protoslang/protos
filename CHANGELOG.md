@@ -17,6 +17,11 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.56
+
+- Add authority-free `std:text.numberText` for canonical, identity-preserving text of genuine Integer, Float, Fraction and Complex values; standalone CLI numeric output and collection leaves use the same spelling, including `5.0E-324` for the minimum positive subnormal.
+- Reconcile the ratified numeric text contract with the specification, public API documentation, guide, tutorials and examples. Add strict-domain conformance, an independent exact binary64 rounding-interval oracle and portable JVM/Native Image golden vectors. Preserve TOML, JSON, Logging and diagnostic formats.
+
 ## 0.5.55
 
 - Add the Standard Library module `std:collections/collector` whose `Collector()` answers a fresh collector: `add(value)` appends exactly one element of any value by exact reference and answers it, `size()` answers the count, and `toArray()` answers a fresh open Array with the elements in order while the collector stays usable. A frozen collector rejects `add` and keeps answering `size` and `toArray`; a closed collector still accepts `add`, a ratified difference from `Bytes` and `Map`; an object that delegates to a collector without state of its own signals an ordinary Error.

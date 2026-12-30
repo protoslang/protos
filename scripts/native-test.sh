@@ -110,6 +110,7 @@ for numeric_file in \
     "protos/tests/conformance/integer/prototype-and-receiver.protos" \
     "protos/tests/conformance/integer/primitive-call-boundaries.protos" \
     "protos/tests/conformance/number/fraction-relations.protos" \
+    "protos/tests/conformance/library/text/NumberTextTest.protos" \
     "protos/tests/conformance/float/special-values.protos"
 do
     case_log="${tmp_dir}/numeric-${native_numeric_cases}.log"
@@ -293,6 +294,51 @@ PROTOS_HOME="${root}" \
     --file "${root}/protos/tests/conformance/bytes/mutation-and-growth.protos" \
     >"${text_log}" 2>&1
 text_status=$?
+
+# Portable numeric fixtures are shared with the JVM CLI regression and other
+# backends. Compare each executable with the golden bytes, not just each other.
+number_text_source="${tmp_dir}/number-text.protos"
+number_text_expected="${tmp_dir}/number-text.expected"
+printf '%s\n' 'Text: import("std:text")' >"${number_text_source}"
+: >"${number_text_expected}"
+number_text_cases=0
+while IFS=$'\t' read -r expression canonical extra; do
+    [[ -z "${expression}" || "${expression}" == \#* ]] && continue
+    if [[ -z "${canonical}" || -n "${extra}" ]]; then
+        echo 'NUMBER_TEXT_FIXTURE=INVALID' >&2
+        exit 1
+    fi
+    printf 'print(%s)\nprint(Text.numberText(%s))\n' "${expression}" "${expression}" >>"${number_text_source}"
+    printf '%s\n%s\n' "${canonical}" "${canonical}" >>"${number_text_expected}"
+    number_text_cases=$((number_text_cases + 1))
+done <"${root}/protos/tests/conformance/library/text/number-text-vectors.tsv"
+cat >>"${number_text_source}" <<'PROTOS'
+print([5e-324, -0.0, 1 / 2, Complex(1, 2.0)])
+print(%{ 5e-324: -0.0 })
+keys: IdentityMap()
+keys[5e-324] = Complex(1, 2.0)
+print(keys)
+PROTOS
+cat >>"${number_text_expected}" <<'OUTPUT'
+[5.0E-324, -0.0, 1/2, Complex(1, 2.0)]
+{5.0E-324: -0.0}
+IdentityMap{5.0E-324: Complex(1, 2.0)}
+OUTPUT
+number_text_status=0
+[[ "${number_text_cases}" -gt 0 ]] || number_text_status=1
+for number_text_backend in native jvm; do
+    number_text_bin="${native_bin}"
+    [[ "${number_text_backend}" == jvm ]] && number_text_bin="${jvm_bin}"
+    number_text_out="${tmp_dir}/number-text-${number_text_backend}.out"
+    number_text_err="${tmp_dir}/number-text-${number_text_backend}.err"
+    if ! PROTOS_HOME="${root}" "${number_text_bin}" --restricted "${number_text_source}" \
+            >"${number_text_out}" 2>"${number_text_err}" ||
+       ! cmp -s "${number_text_expected}" "${number_text_out}"; then
+        cat "${number_text_out}" "${number_text_err}" >&2
+        echo "NUMBER_TEXT_${number_text_backend}=FAIL" >&2
+        number_text_status=1
+    fi
+done
 
 PROTOS_HOME="${root}" \
     "${native_bin}" \
@@ -1820,6 +1866,9 @@ elif [[ "${text_status}" -ne 0 ]] || \
     cat "${text_log}" >&2
     echo "NATIVE_TEXT=FAIL" >&2
     false
+elif [[ "${number_text_status}" -ne 0 ]]; then
+    echo "NATIVE_NUMBER_TEXT=FAIL" >&2
+    false
 elif [[ "${formats_status}" -ne 0 ]] || \
      ! grep -Eq '^[[:space:]]*[1-9][0-9]* passed, 0 failed[[:space:]]*$' "${formats_log}"; then
     cat "${formats_log}" >&2
@@ -1846,6 +1895,7 @@ else
     echo "NATIVE_TCP_ABORT_LOOPBACK=PASS"
     echo "NATIVE_I170_FFM=PASS cases=${ffm_cases}"
     echo "NATIVE_REGEX=PASS"
+    echo "NATIVE_NUMBER_TEXT=PASS vectors=${number_text_cases} backends=JVM,Native"
     echo "NATIVE_HMAC_SHA256=PASS"
     echo "NATIVE_I115_CALLER_RECOVERY=PASS"
     echo "NATIVE_RESOLVER=PASS"

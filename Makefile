@@ -138,6 +138,7 @@ JAVA_LIBRARY_TEST_CLASSES := \
 	ProtosPerf006Plat031BufferedWriterCPrimeTest \
 	ProtosFilesystemLibraryConformanceTest \
 	ProtosLoggingFacilityTest \
+	ProtosNumberTextTest \
 	ProtosRegexSemanticTransferTest \
 	ProtosRegexUnicodeFacilityTest \
 	ProtosTerminalPrivateSourcesTest \

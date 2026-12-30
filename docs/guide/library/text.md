@@ -15,7 +15,8 @@ exact contract.
 ## Text operations
 
 `std:text` cuts, searches, splits, joins and orders Strings, converts between
-Integers and text, and gives the number of each scalar. It needs no authority.
+Integers and text, writes canonical text for every numeric family, and gives the
+number of each scalar. It needs no authority.
 
 | Operation | Answers |
 |---|---|
@@ -28,6 +29,7 @@ Integers and text, and gives the number of each scalar. It needs no authority.
 | `trim(text)` | The text without whitespace at either end |
 | `join(parts, separator)` | One String from an Array of Strings |
 | `decimal(value)` | The decimal text of an Integer of any size |
+| `numberText(value)` | Canonical text of a genuine Integer, Float, Fraction or Complex |
 | `integer(text)` | The Integer of a decimal text, or `null` when it is not one |
 | `precedes(left, right)` | Whether `left` comes before `right` in Unicode scalar order |
 | `scalars(text)` | An Array with the Integer of each Unicode scalar |
@@ -53,7 +55,7 @@ Text.scalars("A😀")                    // [65, 128512]
 - Positions count Unicode scalars, as `text[index]` does. A cut can therefore
   separate a letter from its combining accent; use
   [grapheme boundaries](#grapheme-boundaries) when that matters.
-- Only `decimal` and `integer` convert between Integers and decimal text. A wrong
+- `decimal` retains its Integer-only domain, and `integer` its String-only domain. A wrong
   type, a negative or out-of-range position, or an empty separator in `split` or
   `splitFirst` signals an Error.
 - `lines` gives the same lines as repeated `readLine()` calls, so a final line
@@ -80,6 +82,49 @@ The [text operations lesson](../../../protos/tutorials/18-application-libraries/
 runs these operations step by step. To split on a pattern, such as a run of spaces, use
 [regular expressions](regex.md). The exact contract is in
 [VALUES_AND_COLLECTIONS.md](../../../spec/semantics/VALUES_AND_COLLECTIONS.md#standard-library-text-operations).
+
+### Canonical numeric text
+
+`numberText(value)` requires exactly one genuine Number. Numeric prototypes,
+ordinary delegates, Boolean, `null` and Strings signal an ordinary Error; no
+argument is implicitly converted and no user callback or authority is used.
+It returns an ordinary immutable ASCII String.
+
+```protos
+Text: import("std:text")
+Text.numberText(42)                    // "42"
+Text.numberText(2 / -4)                // "-1/2"
+Text.numberText(1.0)                   // "1.0"
+Text.numberText(-0.0)                  // "-0.0"
+Text.numberText(5e-324)                // "5.0E-324"
+Text.numberText(0.001)                 // "0.001"
+Text.numberText(1e7)                   // "1.0E7"
+Text.numberText(0.0 / 0.0)             // "NaN"
+Text.numberText(1.0 / 0.0)             // "Infinity"
+Text.numberText(-1.0 / 0.0)            // "-Infinity"
+Text.numberText(Complex(1 / 2, -0.0))  // "Complex(1/2, -0.0)"
+```
+
+Integers are unbounded exact decimal; Fractions retain their reduced exact
+numerator and positive denominator. Complex text preserves both real component
+families. Finite Floats select the fewest significant digits that round back to
+the same binary64 value, then the nearest candidate, then an even last digit on
+a tie. Decimal orders -3 through 6 use fixed notation; all others use uppercase
+`E`, without a positive exponent sign or leading exponent zeros. Every Float
+has a decimal point or a special spelling.
+
+Two Numbers have identical text exactly when they are `===`. This preserves
+the family and signed zeros: `1 == 1.0` but their texts are `"1"` and `"1.0"`.
+The special spellings are descriptive text, not Float literals. There is no
+general numeric parser or source-evaluation round-trip guarantee. `integer`
+continues to parse Integer text only; numeric constructors still reject Strings.
+
+Standalone CLI `print` uses the same spelling for Numbers and numeric leaves
+in its existing collections, followed by its usual LF. Inspection and REPL
+presentation remain separately owned. TOML, JSON and Logging retain their own
+tokens and layouts. See the [executable example](../../../protos/examples/basics/number-text.protos),
+[portable golden vectors](../../../protos/tests/conformance/library/text/number-text-vectors.tsv)
+and [normative contract](../../../spec/semantics/VALUES_AND_COLLECTIONS.md#canonical-numeric-text).
 
 ## Styling
 

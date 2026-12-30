@@ -40,6 +40,7 @@ instead.
 | Check the I144 backend's ability to call C: the SQLite version (`--foreign-provider-path`, low-level provider example) | `ffi/sqlite-version.protos` |
 | Query SQLite through the low-level I144 backend example (`--foreign-provider-path`) | `ffi/sqlite-memory-query.protos` |
 | Print the exact Rosetta Code Hello world/Text message | `basics/rosetta-hello-world-text.protos` |
+| Write canonical numeric Strings, including exact Fractions, signed zeros and Complex components | [`basics/number-text.protos`](basics/number-text.protos) |
 | Create and modify slots | `basics/slots.protos` |
 | Create an object | `objects/object-literal.protos` |
 | Delegate behavior | `objects/delegation.protos` |

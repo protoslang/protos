@@ -52,6 +52,22 @@ print("total: " + Text.decimal(12 + 30))         // total: 42
 print(Text.integer("42") + 1)                   // 43
 print(Text.integer("4 apples") === null)        // true
 
+// numberText writes all four numeric families. It preserves ===, not merely ==.
+print(Text.numberText(42))                      // 42
+print(Text.numberText(2 / -4))                  // -1/2
+print(Text.numberText(1.0))                     // 1.0
+print(Text.numberText(-0.0))                    // -0.0
+print(Text.numberText(5e-324))                  // 5.0E-324
+print(Text.numberText(0.001))                   // 0.001
+print(Text.numberText(1e7))                     // 1.0E7
+print(Text.numberText(0.0 / 0.0))               // NaN
+print(Text.numberText(1.0 / 0.0))               // Infinity
+print(Text.numberText(-1.0 / 0.0))              // -Infinity
+print(Text.numberText(Complex(1 / 2, -0.0)))     // Complex(1/2, -0.0)
+print(Text.numberText(1) === Text.numberText(1.0)) // false
+// Exactly one genuine Number is required; prototypes and Strings are rejected.
+// integer still parses only optional-minus ASCII Integer digits.
+
 // precedes orders Strings, also inside an Array.
 names: Arrays.sort(["pear", "apple", "fig"], (left, right) => Text.precedes(left, right))
 print(Text.join(names, " "))                    // apple fig pear

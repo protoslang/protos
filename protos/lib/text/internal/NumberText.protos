@@ -1,0 +1,88 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! Private canonical numeric spelling over authenticated Core components.
+
+create: (decimal, between, fractions, complexes) => {
+    zeros: (count) => {
+        result: ""
+        remaining: count
+        while(remaining > 0) {
+            result = result + "0"
+            remaining = remaining - 1
+        }
+        result
+    }
+
+    floatText: (value) => {
+        infinity: 1.0 / 0.0
+        result: null
+        if(value != value) { result = "NaN" }
+        if(value == infinity) { result = "Infinity" }
+        if(value == (0.0 - infinity)) { result = "-Infinity" }
+        if(value == 0.0) {
+            result = "0.0"
+            if((1.0 / value) < 0.0) { result = "-0.0" }
+        }
+        if(result === null) {
+            // Reuse only digit selection. Logging's tokens and layout are unchanged;
+            // its private source has no imports and cannot cycle through std:text.
+            Decimal: import("../../logging/internal/Decimal.protos")
+            selected: Decimal.shortestDecimal(value)
+            digits: decimal(selected[0])
+            k: digits.size()
+            position: k + selected[1]
+            order: position - 1
+            if((order >= -3) && (order <= 6)) {
+                if(position <= 0) {
+                    result = "0." + zeros(0 - position) + digits
+                } else {
+                    if(position < k) {
+                        result = between(digits, 0, position) + "." + between(digits, position, k)
+                    } else {
+                        result = digits + zeros(position - k) + ".0"
+                    }
+                }
+            } else {
+                tail: "0"
+                if(k > 1) { tail = between(digits, 1, k) }
+                result = digits[0] + "." + tail + "E" + decimal(order)
+            }
+            if(value < 0.0) { result = "-" + result }
+        }
+        result
+    }
+
+    render: null
+    render = (value) => {
+        result: null
+        if(Integer.recognizes(value)) { result = decimal(value) }
+        if(Float.recognizes(value)) { result = floatText(value) }
+        if(Fraction.recognizes(value)) {
+            result = decimal(fractions.numerator(value)) + "/" + decimal(fractions.denominator(value))
+        }
+        if(Complex.recognizes(value)) {
+            result = "Complex(" + render(complexes.real(value)) + ", " +
+                render(complexes.imaginary(value)) + ")"
+        }
+        if(result === null) { Error().signal() }
+        result
+    }
+
+    (...args) => {
+        (args.size() == 1).ifFalse(() => { Error().signal() })
+        render(args[0])
+    }
+}

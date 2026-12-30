@@ -2392,7 +2392,10 @@ Object: myObject    -> create moduleContext.Object
 ```
 
 The standalone CLI's `print` convenience is instead installed in its initial
-entry context. Imported SOURCEs and MODULE initializers do not inherit that
+entry context. Its numeric payload and numeric leaves in existing collection
+rendering follow “Canonical numeric text” in `../semantics/VALUES_AND_COLLECTIONS.md`;
+inspection and diagnostic rendering keep their separately owned policy.
+Imported SOURCEs and MODULE initializers do not inherit that
 local binding. The `printVersion` example above accepts an output callable
 explicitly, rather than assuming that the Prelude supplies one.
 

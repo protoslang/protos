@@ -3179,16 +3179,17 @@ terminal representability remains separately owned by `../io/TERMINAL.md`.
 
 `std:text` exports exactly `slice`, `indexOf`, `startsWith`, `endsWith`, `split`,
 `splitFirst`, `lines`, `trim`, `join` (D318-E), `decimal`, `integer`, `precedes`
-(D322-C) and `scalars` (D325-C). Import is inert, requires no authority and
+(D322-C), `scalars` (D325-C) and `numberText` (D332-C). Import is inert, requires no authority and
 follows ordinary MODULE caching. Core `String` and `Integer` do not change.
 
 Every `text`, `sought`, `prefix`, `suffix`, `separator`, `left` and `right` must
-be a semantic String, and `value` a semantic Integer. `start`, `end` and `from`
+be a semantic String, and `value` in `decimal` a semantic Integer. `numberText`
+admits exactly the genuine semantic Numbers defined below. `start`, `end` and `from`
 must be semantic Integers and are Unicode
 scalar offsets, as in `String.at`. An argument of the wrong type or outside its
-range signals an ordinary `Error`. There are no negative offsets. Only `decimal`
-and `integer` convert between Integers and their decimal text; no operation
-converts an argument implicitly.
+range signals an ordinary `Error`. There are no negative offsets. `decimal`
+retains its Integer-only domain and `integer` its String-only parsing domain;
+no operation converts an argument implicitly.
 
 Text is compared exactly, scalar by scalar. Searches proceed from left to right
 and their matches do not overlap. The operations invoke no user behavior, do not
@@ -3207,6 +3208,7 @@ grapheme cluster. Every returned Array is a new open standard Array.
 | `trim(text)` | `text` without its leading and trailing scalars that have the Unicode 17.0.0 `White_Space` property |
 | `join(parts, separator)` | The Strings of `parts` in order, with `separator` between each two. `parts` must be a standard Array whose elements are all semantic Strings |
 | `decimal(value)` | The shortest decimal text of `value`, of any size, in ASCII digits, with a leading `-` when it is negative |
+| `numberText(value)` | The canonical ASCII String of a genuine semantic Integer, Float, Fraction or Complex, preserving numeric semantic identity as defined below |
 | `integer(text)` | The Integer of a `text` that is exactly an optional `-` and one or more ASCII digits, or `null` for any other String. Leading zeros are admitted |
 | `precedes(left, right)` | Whether `left` comes before `right` in Unicode scalar order: the first different scalar decides, and a proper prefix comes first. Equal Strings answer `false` |
 | `scalars(text)` | An Array with one semantic Integer, the scalar value, for each Unicode scalar of `text`, in order. Its size is `text.size()` |
@@ -3230,6 +3232,81 @@ Text.precedes("a", "ab")  // true
 Text.scalars("A😀")       // [65, 128512]
 Text.scalars("")          // []
 ```
+
+### Canonical numeric text
+
+`std:text.numberText(value)` accepts exactly one supplied positional argument,
+a genuine semantic Integer, Float, Fraction or Complex, independently of its
+internal representation. Wrong arity or any other value signals an ordinary
+`Error`: this includes Boolean, `null`, String, numeric prototypes (including
+`Number`) and ordinary objects merely delegating to a numeric prototype or
+value. It performs no catch-all conversion, user callback, hash/equality callback,
+hidden suspension, mutation, I/O, locale or ambient rounding-mode access.
+Ordinary argument evaluation precedes conversion; an earlier evaluation failure
+propagates normally. Resource exhaustion never permits truncation or a partial
+result. The result is an ordinary immutable String of exactly the ASCII scalars
+specified here.
+
+- **Integer:** the existing `decimal` result: `"0"` for zero; otherwise canonical
+  unbounded base-10 digits, with no leading zero, grouping or plus sign, and a
+  leading minus exactly for a negative value.
+- **Fraction:** `decimal(n) + "/" + decimal(d)` for its canonical reduced exact
+  components, with a positive denominator and no spaces or rounding. There is
+  no denominator 1, zero or reducible representation. An exact arithmetic result
+  already normalized to Integer uses the Integer rule.
+- **Float specials:** exactly `"0.0"`, `"-0.0"`, `"NaN"`, `"Infinity"` or
+  `"-Infinity"` as appropriate. NaN payload and sign are absent. Positive signs
+  are never printed.
+- **Finite nonzero Float digits:** let `m` be its exact positive binary64
+  magnitude. Among positive decimals that round to `m` under nearest binary64,
+  ties to even, minimize the number of significant decimal digits (strip trailing
+  zeros from the integer decimal coefficient). Among those choose the nearest
+  exact decimal to `m`; if equidistant, choose the even last digit, comparing
+  coefficients on the same finer decimal grid before stripping trailing zeros.
+  Normalize to coefficient `c > 0` not divisible by 10, decimal exponent `q`,
+  digit count `k` and decimal order `e = k + q - 1`. At most 17 significant digits
+  suffice. This minimizes significant digits, not total characters, and has no
+  special one-or-two-digit exception. In particular the minimum positive
+  subnormal is `"5.0E-324"`.
+- **Finite nonzero Float layout:** for `-3 <= e < 7`, use fixed notation with
+  the decimal point at position `k + q` from the start of the digits. If that
+  position is nonpositive, prepend `"0."` and the necessary zeros; if inside the
+  digits, insert the point; otherwise append zeros and `".0"`. Else use the
+  first digit, `"."`, remaining digits (or `"0"` for `k = 1`), uppercase `"E"`,
+  then `e` as canonical signed decimal Integer, with no positive plus or leading
+  exponent zeros. Prefix a minus exactly for a negative value. No host formatter,
+  locale or source spelling defines the result.
+- **Complex:** exactly `"Complex(" + numberText(real) + ", " +
+  numberText(imaginary) + ")"`, with one space after the comma. Preserve each
+  real component's semantic family and sign without coercion or dropping zero.
+  Components cannot themselves be Complex under the existing numeric model.
+  A value already normalized to a real by an exact Integer zero imaginary
+  component uses that real's rule.
+
+For genuine Numbers `a` and `b`, their texts are identical **iff `a === b`**,
+including the semantic NaN, signed-zero distinctions, numeric families and
+recursive Complex components. This is not an equality hash: `1 == 1.0`, but
+their texts differ. Interpreting a finite Float token mathematically under the
+existing binary64 literal rounding rule and applying ordinary sign reconstructs
+the same semantic Float. No output parser, source-evaluation round trip or
+serialization protocol is implied; the special spellings are descriptive text,
+not legal Float literals.
+
+When a standalone CLI supplies `print`, its semantic Number payload is exactly
+this text followed by its existing LF. Numeric leaves traversed by its existing
+collection renderer use the same spelling. This neither requires a collection
+display format nor widens the CLI's supported domain. It mandates equivalent
+results, not invocation of guest code or a user-overridable message. String and
+nonnumeric rendering, evaluation, output authority, encoding, write ordering,
+errors, lifecycle and return value are unchanged. REPL, inspection, diagnostic
+and interop policy remain separately owned.
+
+Existing `decimal` and `integer` domains and errors remain unchanged. No
+implicit text conversion, Float/String constructor conversion, grammar, Core
+message, public coefficient/exponent API, general numeric parser or general
+object display protocol is added. TOML, JSON and Logging retain their own
+byte-for-byte formats, including their separate tokens and layouts; private
+digit selection may be shared only while preserving those results.
 
 ### Exact String semantic value and identity
 
