@@ -329,6 +329,63 @@ tests: [
         }
         Assertions.require(executable() == "executed")
         Assertions.require(executable.construct() == "constructed")
+    }),
+    Test("standard construct rejects a Closure receiver", () => {
+        constant: () => 1
+        identity: (x) => x
+        for(closure in [constant, identity, Object.slotValue("construct")]) {
+            Assertions.signals(Error, () => { closure.construct() })
+            Assertions.signals(Error, () => { closure.construct(1) })
+            Assertions.signals(Error, () => { closure.construct(value: 1) })
+        }
+        null
+    }),
+    Test("extracted and copied standard construct reject a Closure receiver", () => {
+        closure: () => 1
+        extracted: closure.construct
+        Assertions.signals(Error, () => { extracted() })
+        Assertions.signals(Error, () => { extracted(value: 1) })
+        closure.build: Object.construct
+        Assertions.signals(Error, () => { closure.build() })
+        Assertions.signals(Error, () => { closure.build(value: 1) })
+    }),
+    Test("a rejected Closure receiver sends no init, also through super.construct", () => {
+        trace: { inits: 0; constructs: 0 }
+        closure: () => 1
+        closure.init: (value: 0) => {
+            trace.inits = trace.inits + 1
+        }
+        Assertions.signals(Error, () => { closure.construct() })
+        Assertions.signals(Error, () => { closure.construct(value: 1) })
+        closure.construct: (value: 0) => {
+            trace.constructs = trace.constructs + 1
+            super.construct(value: value)
+        }
+        Assertions.signals(Error, () => { closure.construct() })
+        Assertions.signals(Error, () => { closure.construct(value: 1) })
+        Assertions.require(trace.constructs == 2)
+        Assertions.require(trace.inits == 0)
+        Assertions.require(closure() == 1)
+        Assertions.require(trace.constructs == 2)
+    }),
+    Test("an object that delegates to a Closure remains constructible", () => {
+        closure: () => 1
+        child: (closure) { marker: 2 }
+        called: child()
+        constructed: child.construct()
+        Assertions.require(called.parent() === child)
+        Assertions.require(constructed.parent() === child)
+        Assertions.require(constructed.marker == 2)
+    }),
+    Test("one construct site distinguishes objects from Closures", () => {
+        make: (receiver) => receiver.construct()
+        Thing: {}
+        closure: () => 1
+        for(round, 0, 20) {
+            Assertions.require(make(Thing).parent() === Thing)
+            Assertions.signals(Error, () => { make(closure) })
+        }
+        null
     })
 ]
 tests.freeze()

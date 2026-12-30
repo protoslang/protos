@@ -752,6 +752,20 @@ object that defines its own `call` is simply invocable in its own way; its
 Closures keep running their own body when called. Object literals such as
 `Point { x: 1 }` never send `call`, `construct` or `init`.
 
+A Closure is not a receiver for standard construction. Sending the standard
+`construct` to it directly signals an `Error`, and no `init` runs. An object
+that delegates to a Closure is an ordinary object, so it can be constructed
+from:
+
+```protos
+f: () => 1
+f()                      // 1
+f.construct()            // signals an Error
+
+child: (f) { marker: 2 }
+child().parent() === child   // true
+```
+
 The normative rules are in `spec/semantics/CALLABLES.md` (Polymorphic
 Invocation and Object Construction).
 
