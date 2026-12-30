@@ -47,6 +47,7 @@ regression/closure-capture-and-parameters.protos	suite-native	-
 regression/receiver-delegation-and-lookup.protos	suite-native	-
 regression/super-dispatch.protos	suite-native	-
 regression/nonlocal-and-escaped-return.protos	suite-native	-
+regression/module-level-callback-return.protos	suite-native	-
 regression/deep-recursive-closure-call-stack-capacity.protos	suite-native	-
 regression/parallel-worker-prelude-and-results.protos	suite-native	-
 regression/inline-region-module-shadowing.protos	suite-native	-

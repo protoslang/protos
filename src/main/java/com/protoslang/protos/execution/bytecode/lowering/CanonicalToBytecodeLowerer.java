@@ -10526,15 +10526,38 @@ final class CanonicalToBytecodeLowerer {
      * A failed proof retains the established B-prime path.
      */
     /*
-     * the single inline decision. Every callback literal
-     * of a standard construct is an inline region of its root.
+     * The single inline decision. Every callback literal of a standard
+     * construct is an inline region of its root, except one whose returns
+     * target a home this root can never provide: a callback created by a
+     * Closure activation captures that activation's return home, so a return
+     * written in the callback targets the very home a return written in the
+     * creating root targets, and the inline body reaches that home through
+     * this root's own invocation, unwinding through any enclosing region. A
+     * callback created by a module root owns its own return home instead:
+     * its invocation establishes that home, so a callback that may observe
+     * it keeps its genuine activation.
      */
-    private static boolean inlineRegionUnder(
+    private boolean inlineRegionUnder(
             CanonicalClosure closure, ControlSiteContext context) {
         return context.analysis() != null
                 && context.analysis().scopeOf(closure)
                         .map(CanonicalLexicalScope::inlineRegion)
-                        .orElse(false);
+                        .orElse(false)
+                && !ownsItsReturnHome(closure, context);
+    }
+
+    /*
+     * Whether a genuine invocation of {@code closure} establishes the very
+     * return home its own returns target: no enclosing Closure activation
+     * exists, so CALLABLES.md section 13 gives the invocation a home of its
+     * own where a captured home would otherwise be.
+     */
+    private boolean ownsItsReturnHome(
+            CanonicalClosure closure, ControlSiteContext context) {
+        return compilationFacts.mayObserveReturnHome(closure)
+                && (context.topScope() == null
+                        || context.topScope().kind()
+                                != CanonicalLexicalScope.Kind.CLOSURE);
     }
 
     private boolean admitsNormalInlineControlBody(
