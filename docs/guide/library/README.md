@@ -74,6 +74,7 @@ is not a module; import `std:datetime/date`, `std:datetime/instant`, and so on.
 | [Numeric arithmetic and roots](../05-values-identity-equality-and-collections.md#working-with-integer-float-fraction-and-complex) | `std:math/math`, `std:math/integer` | `Math.sqrt(value)` over Numbers, and exact Integer algorithms (`gcd`, `lcm`, `factorial`, `pow`, `powMod`) |
 | [Vectors and matrices](linear-algebra.md) | `std:math/linear_algebra` | Dense numeric `Vector` and `Matrix` values with exact shapes and a fixed contraction order |
 | [Sets and identity sets](../05-values-identity-equality-and-collections.md#working-with-set-and-identityset) | `std:collections/set`, `std:collections/identity_set` | Equality-based and identity-based membership, mutation, set algebra and predicates over Map and IdentityMap |
+| [Building an Array of unknown size](../05-values-identity-equality-and-collections.md#building-an-array-of-unknown-size) | `std:collections/collector` | Accumulating elements with `add` and answering fresh open Arrays with `toArray` when the final size is not known |
 | [JSON](json.md) | `std:json/json` | Exact-decimal JSON node trees, whole-document parse/encode with optional sorted names and indentation, incremental events and borrowed text adapters |
 | [TOML](toml.md) | `std:toml/toml` | TOML 1.1 (default) and 1.0 semantic parsing, temporal nodes and canonical encoding |
 | [CSV](csv.md) | `std:csv/csv` | String-field rows, quoting, incremental row parsing and borrowed text adapters |

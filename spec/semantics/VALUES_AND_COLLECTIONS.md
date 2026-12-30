@@ -1132,6 +1132,112 @@ new Core Array features, Tasks, Actors, native builders, implicit parallelism
 or additional public Standard Library module. Additional supplied arguments
 follow ordinary flexible Closure binding.
 
+## Standard Library Array collector (D331 / I263)
+
+The Standard Library module `std:collections/collector` is itself the
+prototype of collectors:
+
+```js
+Collector: import("std:collections/collector")
+items: Collector()
+```
+
+It is available only through an explicit import; no Prelude or ambient
+binding exists. The module adds no Core Array selector, no syntax, no
+iterable or collection hierarchy, and no native facility.
+
+The module is an ordinary object delegating directly to `Object`, whose
+public slots are exactly `init`, `add`, `size` and `toArray`. Construction is
+ordinary prototype invocation: the inherited standard `Object.call` reaches
+the standard `Object.construct`, which creates a fresh open object whose
+immutable delegation parent is the invocation receiver and sends `init` to
+it. Each successful `Collector()` invocation answers a fresh, empty, open
+collector; two collectors created by separate calls are never identical.
+`init` establishes the receiver-local state; supplied construction arguments
+follow ordinary flexible Closure binding and none is required.
+
+A collector is a write-side accumulation facility for Arrays whose final
+size is not known. It owns no Core Array indexed state, publishes no indexed
+access of its own, and invokes no user behavior. The Array answered by
+`toArray()` is the value to read, index, replace and traverse.
+
+The public operations are:
+
+```js
+collector.add(value)
+collector.size()
+collector.toArray()
+```
+
+`add(value)` appends exactly one element after the current last element and
+answers the exact supplied `value` object. Every Protos value is admitted by
+exact reference: `null`, Booleans, numbers, Strings, mutable objects,
+Arrays, Maps, Closures and Futures are stored as supplied. Nothing is
+copied, compared, hashed, frozen or invoked, and no user message
+participates in the operation. Arguments follow ordinary flexible Closure
+binding: an omitted `value` is an ordinary `null` argument, and extra
+supplied arguments are evaluated and ignored.
+
+`size()` answers the exact semantic `Integer` number of accumulated
+elements. It is a read-only observation available on open, closed and
+frozen collectors.
+
+`toArray()` answers a fresh, open standard base-factory Array holding the
+exact accumulated elements in insertion order. The copy is shallow: every
+element keeps its exact identity, and nested mutable elements remain
+ordinary shared references. The result owns its indexed storage: later
+indexed or slot mutation of the result changes neither the collector nor
+another result, and vice versa. Every successful invocation answers a fresh
+identity, including when the collector is empty; no result is a view, alias
+or copy-on-write reference to the collector's storage. The collector is not
+consumed, cleared or frozen: it keeps its contents, remains usable, and
+later `add` calls do not change an Array already answered.
+
+Receiver state. Each operation requires that its receiver owns collector
+state, established by its own `init`. The state slots are ordinary local
+slots, visible to ordinary reflection; reading, replacing or removing them
+through reflection is outside this contract, and a collector whose state
+was changed that way has no specified behavior. Inherited state of an
+ancestor never becomes the state of a descendant: the prototype itself, an
+object that delegates to the prototype without having been initialized, and
+an object that delegates to an initialized collector all signal an
+ordinary `Error` instead of using another object's state. `add` signals
+through its own ordinary assignment before any logical change; `size` and
+`toArray` signal before reading state.
+
+Object state. Freezing and closing are the ordinary shallow structural
+transitions of `OBJECT_MODEL.md`. A frozen collector rejects `add` with an
+ordinary `Error` before any logical change: neither the count nor any
+element changes, and `size()` and `toArray()` remain available. A closed
+collector still accepts `add`: closing fixes the slot table, not the values
+of existing slots. This deliberately differs from `Bytes` and `Map`, whose
+closed state rejects structural growth; the difference is part of the
+ratified contract, and no growth-state predicate is introduced for any
+family.
+
+Transfer and isolation. A collector participates in no new transfer rule.
+Its delegation chain reaches Closure-valued slots, so a collector submitted
+across an Actor boundary fails the ordinary complete-graph validation with
+`NonTransferableValue`; the Array answered by `toArray()` crosses under the
+ordinary data-transfer rules exactly when its own complete element graph
+does. Under isolated parallel execution the ordinary P value graph and
+Closure projection rules of `../concurrency/PARALLEL_EXECUTION.md` apply; no
+projected collector is promised to work, and no exemption or special
+rejection rule is introduced.
+
+Cost. The total copying of `n` `add` calls is O(n): the private storage may
+copy the current elements when it grows, so one call may copy them all, and
+`toArray()` copies the current contents once. The private capacity, its
+growth and the representation of the storage are not public promises; any
+storage whose observable behavior matches this section is valid. Elements
+remain referenced by the collector while it exists. No public capacity,
+trimming, clearing or removal operation is defined.
+
+Failures. Every failure described here is an ordinary `Error`; no new Error
+prototype, numeric coercion, negative indexing or silent absence is
+introduced. The operations invoke no user behavior and introduce no
+suspension point, Task, scheduler, lock or shared mutable state.
+
 # Actor-suspension integration for Map comparison scopes
 
 ### Map comparison scopes and Actor-local suspension

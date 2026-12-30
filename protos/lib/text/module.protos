@@ -23,6 +23,7 @@
 //! Error; no argument is converted. Every returned Array is new and open.
 
 Arrays: import("std:collections/array")
+Collector: import("std:collections/collector")
 
 // The runtime-provisioned text primitives are captured here and are not module
 // surface.
@@ -89,27 +90,6 @@ find: (text, sought, from) => {
         result = position
     }
     result
-}
-
-// Collects an unknown number of items. The buffer doubles, because appending
-// to an Array one item at a time copies it every time.
-collector: () => {
-    buffer: [null]
-    count: 0
-    add: (item) => {
-        if(count == buffer.size()) {
-            buffer = Array(...buffer, ...buffer)
-        }
-        buffer[count] = item
-        count = count + 1
-    }
-    toArray: () => {
-        Arrays.take(buffer, count)
-    }
-    {
-        add: add
-        toArray: toArray
-    }
 }
 
 // The 25 scalars with the Unicode 17.0.0 White_Space property.
@@ -188,7 +168,7 @@ this.endsWith: (text, suffix) => {
 this.split: (text, separator) => {
     requireString(text)
     requireSeparator(separator)
-    fields: collector()
+    fields: Collector()
     start: 0
     found: find(text, separator, 0)
     while(found !== null) {
@@ -221,7 +201,7 @@ this.splitFirst: (text, separator) => {
 /// omitted. A final terminator adds no empty line, and `""` has no lines.
 this.lines: (text) => {
     requireString(text)
-    found: collector()
+    found: Collector()
     size: text.size()
     start: 0
     index: 0
@@ -291,7 +271,7 @@ this.decimal: (value) => {
         rest = 0 - value
     }
     // Digits are found from the last to the first.
-    found: collector()
+    found: Collector()
     while(rest >= decimalBlock) {
         block: rest % decimalBlock
         added: 0

@@ -17,6 +17,15 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.55
+
+- Add the Standard Library module `std:collections/collector` whose `Collector()` answers a fresh collector: `add(value)` appends exactly one element of any value by exact reference and answers it, `size()` answers the count, and `toArray()` answers a fresh open Array with the elements in order while the collector stays usable. A frozen collector rejects `add` and keeps answering `size` and `toArray`; a closed collector still accepts `add`, a ratified difference from `Bytes` and `Map`; an object that delegates to a collector without state of its own signals an ordinary Error.
+- Migrate `std:text`, `std:logging/memory_sink` and the Test Tool's order-preserving array accumulator, together with its two private inline copies in suite-graph flattening and manifest loading, to the public collector; every public contract stays unchanged.
+- Use the public collector for the append-only lists of the lexer, parser, highlighter, grapheme index and terminal text views; the private builder stays where elements are read or replaced by index while they are collected.
+- Specify the contract in `spec/semantics/VALUES_AND_COLLECTIONS.md` (D331).
+- Add conformance coverage for construction, exact element identity, fresh independent results, growth boundaries, frozen and closed state, and descendants without state.
+- Document the collector in the collections guide and the Standard Library guide index, add an executable lesson, and use the collector in the examples and lessons that built Arrays with `append` in a loop.
+
 ## 0.5.54
 
 - **BUG086 — `construct` on a Closure signals an Error.** The standard

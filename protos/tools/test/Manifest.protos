@@ -399,37 +399,7 @@ loadWithParser: (filesystem, parser) => {
     file: filesystem.open(Path.relative().child("manifest.tsv")).value()
     reader: TextReader.owning(file, Encoding.UTF8)
 
-    chunks: Map()
-    maxChunkLevel: -1
-
-    carryChunk: null
-    carryChunk = (chunk, level) => {
-        present: chunks.containsKey(level)
-        if(present) {
-            left: chunks[level]
-            chunks.remove(level)
-            carryChunk(Array(...left, ...chunk), level + 1)
-        }
-        present.ifFalse(() => {
-            chunks[level] = chunk
-            if(level > maxChunkLevel) {
-                maxChunkLevel = level
-            }
-        })
-    }
-
-    collectChunks: null
-    collectChunks = (level, result) => {
-        finalResult: result
-        if(level >= 0) {
-            nextResult: result
-            if(chunks.containsKey(level)) {
-                nextResult = Array(...result, ...chunks[level])
-            }
-            finalResult = collectChunks(level - 1, nextResult)
-        }
-        finalResult
-    }
+    accumulator: ArrayAccumulator.create()
 
     // Issue a bounded window of ordered readLine operations at once. TextReader
     // preserves invocation order for outstanding reads, and Future.all gives one
@@ -466,7 +436,7 @@ loadWithParser: (filesystem, parser) => {
                 (line === null).ifFalse(() => {
                     parsed: parser(line)
                     (parsed === null).ifFalse(() => {
-                        carryChunk(Array(parsed), 0)
+                        ArrayAccumulator.append(accumulator, parsed)
                     })
                 })
             })
@@ -480,7 +450,7 @@ loadWithParser: (filesystem, parser) => {
     readBatch()
     reader.close().value()
 
-    cases: frozenTuple(...collectChunks(maxChunkLevel, Array()))
+    cases: frozenTuple(...ArrayAccumulator.finish(accumulator))
     frozenTuple(cases)
 }
 

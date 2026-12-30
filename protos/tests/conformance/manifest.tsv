@@ -73,6 +73,7 @@ library/collections/array-parallel-map.protos	suite-native	-
 library/collections/array-parallel-placement.protos	suite-native	-
 library/collections/array-parallel-reduce.protos	suite-native	-
 library/collections/array-parallel-sort.protos	suite-native	-
+library/collections/collector-core.protos	suite-native	-
 library/collections/set-core.protos	suite-native	-
 library/collections/set-algebra-and-predicates.protos	suite-native	-
 library/collections/set-iteration.protos	suite-native	-

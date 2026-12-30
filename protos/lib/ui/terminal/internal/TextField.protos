@@ -22,7 +22,7 @@ Domains: import("../../internal/Domains.protos")
 Choosers: import("../../internal/FileChooser.protos")
 Index: import("../../../text/graphemes/internal/BoundaryIndex.protos")
 Segmentation: import("../../../text/graphemes/internal/Segmentation.protos")
-Builder: import("../../../source/internal/ArrayBuilder.protos")
+Collector: import("std:collections/collector")
 Document: import("../../editor/internal/Document.protos")
 
 minimum: (left, right) => {
@@ -466,8 +466,8 @@ prepare: (screen, edit, cells, modern: false) => {
         skip = 0
     }
 
-    before: Builder.create()
-    after: Builder.create()
+    before: Collector()
+    after: Collector()
 
     used: 0
     rank: start

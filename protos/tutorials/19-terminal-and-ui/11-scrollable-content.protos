@@ -21,7 +21,7 @@
 UI: import("std:ui")
 Terminal: import("std:ui/terminal")
 Screen: import("std:terminal/screen")
-Arrays: import("std:collections/array")
+Collector: import("std:collections/collector")
 Text: import("std:text")
 Label: UI.Label
 Column: UI.Column
@@ -32,12 +32,13 @@ MenuBar: UI.MenuBar
 Menu: UI.Menu
 MenuItem: UI.MenuItem
 
-data: Array()
+records: Collector()
 index: 0
 while(index < 100) {
-    data = Arrays.append(data, "Log record " + Text.decimal(index + 1))
+    records.add("Log record " + Text.decimal(index + 1))
     index = index + 1
 }
+data: records.toArray()
 data.freeze()
 // The page follows the available desktop content height.
 // The same range survives viewport reconstruction on resize.
@@ -87,13 +88,15 @@ screen: Screen.openControlling(mouse: mouse, keys: keys,
                 page = nextPage
                 range.setRange(data.size(), page)
 
-                labels = Array()
+                pageLabels: Collector()
                 index: 0
 
                 while(index < page) {
-                    labels = Arrays.append(labels, Label(""))
+                    pageLabels.add(Label(""))
                     index = index + 1
                 }
+
+                labels = pageLabels.toArray()
 
                 content: Row(Array(
                     Column(labels, spacing: "none"),

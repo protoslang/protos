@@ -34,7 +34,7 @@
 //! identity; nothing is copied, reconstructed or serialized.
 
 Scanner: import("./Scanner.protos")
-ArrayBuilder: import("./ArrayBuilder.protos")
+Collector: import("std:collections/collector")
 ParserErrors: import("./ParserErrors.protos")
 ParserEngine: import("./ParserEngine.protos")
 
@@ -56,11 +56,11 @@ checkBounds: (maxScalars, maxPieces, maxRecords, maxDepth) => {
 
 // A fresh collector of written-source facts for one recognition.
 collector: () => {
-    separators: ArrayBuilder.create()
-    parameterForms: ArrayBuilder.create()
-    trailingBodies: ArrayBuilder.create()
-    elseSuffixes: ArrayBuilder.create()
-    untilSuffixes: ArrayBuilder.create()
+    separators: Collector()
+    parameterForms: Collector()
+    trailingBodies: Collector()
+    elseSuffixes: Collector()
+    untilSuffixes: Collector()
     {
         separator: (sequenceContext, precedingRecord, separatorKind, span, followingRecord) => {
             fact: {}

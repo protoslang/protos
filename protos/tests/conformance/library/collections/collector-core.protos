@@ -1,0 +1,142 @@
+/*
+ * THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE: https://github.com/protoslang/protos
+ *
+ * Software distributed under the License is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for the specific language governing rights and limitations under the License.
+ */
+
+Assertions: import("std:test/assertions")
+Test: import("std:test/test")
+
+tests: Array(
+    Test("collector construction and module surface", () => {
+        Collector: import("std:collections/collector")
+        Assertions.require(import("std:collections/collector") === Collector)
+        Assertions.require(Collector.parent() === Object)
+        for(name in ["init", "add", "size", "toArray"]) {
+            Assertions.require(Collector.hasSlot(name))
+        }
+        Assertions.require(Collector.slotNames().size() == 4)
+
+        empty: Collector()
+        Assertions.require(empty.parent() === Collector)
+        Assertions.require(empty !== Collector())
+        Assertions.require(empty.size() == 0)
+        first: empty.toArray()
+        Assertions.require((first.size() == 0) && (first !== empty.toArray()))
+        null
+    }),
+
+    Test("add answers the exact value and admits every element", () => {
+        Collector: import("std:collections/collector")
+        items: Collector()
+        marker: {}
+
+        Assertions.require(items.add(null) === null)
+        Assertions.require(items.add(marker) === marker)
+        added: items.add(Array(1, 2))
+        Assertions.require(items.size() == 3)
+
+        held: items.toArray()
+        Assertions.require(held[0] === null)
+        Assertions.require(held[1] === marker)
+        Assertions.require(held[2] === added)
+        Assertions.require((Array.recognizes(held[2]) && (held[2].size() == 2)))
+    }),
+
+    Test("toArray answers fresh independent Arrays and the collector survives", () => {
+        Collector: import("std:collections/collector")
+        items: Collector()
+        items.add("a")
+        items.add("b")
+
+        first: items.toArray()
+        second: items.toArray()
+        Assertions.require((first !== second) && (first !== items))
+        first[0] = "changed"
+        Assertions.require(second[0] == "a")
+        Assertions.require(items.toArray()[0] == "a")
+
+        items.add("c")
+        Assertions.require(items.size() == 3)
+        Assertions.require(first.size() == 2)
+        third: items.toArray()
+        Assertions.require((third.size() == 3) && (third[2] == "c"))
+        Assertions.require((first[0] == "changed") && (second.size() == 2))
+    }),
+
+    Test("growth keeps order and exact references", () => {
+        Collector: import("std:collections/collector")
+        items: Collector()
+        index: 0
+        while(index < 130) {
+            items.add({ ordinal: index })
+            index = index + 1
+        }
+        held: items.toArray()
+        Assertions.require((held.size() == 130) && (items.size() == 130))
+        ok: true
+        index = 0
+        while(index < 130) {
+            (held[index].ordinal == index).ifFalse(() => { ok = false })
+            index = index + 1
+        }
+        Assertions.require(ok)
+
+        // Boundary sizes around every doubling step keep the exact length.
+        for(size in [1, 2, 3, 4, 5, 8, 63, 64, 65, 127, 128, 129]) {
+            fresh: Collector()
+            count: 0
+            while(count < size) {
+                fresh.add(count)
+                count = count + 1
+            }
+            exact: fresh.toArray()
+            Assertions.require(exact.size() == size)
+            Assertions.require(exact[size - 1] == (size - 1))
+        }
+        null
+    }),
+
+    Test("frozen collector rejects add and keeps reading", () => {
+        Collector: import("std:collections/collector")
+        items: Collector()
+        items.add(1)
+        items.add(2)
+        items.freeze()
+
+        Assertions.signals(Error, () => { items.add(3) })
+        Assertions.require(items.size() == 2)
+        held: items.toArray()
+        Assertions.require((held.size() == 2) && (held[0] == 1) && (held[1] == 2))
+        Assertions.require(items.toArray() !== held)
+    }),
+
+    Test("closed collector still accepts add", () => {
+        Collector: import("std:collections/collector")
+        items: Collector()
+        items.add(1)
+        items.close()
+
+        items.add(2)
+        Assertions.require(items.size() == 2)
+        held: items.toArray()
+        Assertions.require((held.size() == 2) && (held[1] == 2))
+    }),
+
+    Test("descendants and the prototype never use another object's state", () => {
+        Collector: import("std:collections/collector")
+        base: Collector()
+        base.add(1)
+
+        descendant: base { own: 1 }
+        Assertions.signals(Error, () => { descendant.add(2) })
+        Assertions.signals(Error, () => { descendant.size() })
+        Assertions.signals(Error, () => { descendant.toArray() })
+        Assertions.require(base.size() == 1)
+
+        Assertions.signals(Error, () => { Collector.add(1) })
+        Assertions.signals(Error, () => { Collector.size() })
+        Assertions.signals(Error, () => { Collector.toArray() })
+        Assertions.require(Collector().size() == 0)
+    })
+)

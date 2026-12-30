@@ -16,6 +16,8 @@
 //! D122 Candidate F inert suite graph with D123 SuiteId, D126 CorpusId and D125
 //! ExecutionRequirementId validation in separate logical namespaces.
 
+Collector: import("std:collections/collector")
+
 validateString: (value) => {
     String.recognizes(value).ifFalse(() => {
         fail()
@@ -142,54 +144,6 @@ flatten: (root, leafProjection) => {
     ids: Map()
     visiting: IdentityMap()
 
-    newBuilder: () => {
-        {
-            chunks: Map()
-            maxLevel: -1
-        }
-    }
-
-    carryChunk: null
-    carryChunk = (builder, chunk, level) => {
-        present: builder.chunks.containsKey(level)
-
-        if(present) {
-            left: builder.chunks[level]
-            builder.chunks.remove(level)
-            carryChunk(builder, Array(...left, ...chunk), level + 1)
-        }
-
-        present.ifFalse(() => {
-            builder.chunks[level] = chunk
-            if(level > builder.maxLevel) {
-                builder.maxLevel = level
-            }
-        })
-    }
-
-    appendBuilt: (builder, value) => {
-        carryChunk(builder, Array(value), 0)
-    }
-
-    collectChunks: null
-    collectChunks = (builder, level, result) => {
-        finalResult: result
-
-        if(level >= 0) {
-            nextResult: result
-            if(builder.chunks.containsKey(level)) {
-                nextResult = Array(...result, ...builder.chunks[level])
-            }
-            finalResult = collectChunks(builder, level - 1, nextResult)
-        }
-
-        finalResult
-    }
-
-    finishBuilder: (builder) => {
-        collectChunks(builder, builder.maxLevel, Array())
-    }
-
     required: (candidate, name) => {
         candidate.hasSlot(name).ifFalse(() => {
             fail()
@@ -197,7 +151,7 @@ flatten: (root, leafProjection) => {
         candidate.slotValue(name)
     }
 
-    builder: newBuilder()
+    builder: Collector()
     visit: null
     visit = (node) => {
         if(visiting.containsKey(node)) {
@@ -228,7 +182,7 @@ flatten: (root, leafProjection) => {
             validateExecutionRequirementId(
                 required(node, "executionRequirement")
             )
-            appendBuilt(builder, leafProjection(node))
+            builder.add(leafProjection(node))
         }
 
         if(kindValue == "suite") {
@@ -244,7 +198,7 @@ flatten: (root, leafProjection) => {
 
     visit(root)
 
-    flattened: finishBuilder(builder)
+    flattened: builder.toArray()
     flattened.freeze()
 }
 

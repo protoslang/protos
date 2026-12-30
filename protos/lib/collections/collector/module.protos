@@ -1,0 +1,93 @@
+/*
+ * THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+ * ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+ * DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+ * DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+ * OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+ * THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+ * OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+ * THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+ * FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+ * https://github.com/protoslang/protos
+ *
+ * Software distributed under the License is distributed on an "AS IS" basis,
+ * WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+ * the specific language governing rights and limitations under the License.
+ */
+
+//! Builds an Array whose final size is not known.
+//! `Collector: import("std:collections/collector")`, and `Collector()` answers a
+//! fresh, empty, open collector. It has no indexed access: the Array that
+//! `toArray` answers is the one to read, change and traverse.
+//!
+//! The state is in local slots of each collector. To change them by reflection
+//! is outside the contract. An object without that state, such as this module or
+//! an object that delegates to a collector, signals an Error in every operation.
+
+// This module loads no other one, because the parser of the language uses it.
+
+// Answers the local slot `name`; the state of an ancestor is never used.
+local: (receiver, name) => {
+    receiver.hasSlot(name).ifFalse(() => {
+        Error().signal()
+    })
+    receiver.slotValue(name)
+}
+
+// Answers a fresh Array of `count` null elements in O(count).
+sized: null
+sized = (count) => {
+    result: Array()
+    if(count > 0) {
+        half: sized(count.div(2))
+        result = Array(...half, ...half)
+        if((count % 2) == 1) {
+            result = Array(...result, null)
+        }
+    }
+    result
+}
+
+/// Gives a new collector its own empty state. `Collector()` sends it.
+this.init: () => {
+    // The buffer doubles when it is full. Its unused elements are never answered.
+    this.buffer: [null]
+    this.count: 0
+}
+
+/// Adds exactly one element at the end, also `null` or an Array, and answers it. A
+/// frozen collector signals an Error and does not change. A closed one accepts it.
+this.add: (value) => {
+    position: this.count
+    if(position == this.buffer.size()) {
+        this.buffer = Array(...this.buffer, ...this.buffer)
+    }
+    // First, so that a frozen collector signals before the buffer changes.
+    this.count = position + 1
+    this.buffer[position] = value
+    value
+}
+
+/// Answers the number of elements.
+this.size: () => {
+    local(this, "count")
+}
+
+/// Answers a fresh open Array with the same elements, in order. The collector does
+/// not change and can still be used.
+this.toArray: () => {
+    count: local(this, "count")
+    buffer: local(this, "buffer")
+    result: null
+    if(count == buffer.size()) {
+        result = Array(...buffer)
+    } else {
+        result = sized(count)
+        index: 0
+        while(index < count) {
+            result[index] = buffer[index]
+            index = index + 1
+        }
+    }
+    result
+}

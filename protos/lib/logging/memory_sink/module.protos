@@ -30,20 +30,21 @@
 ///   already answered.
 this.construct: () => {
     LogEvent: import("std:logging/log_event")
+    Collector: import("std:collections/collector")
 
-    retained: []
+    retained: Collector()
 
     sink: {
         emit: (event) => {
             LogEvent.recognizes(event).ifFalse(() => {
                 Error().signal()
             })
-            retained = Array(...retained, event)
+            retained.add(event)
             null
         }
 
         events: () => {
-            snapshot: Array(...retained)
+            snapshot: retained.toArray()
             snapshot.freeze()
         }
     }

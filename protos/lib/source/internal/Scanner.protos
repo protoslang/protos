@@ -28,6 +28,7 @@ Numbers: import("./NumberScanner.protos")
 Strings: import("./StringScanner.protos")
 Errors: import("./Errors.protos")
 Builder: import("./ArrayBuilder.protos")
+Collector: import("std:collections/collector")
 Utf8: import("./Utf8.protos")
 
 // ASCII tables of the first scalar of a region and of the sequential runs, each
@@ -165,8 +166,8 @@ scan: (source, recover, maxPieces, hostDiagnostics, significantOnly) => {
     cursor: Cursor.create(source)
     bytes: cursor.bytes()
     byteLimit: cursor.byteSize()
-    pieces: Builder.create()
-    diagnostics: Builder.create()
+    pieces: Collector()
+    diagnostics: Collector()
     pieceCount: 0
 
     // Capacity is checked before any output is materialized, so a refused

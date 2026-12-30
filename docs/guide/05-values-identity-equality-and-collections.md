@@ -1376,6 +1376,50 @@ it, but the module functions are the supported set vocabulary.
 The executable lesson is
 [`05-collections/06-sets-and-identity-sets.protos`](../../protos/tutorials/05-collections/06-sets-and-identity-sets.protos).
 
+## Building an Array of unknown size
+
+Core Arrays have a fixed length, so `[...array, value]` and
+`Arrays.append(array, value)` copy the whole prefix on every step. Building a
+list of unknown final size that way costs the square of the size. The
+Standard Library module `std:collections/collector` creates collectors,
+ordinary objects that accumulate elements and answer fresh Arrays:
+
+```protos
+Collector: import("std:collections/collector")
+
+sightings: Collector()
+sightings.add("heron")
+sightings.add(null)
+print(sightings.size())          // 2
+list: sightings.toArray()       // a fresh open Array; the collector still works
+```
+
+| Operation | Effect |
+|---|---|
+| `Collector()` | Answers a fresh, empty, open collector |
+| `add(value)` | Appends exactly one element, of any value and also `null` or an Array, and answers it |
+| `size()` | Answers the number of accumulated elements |
+| `toArray()` | Answers a fresh open Array with the same elements, in order; the collector is unchanged and reusable |
+
+A collector is written; the Array it answers is read. It has no `at` or
+`atPut`: to read, replace or search, use the Array that `toArray()` answers.
+Adding `n` elements copies O(n) in total, although one `add` may copy them
+all, and every `toArray()` copies the current contents once.
+
+State follows the ordinary object rules, with one deliberate difference
+from `Bytes` and `Map`: `freeze()` makes `add` signal an `Error` and change
+nothing, while `size()` and `toArray()` keep working, but `close()` **still
+accepts `add`**, because closing fixes the slot table and not the values of
+its slots. An object that delegates to a collector without state of its own
+signals an `Error` in the three operations; a collector never uses the
+state of an ancestor.
+
+A collector does not cross an Actor boundary; the Array it answers does,
+under the ordinary rules for its elements.
+
+The executable lesson is
+[`05-collections/07-building-arrays-of-unknown-size.protos`](../../protos/tutorials/05-collections/07-building-arrays-of-unknown-size.protos).
+
 ## Directed Integer ranges
 
 `Range` (ascending) and `InvertedRange` (descending) are two ordinary, frozen

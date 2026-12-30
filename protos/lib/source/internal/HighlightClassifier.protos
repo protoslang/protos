@@ -21,7 +21,7 @@
 
 Kinds: import("./TokenKinds.protos")
 Utf8: import("./Utf8.protos")
-Builder: import("./ArrayBuilder.protos")
+Collector: import("std:collections/collector")
 
 PLAIN: "plain"
 COMMENT: "comment"
@@ -81,7 +81,7 @@ isReserved: (kind) => {
 joinRange: (parts, low, high) => {
     result: ""
     if((high - low) == 1) {
-        result = parts.get(low)
+        result = parts[low]
     } else {
         if(high > low) {
             middle: (low + high).div(2)
@@ -102,7 +102,7 @@ newRun: (runRole, first, last, runText) => {
 
 // Answers a fresh Array of positive-length runs covering every non-EOF piece.
 classify: (pieces) => {
-    runs: Builder.create()
+    runs: Collector()
     pendingRole: null
     pendingStart: 0
     pendingEnd: 0
@@ -115,7 +115,8 @@ classify: (pieces) => {
         (pendingRole === null).ifFalse(() => {
             text: pendingText
             (merged === null).ifFalse(() => {
-                text = joinRange(merged, 0, merged.size())
+                mergedParts: merged.toArray()
+                text = joinRange(mergedParts, 0, mergedParts.size())
             })
             runs.add(newRun(pendingRole, pendingStart, pendingEnd, text))
         })
@@ -128,7 +129,7 @@ classify: (pieces) => {
     push: (role, first, last, text) => {
         if((pendingRole !== null) && (pendingRole == role) && (pendingEnd == first)) {
             if(merged === null) {
-                merged = Builder.create()
+                merged = Collector()
                 merged.add(pendingText)
             }
             merged.add(text)
@@ -150,15 +151,16 @@ classify: (pieces) => {
         scalarIndex: piece.start
         segmentByte: 0
         segmentScalar: piece.start
-        boundaries: Builder.create()
+        boundaries: Collector()
         for(span in piece.escapeSpans) {
             boundaries.add(span.start)
             boundaries.add(span.end)
         }
         boundaries.add(piece.end)
+        marks: boundaries.toArray()
         position: 0
-        while(position < boundaries.size()) {
-            target: boundaries.get(position)
+        while(position < marks.size()) {
+            target: marks[position]
             while(scalarIndex < target) {
                 byteIndex = byteIndex + Utf8.width(bytes[byteIndex])
                 scalarIndex = scalarIndex + 1
