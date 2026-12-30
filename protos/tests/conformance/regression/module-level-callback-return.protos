@@ -1,0 +1,213 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+Assertions: import("std:test/assertions")
+Test: import("std:test/test")
+
+// BUG085: CALLABLES.md section 13 — a Closure defined at module level has no
+// enclosing function return home, so its invocation establishes a return home
+// of its own. A callback written in place at module level must therefore
+// return the same value as the identical Closure stored in a binding first.
+// Every binding below is computed by module-level statements, so a regression
+// fails the whole source during module evaluation; the Test bodies only
+// verify the recorded results.
+
+stored: () => { ^ 5; 6 }
+storedIfTrue: true.ifTrue(stored)
+
+directIfTrue: true.ifTrue(() => { ^ 5; 6 })
+directIfFalse: false.ifFalse(() => { ^ 7; 8 })
+selectedTrue: true.ifTrueIfFalse(() => { ^ 1; 2 }, () => { ^ 3; 4 })
+selectedFalse: false.ifTrueIfFalse(() => { ^ 1; 2 }, () => { ^ 3; 4 })
+
+contextualIf: if(true) { ^ 5; 6 }
+contextualIfElse: if(false) { 1 } else { ^ 3; 4 }
+contextualReturnSpelling: if(true) { return 5; 6 }
+
+andRhs: true.and(() => { ^ true; false })
+orRhs: false.or(() => { ^ true; false })
+andUnselectedRhs: false.and(() => { ^ true; false })
+
+immediateCall: (() => { ^ 5; 6 })()
+
+caseAction: 1.caseOf(%{
+    1: () => { ^ 9; 8 }
+})
+
+handledClosure: Error.handle(() => { ^ 1; 2 }, (caught) => 9)
+
+// A module-level loop body invocation owns its return home, so an early
+// return completes that one body activation and the loop continues.
+loopVisits: 0
+loopLast: 0
+loopI: 0
+loopResult: while(loopI < 3) {
+    loopVisits = loopVisits + 1
+    loopI = loopI + 1
+    if(loopI == 2) { ^ loopI }
+    loopLast = loopI
+    0
+}
+
+whileFalseFlag: 0
+whileFalseResult: (() => {
+    whileFalseFlag = whileFalseFlag + 1
+    whileFalseFlag > 1
+}).whileFalse(() => { ^ 0; 1 })
+
+untilVisits: 0
+untilConditionTests: 0
+untilResult: (() => {
+    untilVisits = untilVisits + 1
+    ^ 41
+    0
+}).untilTrue(() => {
+    untilConditionTests = untilConditionTests + 1
+    true
+})
+
+eachSeen: Array()
+eachResult: [1, 2, 3].each((v) => {
+    eachSeen = [...eachSeen, v]
+    ^ v
+})
+
+eachStoredSeen: Array()
+eachStoredCallback: (v) => {
+    eachStoredSeen = [...eachStoredSeen, v]
+    ^ v
+}
+eachStoredResult: [1, 2, 3].each(eachStoredCallback)
+
+mapEachVisits: 0
+mapEachResult: %{ "a": 1; "b": 2 }.each((key, value) => {
+    mapEachVisits = mapEachVisits + 1
+    ^ value
+})
+
+forSeen: Array()
+forGenericResult: for(v in [1, 2, 3]) {
+    forSeen = [...forSeen, v]
+    ^ v
+}
+
+forCount: 0
+forNumericResult: for(k, 0, 3) {
+    forCount = forCount + 1
+    ^ k
+}
+
+forStepCount: 0
+forStepResult: for(k, 0, 6, 2) {
+    forStepCount = forStepCount + 1
+    ^ k
+}
+
+// A Closure created inside a module-level callback captures that callback
+// invocation's return home, so its return leaves the enclosing callback.
+nestedVisits: 0
+nestedResult: if(true) {
+    [1, 2, 3].each((v) => {
+        nestedVisits = nestedVisits + 1
+        ^ v
+    })
+    0
+}
+
+// Inside a function, a return written in an in-place callback still leaves
+// that function; the function itself is a module-level Closure, so each
+// invocation establishes the home its callbacks capture.
+find: (items) => {
+    items.each((item) => {
+        (item > 2).ifTrue() { ^item }
+    })
+    null
+}
+pick: (flag) => {
+    flag.ifTrue(() => { ^ 7 })
+    3
+}
+
+tests: [
+    Test("a module-level callback written in place equals the stored Closure", () => {
+        Assertions.require(storedIfTrue == 5)
+        Assertions.require(directIfTrue == 5)
+        Assertions.require(directIfFalse == 7)
+        Assertions.require(selectedTrue == 1)
+        Assertions.require(selectedFalse == 3)
+    }),
+    Test("contextual if, else and return spellings agree at module level", () => {
+        Assertions.require(contextualIf == 5)
+        Assertions.require(contextualIfElse == 3)
+        Assertions.require(contextualReturnSpelling == 5)
+    }),
+    Test("and and or right operands return through their own homes", () => {
+        Assertions.require(andRhs === true)
+        Assertions.require(orRhs === true)
+        Assertions.require(andUnselectedRhs === false)
+    }),
+    Test("an immediately invoked module-level literal returns from itself", () => {
+        Assertions.require(immediateCall == 5)
+    }),
+    Test("a selected caseOf action returns from its own invocation", () => {
+        Assertions.require(caseAction == 9)
+    }),
+    Test("Error.handle still receives the closure's own returned value", () => {
+        Assertions.require(handledClosure == 1)
+    }),
+    Test("module-level loop bodies complete per activation and continue", () => {
+        Assertions.require(loopVisits == 3)
+        Assertions.require(loopI == 3)
+        Assertions.require(loopLast == 3)
+        Assertions.require(loopResult == 0)
+        Assertions.require(whileFalseFlag == 2)
+        Assertions.require(whileFalseResult == 0)
+        Assertions.require(untilVisits == 1)
+        Assertions.require(untilConditionTests == 1)
+        Assertions.require(untilResult == 41)
+    }),
+    Test("each visits every element when the callback returns early", () => {
+        Assertions.require(eachResult.size() == 3)
+        Assertions.require(eachSeen.size() == 3)
+        Assertions.require(eachSeen[0] == 1)
+        Assertions.require(eachSeen[1] == 2)
+        Assertions.require(eachSeen[2] == 3)
+        Assertions.require(eachStoredResult.size() == 3)
+        Assertions.require(eachStoredSeen.size() == 3)
+        Assertions.require(eachStoredSeen[2] == 3)
+        Assertions.require(mapEachResult.size() == 2)
+        Assertions.require(mapEachVisits == 2)
+    }),
+    Test("contextual for bodies return per visit at module level", () => {
+        Assertions.require(forGenericResult.size() == 3)
+        Assertions.require(forSeen.size() == 3)
+        Assertions.require(forSeen[2] == 3)
+        Assertions.require(forCount == 3)
+        Assertions.require(forNumericResult === null)
+        Assertions.require(forStepCount == 3)
+        Assertions.require(forStepResult === null)
+    }),
+    Test("a return inside a nested module-level callback leaves the callback", () => {
+        Assertions.require(nestedResult == 1)
+        Assertions.require(nestedVisits == 1)
+    }),
+    Test("a return in an in-place callback still leaves the enclosing function", () => {
+        Assertions.require(find([1, 3, 5]) == 3)
+        Assertions.require(find([1, 2]) === null)
+        Assertions.require(pick(true) == 7)
+        Assertions.require(pick(false) == 3)
+    })
+]
+tests.freeze()

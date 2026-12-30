@@ -17,6 +17,20 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.53
+
+- **BUG085 — `^` in a module-level callback written in place.** A Closure
+  written directly as the callback of a standard construct at module level
+  signaled `InvalidReturn` instead of returning from its own invocation. The
+  inline-callback admission now keeps the genuine Closure activation for a
+  callback whose returns would target a home the enclosing module root can
+  never provide, so an in-place callback behaves exactly like the identical
+  Closure stored in a binding first, for `ifTrue`, `ifFalse`,
+  `ifTrueIfFalse`, `whileTrue`, `whileFalse`, `untilTrue`, `and`, `or`,
+  `each`, `eachStep`, `caseOf`, an immediately invoked literal and the
+  contextual `if`, `while` and `for` forms. Inside a function, `^` still
+  returns from that function.
+
 ## 0.5.52
 
 - Implement D330-A's structural `close()` and `freeze()` receiver contract in the specification: Number values, Strings, Booleans and `null` signal an Error, while ordinary descendants retain ordinary transitions. Add Protos conformance for repeated fresh generic failures, extracted methods, numeric families, descendants and overrides; document the public structural API and demonstrate it in the object tutorial and a runnable example.
