@@ -329,6 +329,13 @@ not the exact Integer/Integer zero-divisor `Error`. Numeric equality and orderin
 do **not** first convert exact values to binary64. The exactness distinction is
 important when choosing values as Map or IdentityMap keys.
 
+Use `Text.numberText(number)` from `std:text` when a program needs the canonical
+String of an Integer, Float, Fraction or Complex. It preserves `===`, including
+numeric families and signed zeros; `1` becomes `"1"`, `1.0` becomes `"1.0"`,
+and `1 / 2` becomes `"1/2"`. Standalone CLI `print` uses the same numeric
+spelling. See [canonical numeric text](library/text.md#canonical-numeric-text)
+for notation, special Floats and strict argument rules.
+
 Create a Complex value with the ordinary `Complex(real, imaginary)` factory.
 Both components must be semantic real numbers; no implicit conversion or
 imaginary-number literal is involved. `real()` and `imaginary()` work on all

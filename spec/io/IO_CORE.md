@@ -63,7 +63,11 @@ The following are intentionally outside this I/O model:
 - generic/raw socket creation and transport-configuration APIs beyond operations explicitly standardized by `NETWORK.md`;
 - general pipe creation/pairing and pipe-specific cross-endpoint semantics (the standard endpoints of an external OS child are specialized only by `EXTERNAL_PROCESS.md` §6 and `BYTE_IO.md`), including writer-close-to-reader-EOF behavior, reader-close/broken-pipe behavior, pipe buffering/capacity, and any pipe-specific readiness or atomic-write guarantee;
 - a general incremental encoder/decoder feed/reset API;
-- `print` and the exact object textual-representation protocol.
+- `print` and the exact object textual-representation protocol, except that a
+  standalone CLI's numeric `print` payload and numeric leaves in its existing
+  collection rendering follow the canonical numeric text contract in
+  `../semantics/VALUES_AND_COLLECTIONS.md`, “Canonical numeric text”. This narrow
+  rule changes no I/O capability, LF, encoding, ordering, error or lifecycle contract.
 
 When later facilities expose byte or text streams, those streams conform to this document.
 

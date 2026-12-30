@@ -17,32 +17,25 @@
 package com.protoslang.protos.cli;
 
 import com.protoslang.protos.execution.ProtosBuiltinDeclaration;
-
 import com.protoslang.protos.execution.ProtosInvocation;
-import com.protoslang.protos.execution.ProtosStandardFutureProtocol;
+import com.protoslang.protos.execution.ProtosModuleRuntime;
 import com.protoslang.protos.runtime.ProtosActivation;
+import com.protoslang.protos.runtime.ProtosArrayValue;
 import com.protoslang.protos.runtime.ProtosClosureValue;
 import com.protoslang.protos.runtime.ProtosCoreErrors;
 import com.protoslang.protos.runtime.ProtosEncodingValue;
-import com.protoslang.protos.runtime.ProtosFutureValue;
-import com.protoslang.protos.runtime.ProtosNullValue;
 import com.protoslang.protos.runtime.ProtosProcessRuntime;
 import com.protoslang.protos.runtime.ProtosProcessStandardStreamValue;
 import com.protoslang.protos.runtime.ProtosSignalException;
-import com.protoslang.protos.runtime.lookup.ProtosSlotLookupResult;
-import com.protoslang.protos.runtime.callables.ProtosSuspensionCapableNativeClosureBody;
-import com.protoslang.protos.runtime.ProtosValueLookup;
 import com.protoslang.protos.runtime.ProtosStringValue;
+import com.protoslang.protos.runtime.modules.ProtosModuleKey;
 import java.util.List;
 import java.util.Objects;
 
 /**
- * Host-owned standalone-CLI print convenience.
- *
- * <p>The binding is installed only in the ordinary initial CLI module context. It is not a Core
- * binding, parser form, intrinsic lookup rule, or ambient host-stream escape. General value display
- * is CLI policy; the resulting text is emitted through a borrowing standard TextWriter built over
- * the Process stdout capability and its bootstrap Encoding association.
+ * Installs the source-backed standalone print closure over the Process stdout TextWriter.
+ * Collection snapshots and diagnostic display policy stay host-owned; numeric spelling and the
+ * write/await extent execute as ordinary Protos through the Bytecode backend.
  */
 final class ProtosCliPrintFacility {
     private ProtosCliPrintFacility() {}
@@ -54,137 +47,26 @@ final class ProtosCliPrintFacility {
         Objects.requireNonNull(activation, "activation");
         Objects.requireNonNull(process, "process");
         Objects.requireNonNull(renderer, "renderer");
-
         if (activation.context().hasLocalSlot("print")) {
             throw new IllegalStateException("initial CLI context already defines print");
         }
-
         Object writer = borrowingStdoutWriter(activation, process);
-        activation.context()
-                .createLocalSlot(
-                        "print",
-                        ProtosClosureValue.suspensionCapableNativeClosure(
-                                ProtosBuiltinDeclaration.CLI_PRINT_FACILITY_PRINT,
-                                (callActivation, supplied) ->
-                                        printOrdinary(
-                                                writer,
-                                                renderer,
-                                                callActivation,
-                                                supplied),
-                                (callActivation, supplied) ->
-                                        printForCPrime(
-                                                writer,
-                                                renderer,
-                                                callActivation,
-                                                supplied)));
-    }
-
-    private static Object printOrdinary(
-            Object writer,
-            ProtosValueRenderer renderer,
-            ProtosActivation callActivation,
-            List<?> supplied) {
-        ProtosStringValue text = renderText(renderer, callActivation, supplied);
-        Object result =
-                ProtosInvocation.invokeMessage(
-                        writer,
-                        "writeLine",
-                        List.of(text),
-                        callActivation);
-        if (!(result instanceof ProtosFutureValue future)) {
-            throw new IllegalStateException(
-                    "TextWriter.writeLine did not return Future");
-        }
-        future.observeValue(callActivation);
-        return ProtosNullValue.INSTANCE;
-    }
-
-    private static Object printForCPrime(
-            Object writer,
-            ProtosValueRenderer renderer,
-            ProtosActivation callActivation,
-            List<?> supplied) {
-        ProtosStringValue text = renderText(renderer, callActivation, supplied);
-        ProtosFutureValue future =
-                invokePrivateWriteLineForCPrime(
-                        writer,
-                        text,
-                        callActivation);
-        return ProtosStandardFutureProtocol
-                .awaitFutureThenForContinuationForRuntime(
-                        callActivation,
-                        future,
-                        ProtosNullValue.INSTANCE);
-    }
-
-    private static ProtosStringValue renderText(
-            ProtosValueRenderer renderer,
-            ProtosActivation activation,
-            List<?> supplied) {
-        if (supplied.size() != 1) {
-            throw ordinaryError(activation);
-        }
-        Object value = supplied.get(0);
-        return value instanceof ProtosStringValue string
-                ? string
-                : new ProtosStringValue(renderer.render(value));
-    }
-
-    private static ProtosFutureValue invokePrivateWriteLineForCPrime(
-            Object writer,
-            ProtosStringValue text,
-            ProtosActivation caller) {
-        ProtosSlotLookupResult selected;
-        try {
-            selected =
-                    ProtosValueLookup.lookup(
-                                    writer,
-                                    "writeLine",
-                                    caller.prelude().orElseThrow())
-                            .orElseThrow(
-                                    () ->
-                                            new IllegalStateException(
-                                                    "CLI stdout writer lost writeLine"));
-        } catch (UnsupportedOperationException unsupportedRepresentation) {
-            throw new IllegalStateException(
-                    "CLI stdout writer has unsupported writeLine representation",
-                    unsupportedRepresentation);
-        }
-        if (!(selected.value() instanceof ProtosClosureValue closure)) {
-            throw new IllegalStateException(
-                    "CLI stdout writer writeLine is not invokable");
-        }
-        Object nativeBody =
-                closure.nativeBody()
-                        .orElseThrow(
-                                () ->
-                                        new IllegalStateException(
-                                                "CLI stdout writer writeLine is not native"));
-        if (!(nativeBody instanceof ProtosSuspensionCapableNativeClosureBody cPrimeBody)) {
-            throw new IllegalStateException(
-                    "CLI stdout writer writeLine lost C-prime suspension capability");
-        }
-        List<?> arguments = List.of(text);
-        ProtosActivation invocation =
-                ProtosActivation.forImmediateMethodInvocation(
-                        closure,
-                        arguments,
-                        writer,
-                        selected.home(),
-                        caller.prelude().orElse(null),
-                        caller.actorModuleState(),
-                        caller.currentModuleKey().orElse(null),
-                        caller.executionDomain());
-        caller.task().ifPresent(invocation::attachTask);
-        Object result =
-                cPrimeBody.executeForBytecodeContinuation(
-                        invocation,
-                        arguments);
-        if (!(result instanceof ProtosFutureValue future)) {
-            throw new IllegalStateException(
-                    "C-prime TextWriter.writeLine did not return Future");
-        }
-        return future;
+        Object source = ProtosModuleRuntime.loadCanonicalModuleThroughPreludeForRuntime(
+                ProtosModuleKey.source("std:text/internal/CliPrint.protos"), activation);
+        Object parts = ProtosClosureValue.nativeClosure(
+                ProtosBuiltinDeclaration.CLI_PRINT_FACILITY_PARTS,
+                (caller, supplied) -> {
+                    if (supplied.size() != 1) {
+                        throw ordinaryError(caller);
+                    }
+                    Object value = supplied.get(0);
+                    List<?> pieces = value instanceof ProtosStringValue
+                            ? List.of(value) : renderer.parts(value);
+                    return new ProtosArrayValue(caller.prelude().orElseThrow().arrayPrototype(), pieces);
+                });
+        Object print = ProtosInvocation.invokeMessage(
+                source, "create", List.of(parts, writer), activation);
+        activation.context().createLocalSlot("print", print);
     }
 
     private static Object borrowingStdoutWriter(

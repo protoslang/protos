@@ -14,7 +14,7 @@
 // the specific language governing rights and limitations under the License.
 
 //! Operations over whole Strings: slicing, literal search, splitting, lines,
-//! trimming, joining, scalar values and order, and the decimal text of Integers.
+//! trimming, joining, scalar values and order, and canonical numeric text.
 //!
 //! Positions are Unicode scalar offsets, as in `String.at`, so a result may
 //! divide a grapheme cluster; `std:text/graphemes` gives safe boundaries.
@@ -29,6 +29,10 @@ Collector: import("std:collections/collector")
 // surface.
 ranges: _textRangeFacility
 context.removeSlot("_textRangeFacility")
+fractionKernel: _textFractionKernel
+complexKernel: _textComplexKernel
+context.removeSlot("_textFractionKernel")
+context.removeSlot("_textComplexKernel")
 
 requireString: (value) => {
     String.recognizes(value).ifFalse(() => {
@@ -292,6 +296,17 @@ this.decimal: (value) => {
     }
     "".concat(...Arrays.reverse(found.toArray()))
 }
+
+/// Answers the canonical ASCII text of exactly one genuine Integer, Float,
+/// Fraction or Complex. The text preserves semantic identity (`===`), including
+/// the numeric family and signed Float zeros; numeric equality is insufficient.
+/// Floats use the fewest significant digits that round back, nearest then even
+/// on ties, fixed for decimal orders -3 through 6 and uppercase E otherwise.
+/// Specials are `NaN`, `Infinity`, `-Infinity`, `0.0` and `-0.0`.
+/// A wrong arity, prototype, delegate or non-Number signals an ordinary Error;
+/// conversion invokes no user callback and requires no authority.
+this.numberText: import("./internal/NumberText.protos").create(
+    this.decimal, between, fractionKernel, complexKernel)
 
 /// Answers the Integer of a `text` that is exactly an optional `-` and one or
 /// more ASCII digits, or `null` for any other String. Leading zeros are

@@ -745,7 +745,7 @@ public final class ProtosCoreBootstrap {
                         invertedRangePrototype,
                         pathKernel),
                 semanticTransferFamilies,
-                lazyStandardModuleMembers(),
+                lazyStandardModuleMembers(fractionKernel, complexKernel),
                 tcpAcceptorPrototype,
                 filesystemOpenMethod,
                 entropyPrototype,
@@ -822,14 +822,15 @@ public final class ProtosCoreBootstrap {
     /**
      * Deferred runtime-owned initial members of standard modules (D205, LIB022-A).
      *
-     * <p>Only the suppliers are registered here: each facility is created by
+     * <p>Only the suppliers are registered here: new facilities are created by
      * {@link ProtosPrelude#installStandardModuleMembersForRuntime} when an Actor-local instance of
-     * its module initializes, never during Core bootstrap.
+     * its module initializes. Numeric access reuses the already frozen Core kernels.
      */
     private static Map<
             ProtosModuleKey,
             Map<String, Supplier<ProtosObjectValue>>>
-            lazyStandardModuleMembers() {
+            lazyStandardModuleMembers(
+                    ProtosObjectValue fractionKernel, ProtosObjectValue complexKernel) {
         return Map.ofEntries(
                 Map.entry(
                         ProtosRuntimeMetadataFacility.MODULE_KEY,
@@ -841,7 +842,9 @@ public final class ProtosCoreBootstrap {
                         ProtosModuleKey.module("std:text"),
                         Map.of(
                                 "_textRangeFacility",
-                                ProtosStandardStringProtocol::createRangeFacility)),
+                                ProtosStandardStringProtocol::createRangeFacility,
+                                "_textFractionKernel", () -> fractionKernel,
+                                "_textComplexKernel", () -> complexKernel)),
                 // LIB022-B: std:inspect; its import is additionally guarded by protos.Inspect.
                 Map.entry(
                         ProtosInspectFacility.MODULE_KEY,

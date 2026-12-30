@@ -63,11 +63,11 @@ linesRead: (text) => {
 }
 
 tests: [
-    Test("exactly the thirteen functions are exported", () => {
+    Test("exactly the fourteen functions are exported", () => {
         names: [
             "slice", "indexOf", "startsWith", "endsWith", "split",
             "splitFirst", "lines", "trim", "join",
-            "decimal", "integer", "precedes", "scalars"
+            "decimal", "integer", "precedes", "scalars", "numberText"
         ]
         Assertions.require(Text === import("std:text"))
         Assertions.require(Text.slotNames().size() == names.size())

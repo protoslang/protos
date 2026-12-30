@@ -461,6 +461,12 @@ not a standard prelude binding and is not automatically available in imported
 SOURCEs or MODULE initializers. Pass an output callable explicitly when another
 source needs it; see [Modules and Imports](docs/guide/06-modules-and-imports.md#passing-cli-output-to-an-imported-source).
 
+For Numbers and numeric leaves in its collections, `print` uses the canonical
+text of `std:text.numberText(value)`: for example `1/2`, `-0.0`, `5.0E-324`,
+and `Complex(1, 2.0)`. The explicit library operation needs no I/O authority
+and preserves numeric semantic identity (`===`), including families and signed
+zeros. See [numeric text](docs/guide/library/text.md#canonical-numeric-text).
+
 ## What is intentionally not in the core
 
 The core language does not introduce constructs such as:

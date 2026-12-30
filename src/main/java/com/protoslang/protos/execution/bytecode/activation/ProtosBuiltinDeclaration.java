@@ -42,7 +42,7 @@ public enum ProtosBuiltinDeclaration {
     BUFFERED_BYTE_WRITER_FLUSH("BufferedByteWriter.flush"),
     BUFFERED_BYTE_WRITER_OWNING("BufferedByteWriter.owning"),
     CLI_INSTALL_TEST_TOOL_INTERRUPTION("ProtosCli.installTestToolInterruption"),
-    CLI_PRINT_FACILITY_PRINT("ProtosCliPrintFacility.print"),
+    CLI_PRINT_FACILITY_PARTS("ProtosCliPrintFacility.parts"),
     CLI_TEST_TOOL_ACQUISITION("ProtosCli.testToolAcquisition"),
     CLOCK_HOST_FACILITY_READ("ProtosClockHostFacility.read"),
     COMPLEX_ADD("Complex.ADD"),

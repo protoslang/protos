@@ -198,6 +198,7 @@ object/local-slot-mutation.protos	suite-native	-
 object/composition.protos	suite-native	-
 object/construction-body-control.protos	suite-native	-
 library/text/TextTest.protos	suite-native	-
+library/text/NumberTextTest.protos	suite-native	-
 library/text/base64.protos	suite-native	-
 library/text/GraphemesTest.protos	suite-native	-
 library/text/one-shot-and-wrappers.protos	suite-native	-
