@@ -17,6 +17,10 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.57
+
+- A custom `==` that answers a value other than `true` or `false` now signals an Error wherever `a == b` is used, including `Object.match`, `match` and `caseOf`, as `!=`, the ordering operators and Map keys already did. Comparisons written in default parameter values follow the same rule, also for `<`, `<=`, `>` and `>=`.
+
 ## 0.5.56
 
 - Add authority-free `std:text.numberText` for canonical, identity-preserving text of genuine Integer, Float, Fraction and Complex values; standalone CLI numeric output and collection leaves use the same spelling, including `5.0E-324` for the minimum positive subnormal.
