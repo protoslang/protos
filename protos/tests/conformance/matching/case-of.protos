@@ -450,11 +450,16 @@ tests: [
         }
         Assertions.require(result == 42)
     }),
-    Test("ordinary Object match retains non Boolean equality results", () => {
-        Base: { equalTo: (subject) => 7 }
+    Test("ordinary Object match rejects non Boolean equality results", () => {
+        calls: 0
+        Base: { equalTo: (subject) => { calls = calls + 1; 7 } }
         matcher: Base.alias("equalTo", "==")
-        Assertions.require(matcher.match(1) == 7)
+        Assertions.signals(Error, () => { matcher.match(1) })
+        Assertions.require(calls == 1)
         Assertions.signals(Error, () => { 1.caseOf(%{ matcher: () => 42 }) })
+        Assertions.require(calls == 2)
+        Assertions.signals(Error, () => { match(1) { matcher: 42 } })
+        Assertions.require(calls == 3)
         Assertions.require(41.match(41) === true)
         Assertions.require(41.match(42) === false)
     })

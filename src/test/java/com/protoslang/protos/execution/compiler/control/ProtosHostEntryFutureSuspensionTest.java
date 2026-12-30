@@ -1706,7 +1706,7 @@ final class ProtosHostEntryFutureSuspensionTest {
                         EqBase: {
                             equalTo: (other) => {
                                 eqCalls = eqCalls + 1
-                                other * 2
+                                other == 21
                             }
                         }
                         Eq: EqBase.alias("equalTo", "==")
@@ -1719,7 +1719,7 @@ final class ProtosHostEntryFutureSuspensionTest {
                         }
                         """,
                 21L,
-                42L,
+                Boolean.TRUE,
                 f -> assertEquals(1, f.slot("eqCalls"), "the custom equality runs once"));
     }
 

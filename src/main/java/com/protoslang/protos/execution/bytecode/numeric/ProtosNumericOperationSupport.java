@@ -49,7 +49,7 @@ final class ProtosNumericOperationSupport {
     }
 
     /**
-     * The result of a selected ordering implementation: a canonical Boolean,
+     * The result of a selected comparison implementation: a canonical Boolean,
      * or the ordinary guest Error for any other value.
      */
     static boolean requireBoolean(ProtosBytecodeRootNode root, VirtualFrame frame, Object result) {

@@ -42,9 +42,8 @@ import com.oracle.truffle.api.nodes.Node;
  * Boolean of the numeric or exact text equality law directly. The generic
  * specialization re-checks the selection and answers false for arguments
  * outside the admitted receiver's domain; any other selection invokes the selected
- * implementation through {@link ProtosNumericOverloadNode}, whose result,
- * possibly a non-Boolean value, is the exact ordinary result. Unlike an ordering, the result of a non-standard
- * equality is never validated.
+ * implementation through {@link ProtosNumericOverloadNode}. Its result must be a
+ * canonical Boolean, so this operation always answers a {@code boolean}.
  */
 @GenerateUncached
 @GenerateInline(false)
@@ -52,7 +51,7 @@ import com.oracle.truffle.api.nodes.Node;
 abstract class ProtosRichCompareEqNode extends Node {
     static final String SELECTOR = "==";
 
-    abstract Object execute(VirtualFrame frame, Object left, Object right);
+    abstract boolean execute(VirtualFrame frame, Object left, Object right);
 
     @Specialization(guards = "selection.execute(frame, SELECTOR, left)")
     static boolean doLL(VirtualFrame frame, long left, long right,
@@ -83,7 +82,7 @@ abstract class ProtosRichCompareEqNode extends Node {
     @Fallback
     @StoreBytecodeIndex
     @InliningCutoff
-    static Object doGeneric(
+    static boolean doGeneric(
             VirtualFrame frame, Object left, Object right,
             @Bind Node node,
             @Bind("rootOf($node)") ProtosBytecodeRootNode root,
@@ -96,7 +95,8 @@ abstract class ProtosRichCompareEqNode extends Node {
                             string.textForRuntime(), other.textForRuntime(), ProtosStringValue.UTF_32)
                     : standardEquals(left, right);
         }
-        return overload.execute(frame, false, SELECTOR, left, right, root);
+        return ProtosNumericOperationSupport.requireBoolean(root, frame,
+                overload.execute(frame, false, SELECTOR, left, right, root));
     }
 
     /*

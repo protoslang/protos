@@ -18,9 +18,10 @@
 package com.protoslang.protos.execution;
 
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import com.protoslang.protos.runtime.ProtosNullValue;
 import com.protoslang.protos.runtime.ProtosPrelude;
+import com.protoslang.protos.runtime.ProtosSignalException;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 
@@ -105,10 +106,10 @@ class ProtosObjectMatchProtocolTest {
     }
 
     @Test
-    void returnsEqualityResultUnchanged() throws Exception {
+    void nonBooleanEqualityResultSignals() throws Exception {
         ProtosPrelude prelude = core();
 
-        Object result =
+        assertThrows(ProtosSignalException.class, () ->
                 evaluate(
                         prelude,
                         """
@@ -118,13 +119,11 @@ class ProtosObjectMatchProtocolTest {
                         Matcher: MatcherBase.alias("equalTo", "==")
 
                         Matcher.match(Object)
-                        """);
-
-        assertSame(ProtosNullValue.INSTANCE, result);
+                        """));
     }
 
     // PERF044: ordinary == runs through the direct equality operation; its
-    // standard Number law and every non-standard result are unchanged.
+    // standard Number law is unchanged.
 
     @Test
     void perf044DirectNumberEqualityKeepsTheExactNumericLaw() throws Exception {
@@ -144,12 +143,12 @@ class ProtosObjectMatchProtocolTest {
     }
 
     @Test
-    void perf044CustomEqualityResultIsReturnedUnvalidated() throws Exception {
-        assertSame(Boolean.TRUE, evaluate(core(), """
+    void perf044NonBooleanCustomEqualityResultSignals() throws Exception {
+        assertThrows(ProtosSignalException.class, () -> evaluate(core(), """
                 OddBase: { equalTo: (other) => 7 }
                 Odd: OddBase.alias("equalTo", "==")
                 Odd2: Odd()
-                (Odd2 == 1) == 7
+                Odd2 == 1
                 """));
     }
 
@@ -178,29 +177,29 @@ class ProtosObjectMatchProtocolTest {
     /*
      * One shared send selects the inherited source Object.match for
      * receivers sharing a Shape and parent; each execution sends the
-     * actual pattern's custom equality exactly once and returns its
-     * non-Boolean result unchanged.
+     * actual pattern's custom equality exactly once and answers its result.
      */
     @Test
     void sharedInheritedObjectMatchReturnsEachCustomEqualityResult() throws Exception {
         assertSame(Boolean.TRUE, evaluate(core(), """
-                calls: { n: 0 }
+                calls: { n: 0; last: null }
                 Base: {
                     equalTo: (other) => {
                         calls.n = calls.n + 1
-                        [other]
+                        calls.last = other
+                        other === expected
                     }
                 }
                 Eq: Base.alias("equalTo", "==")
-                a: Eq()
-                b: Eq()
+                a: Eq { expected: 1 }
+                b: Eq { expected: "four" }
                 probe: (pattern, subject) => pattern.match(subject)
                 r1: probe(a, 1)
                 r2: probe(b, 2)
                 r3: probe(a, 3)
                 r4: probe(b, "four")
-                (r1[0] == 1) && (r2[0] == 2) && (r3[0] == 3) && (r4[0] == "four") &&
-                    (r1.size() == 1) && (calls.n == 4)
+                (r1 === true) && (r2 === false) && (r3 === false) && (r4 === true) &&
+                    (calls.last == "four") && (calls.n == 4)
                 """));
     }
 

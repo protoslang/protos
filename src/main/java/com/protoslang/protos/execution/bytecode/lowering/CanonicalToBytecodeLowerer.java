@@ -6665,6 +6665,13 @@ final class CanonicalToBytecodeLowerer {
                 builder, InvocationShape.SEND, send.receiver(), send.message(), send.arguments(),
                 result, scratch, childResult, resumeValue,
                 this::emitDefaultExpressionToLocal, this::emitDefaultSpreadArgumentVector, false);
+        if (isComparisonSelector(send.message())) {
+            builder.beginStoreLocal(result);
+            builder.beginRequireCanonicalBooleanResult();
+            builder.emitLoadLocal(result);
+            builder.endRequireCanonicalBooleanResult();
+            builder.endStoreLocal();
+        }
         builder.endSourceSection();
     }
 
@@ -10001,8 +10008,8 @@ final class CanonicalToBytecodeLowerer {
 
     /*
      * A comparison operation: an ordering or the ordinary equality. Its
-     * operation has neither a terminal transport nor a result-cell commit;
-     * only an ordering requires a canonical Boolean result.
+     * operation has neither a terminal transport nor a result-cell commit,
+     * and it requires a canonical Boolean result.
      */
     private static boolean isComparisonSelector(String selector) {
         return isOrderingSelector(selector) || "==".equals(selector);
@@ -10188,7 +10195,7 @@ final class CanonicalToBytecodeLowerer {
      * and consumed by the numeric operation, which verifies the selected
      * behavior itself: a standard selection executes internally, any other
      * selection invokes the selected implementation. The operation answers
-     * its complete result directly to the enclosing expression. An ordering
+     * its complete result directly to the enclosing expression. A comparison
      * operation answers a canonical Boolean or signals.
      */
     private void emitDirectNumericOperation(

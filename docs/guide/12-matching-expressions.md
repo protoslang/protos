@@ -51,7 +51,8 @@ Object.match(subject) -> this == subject
 ```
 
 `Object.match` performs exactly one ordinary equality send with the matcher as
-the equality receiver and returns that result unchanged.
+the equality receiver and returns that `true` or `false` unchanged. A custom
+`==` that answers anything else signals an Error, as in any other use of `==`.
 
 For ordinary values this means:
 
