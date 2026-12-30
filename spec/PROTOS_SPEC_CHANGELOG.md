@@ -35,6 +35,13 @@ entry text:
 - [0.1.100–0.1.199](changelog/PROTOS_SPEC_CHANGELOG-0.1.100-0.1.199.md)
 - [0.1.041–0.1.099](changelog/PROTOS_SPEC_CHANGELOG-0.1.041-0.1.099.md)
 
+## [0.1.562] - 2026-12-30
+
+### I267 — Canonical numeric text (D332-C)
+
+- `semantics/VALUES_AND_COLLECTIONS.md`: add exactly `std:text.numberText(value)` with strict genuine-Number admission, exact Integer/Fraction and component-preserving Complex text, shortest-significant-digit nearest/even binary64 selection, explicit specials/signed zeros, fixed decimal orders -3 through 6 and scientific notation elsewhere. Text identity is exactly numeric `===`; existing decimal, integer, constructors and format-specific encoders retain their domains and behavior.
+- `io/IO_CORE.md`: narrowly standardize standalone CLI numeric print payloads and numeric leaves of existing collection rendering without changing authority, LF, ordering, domains or the general display-policy exclusions. Keep the informative abstract runtime consistent.
+
 ## [0.1.561] - 2026-12-30
 
 ### D331 — Public collector to build Arrays of unknown size
