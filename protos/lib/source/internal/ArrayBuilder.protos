@@ -21,6 +21,10 @@
 //! unspecified values and are never answered.
 //! `toArray()` answers one fresh exact-length Array, so unused capacity and
 //! the internal storage never escape.
+//! Append-only accumulation belongs to the public collector of
+//! `std:collections/collector`; this builder remains for the consumers that
+//! read or replace by index while they are still accumulating, and for the
+//! `sized` allocator. The builder itself never escapes the package.
 
 // Allocates a fresh base Array of `count` indexed elements, each `value`.
 sized: null

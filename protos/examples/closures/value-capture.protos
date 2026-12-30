@@ -15,7 +15,7 @@
  * the specific language governing rights and limitations under the License.
  */
 
-Arrays: import("std:collections/array")
+Collector: import("std:collections/collector")
 
 // Each factory invocation owns a separate activation context holding its own index.
 makeSquare: (index) => {
@@ -24,10 +24,12 @@ makeSquare: (index) => {
     }
 }
 
-functions: []
+makers: Collector()
 
 Range(0, 10).each((index) => {
-    functions = Arrays.append(functions, makeSquare(index))
+    makers.add(makeSquare(index))
 })
+
+functions: makers.toArray()
 
 print(functions[3]())

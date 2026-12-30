@@ -38,6 +38,7 @@
 
 Kinds: import("./TokenKinds.protos")
 ArrayBuilder: import("./ArrayBuilder.protos")
+Collector: import("std:collections/collector")
 ParserErrors: import("./ParserErrors.protos")
 ParserCursor: import("./ParserCursor.protos")
 ParserNodes: import("./ParserNodes.protos")
@@ -199,7 +200,9 @@ parse: (pieces, sourceSize, maxRecords, maxDepth, facts: null, hostDiagnostics: 
     // While collecting, a consumed separator is reported once the element it
     // precedes is complete, so nested facts precede the enclosing one.
     parseSequence: (owner, closeKind, element, done) => {
-        items: ArrayBuilder.create()
+        items: Collector()
+        // The element preceding a separator, kept as it is appended.
+        lastItem: null
         separatorKind: null
         separatorSpan: null
         newlinePreceding: null
@@ -210,16 +213,17 @@ parse: (pieces, sourceSize, maxRecords, maxDepth, facts: null, hostDiagnostics: 
         received: (value) => {
             if(separatorKind !== null) {
                 if(separatorKind == "LOGICAL_NEWLINE") {
-                    newlinePreceding = items.last()
+                    newlinePreceding = lastItem
                     newlineFollowing = value
                     newlineSpan = separatorSpan
                 } else {
-                    facts.separator(owner, items.last(), separatorKind, separatorSpan, value)
+                    facts.separator(owner, lastItem, separatorKind, separatorSpan, value)
                 }
                 separatorKind = null
                 separatorSpan = null
             }
             items.add(value)
+            lastItem = value
             later(more)
         }
         read: () => {
@@ -355,7 +359,7 @@ parse: (pieces, sourceSize, maxRecords, maxDepth, facts: null, hostDiagnostics: 
         })
     }
     parseArguments: (closeKind, labels, done) => {
-        items: ArrayBuilder.create()
+        items: Collector()
         read: null
         // One production and one continuation serve every argument.
         argument: (ready) => { parseArgument(labels, ready) }
@@ -428,7 +432,7 @@ parse: (pieces, sourceSize, maxRecords, maxDepth, facts: null, hostDiagnostics: 
     }
     parseParameterClosure: (done) => {
         open: cursor.advance()
-        items: ArrayBuilder.create()
+        items: Collector()
         names: Map()
         finish: () => {
             cursor.skipNewlines()
@@ -698,19 +702,20 @@ parse: (pieces, sourceSize, maxRecords, maxDepth, facts: null, hostDiagnostics: 
     }
     parseUnary = (done) => {
         if(unaryKinds.containsKey(cursor.current().kind)) {
-            operators: ArrayBuilder.create()
+            operators: Collector()
             while(unaryKinds.containsKey(cursor.current().kind)) {
                 operators.add(cursor.advance())
                 cursor.skipNewlines()
             }
-            count: operators.size()
+            operatorList: operators.toArray()
+            count: operatorList.size()
             nodes.descend(count)
             parsePostfix((value) => {
                 nodes.ascend(count)
                 operand: value
                 position: count - 1
                 while(position >= 0) {
-                    operand = nodes.unary(operators.get(position), operand)
+                    operand = nodes.unary(operatorList[position], operand)
                     position = position - 1
                 }
                 answer(done, operand)
@@ -772,7 +777,7 @@ parse: (pieces, sourceSize, maxRecords, maxDepth, facts: null, hostDiagnostics: 
     parseMultipleSlotCreation: (done) => {
         open: cursor.advance()
         cursor.skipNewlines()
-        targets: ArrayBuilder.create()
+        targets: Collector()
         nodes.descend(1)
         targets.add(nodes.name(expect(Kinds.IDENTIFIER)))
         while(cursor.at(Kinds.COMMA)) {

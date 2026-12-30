@@ -15,14 +15,16 @@
  * the specific language governing rights and limitations under the License.
  */
 
-Arrays: import("std:collections/array")
+Collector: import("std:collections/collector")
 
 doorsAfterPasses: (passes) => {
-    doors: []
+    collected: Collector()
 
     Range(0, 100).each((index) => {
-        doors = Arrays.append(doors, false)
+        collected.add(false)
     })
+
+    doors: collected.toArray()
 
     pass: 1
     door: 0

@@ -27,7 +27,7 @@
 //! failures are unchanged, no interval is collected and `escapes` is null.
 
 Utf8: import("./Utf8.protos")
-Builder: import("./ArrayBuilder.protos")
+Collector: import("std:collections/collector")
 Errors: import("./Errors.protos")
 
 simpleEscape: (scalar) => {
@@ -260,7 +260,7 @@ scanQuoted: (cursor, quote, withEscapes: true) => {
                         if(buffer === null) {
                             buffer = Utf8.emptyBytes()
                             if(withEscapes) {
-                                spans = Builder.create()
+                                spans = Collector()
                             }
                         }
                         Utf8.appendInterval(buffer, bytes, runStart, escapeByte)
@@ -484,7 +484,7 @@ scanTriple: (cursor, withEscapes: true) => {
                     escaped = true
                     if(withEscapes && (diagnosticCode === null)) {
                         if(spans === null) {
-                            spans = Builder.create()
+                            spans = Collector()
                         }
                         spans.add(escapeSpan(escapeStart, cursor.scalarOffset))
                     }

@@ -21,14 +21,14 @@
 // fall inside a tag or an entity reference.
 
 XML: import("std:xml/xml")
-Arrays: import("std:collections/array")
+Collector: import("std:collections/collector")
 
-kinds: Array()
-texts: Array()
+kinds: Collector()
+texts: Collector()
 parser: XML.eventParser((event) => {
-    kinds = Arrays.append(kinds, event.kind)
+    kinds.add(event.kind)
     if(event.kind == "text") {
-        texts = Arrays.append(texts, event.value)
+        texts.add(event.value)
     }
 }, { maxDepth: 8; maxDocumentScalars: 1024 })
 
@@ -38,7 +38,7 @@ for(chunk in ["<order xmlns='urn:shop'><it", "em>Pens &am", "p; ink</item></or",
 }
 parser.finish()
 
-for(kind in kinds) {
+for(kind in kinds.toArray()) {
     print(kind)
 }
 // startElement
@@ -46,7 +46,7 @@ for(kind in kinds) {
 // text
 // endElement
 // endElement
-print(texts[0])                     // Pens & ink
+print(texts.toArray()[0])           // Pens & ink
 
 // A terminal parser rejects reuse.
 print(XML.XmlError.handle(

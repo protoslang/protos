@@ -22,7 +22,7 @@ Appearance: import("./Appearance.protos")
 Domains: import("../../internal/Domains.protos")
 Raw: import("./RawCaption.protos")
 Scroll: import("./ScrollBar.protos")
-Builder: import("../../../source/internal/ArrayBuilder.protos")
+Collector: import("std:collections/collector")
 
 /// Fresh holder-local selection presentation state.
 create: () => {
@@ -75,7 +75,7 @@ offsetOf: (local, items, selected, page) => {
 /// Never expands the entire retained item snapshot into display data.
 rows: (screen, items, selected, offset, page, cells,
         chooserNames: false) => {
-    output: Builder.create()
+    output: Collector()
     index: offset
     stop: offset + page
 

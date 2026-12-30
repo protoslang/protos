@@ -15,54 +15,27 @@
 
 //! PERF031-I: Test Tool-internal order-preserving Array accumulation.
 //!
-//! Ordinary Array has no append, so growing a result with
-//! `Array(...previous, value)` copies the whole prefix on every step. This
-//! binary-carry accumulator (the technique SuiteGraph.flatten,
-//! Manifest.loadWithParser and Options.projectArguments use privately) keeps
-//! chunks keyed by merge level, merges equal-size chunks older-before-newer,
-//! and copies each element O(log N) times in total. `finish` returns a fresh
-//! ordinary Array holding exactly the appended references in append order;
-//! freezing it remains the caller's decision. Map order is never consulted:
-//! chunks are read by explicit level.
+//! Growing a result with `Array(...previous, value)` copies the whole prefix
+//! on every step. This facade puts the public collector of the Standard
+//! Library behind the create/append/finish names the Test Tool uses:
+//! append stores one exact reference and answers null, and finish answers a
+//! fresh ordinary Array holding the appended references in order. The
+//! accumulator itself is left unchanged and can still be used; freezing the
+//! result remains the caller's decision.
+
+Collector: import("std:collections/collector")
 
 create: () => {
-    {
-        chunks: Map()
-        maxLevel: -1
-    }
+    Collector()
 }
 
 append: (accumulator, value) => {
-    chunk: Array(value)
-    level: 0
-
-    // A chunk already at this level holds older elements, so it goes first.
-    while(accumulator.chunks.containsKey(level)) {
-        chunk = Array(...accumulator.chunks[level], ...chunk)
-        accumulator.chunks.remove(level)
-        level = level + 1
-    }
-
-    accumulator.chunks[level] = chunk
-    if(level > accumulator.maxLevel) {
-        accumulator.maxLevel = level
-    }
-
+    accumulator.add(value)
     null
 }
 
-// Higher levels hold older elements, so chunks are concatenated from the
-// highest level down. The accumulator itself is left unchanged.
+// The accumulated values in order, in a fresh Array; the accumulator is
+// left unchanged.
 finish: (accumulator) => {
-    result: Array()
-    level: accumulator.maxLevel
-
-    while(level >= 0) {
-        if(accumulator.chunks.containsKey(level)) {
-            result = Array(...result, ...accumulator.chunks[level])
-        }
-        level = level - 1
-    }
-
-    result
+    accumulator.toArray()
 }

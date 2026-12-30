@@ -23,6 +23,7 @@ Domains: import("../../internal/Domains.protos")
 Segmentation: import("../../../text/graphemes/internal/Segmentation.protos")
 Index: import("../../../text/graphemes/internal/BoundaryIndex.protos")
 Builder: import("../../../source/internal/ArrayBuilder.protos")
+Collector: import("std:collections/collector")
 
 DIGITS: "0123456789abcdef"
 
@@ -80,7 +81,7 @@ source: (text) => {
 // Escapes one complete cluster. A cluster containing a literal backslash
 // is escaped as one token rather than splitting a drawable grapheme.
 escapeCluster: (data, start, end) => {
-    blocks: Builder.create()
+    blocks: Collector()
     index: start
 
     while(index < end) {
@@ -191,7 +192,7 @@ fit: (screen, text, cells,
     Domains.nonnegativeInteger(cells)
 
     data: source(text)
-    parts: Builder.create()
+    parts: Collector()
     count: data.bounds.size() - 1
     rank: 0
     width: 0
@@ -269,7 +270,7 @@ fitSuffix: (screen, prefix, text, cells) => {
 
             data: source(text)
             room: cells - head.width - 1
-            parts: Builder.create()
+            parts: Collector()
             width: 0
             rank: data.bounds.size() - 2
             done: false

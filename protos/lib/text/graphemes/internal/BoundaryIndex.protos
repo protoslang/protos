@@ -38,6 +38,7 @@
 Segmentation: import("./Segmentation.protos")
 Arrays: import("std:collections/array")
 Builder: import("../../../source/internal/ArrayBuilder.protos")
+Collector: import("std:collections/collector")
 
 segmenter: Segmentation.canonical
 
@@ -60,7 +61,7 @@ scalarSlice: (text, start, end) => {
             if((start == 0) && (end == text.size())) {
                 result = text
             } else {
-                blocks: Builder.create()
+                blocks: Collector()
                 index: start
                 while(index < end) {
                     size: end - index
@@ -92,7 +93,7 @@ block: (text, values, from, to, cursor) => {
     if(cursor.count < out.size()) { bounds = Arrays.slice(out, 0, cursor.count) }
     bounds.freeze()
     // Relative ranks of the boundaries that begin with CR or LF.
-    found: Builder.create()
+    found: Collector()
     rank: 0
     while(rank < bounds.size()) {
         value: values[from + bounds[rank]]
@@ -377,7 +378,7 @@ slice: (index, start, end) => {
             if(end <= (base + first.length)) {
                 result = scalarSlice(first.fragment, start - base, end - base)
             } else {
-                parts: Builder.create()
+                parts: Collector()
                 while((ordinal < total) && (starts[ordinal] < end)) {
                     current: blocks[ordinal]
                     base = starts[ordinal]
