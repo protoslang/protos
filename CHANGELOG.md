@@ -17,6 +17,15 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.54
+
+- **BUG086 — `construct` on a Closure signals an Error.** The standard
+  `Object.construct` accepted a Closure as its receiver and created an object
+  whose parent was the Closure. It now signals an `Error` before it creates an
+  object or sends `init`, also through `super.construct(...)` and through an
+  extracted or copied standard `construct`. Calling a Closure, and constructing
+  from an object that delegates to a Closure, do not change.
+
 ## 0.5.53
 
 - **BUG085 — `^` in a module-level callback written in place.** A Closure

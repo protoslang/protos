@@ -254,12 +254,14 @@ public final class ProtosStandardObjectProtocol {
     }
 
     /**
-     * D239-C1: the ordinary receiver domain admitted by the non-Closure
-     * branch of standard {@code Object.call} and by standard
-     * {@code Object.construct}.
+     * The ordinary receiver domain admitted by the non-Closure branch of
+     * standard {@code Object.call} and by standard {@code Object.construct}.
+     * A Closure is outside it; an object that delegates to a Closure is not.
      */
     static boolean isOrdinaryConstructionReceiver(Object receiver) {
-        return receiver instanceof ProtosObjectValue && ordinaryReceiver(receiver);
+        return receiver instanceof ProtosObjectValue
+                && !(receiver instanceof ProtosClosureValue)
+                && ordinaryReceiver(receiver);
     }
 
     /**
