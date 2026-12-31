@@ -1,0 +1,1 @@
+- Make two tests of the stalled Case watchdog of the Test Tool independent of the speed of the machine. They used a real threshold of 50 ms and 20 ms, which could pass before the test had recorded all its Cases, and this made continuous integration fail.
