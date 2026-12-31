@@ -233,8 +233,10 @@ tests: [
                 "x".concat(null)
             })
 
+            bytes: Encoding.UTF8.encode("a")
+
             Assertions.signals(Error, () => {
-                "x".concat(Bytes())
+                "x".concat(bytes)
             })
 
             Assertions.signals(Error, () => {
