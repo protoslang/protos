@@ -260,10 +260,12 @@ tests: [
 
             // No additional standard owner acquires an approved recognizer.
 
+            bytesPrototype: Encoding.UTF8.encode("a").parent()
+
             Assertions.signals(Error, () => { Number.recognizes(1) })
             Assertions.signals(Error, () => { Map.recognizes(null) })
             Assertions.signals(Error, () => { IdentityMap.recognizes(null) })
-            Assertions.signals(Error, () => { Bytes.recognizes(null) })
+            Assertions.signals(SlotNotFound, () => { bytesPrototype.recognizes(null) })
 
             true
         }

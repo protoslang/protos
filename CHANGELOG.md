@@ -17,6 +17,15 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.58
+
+- BUG089: The conformance tests of `String.concat` with Bytes and of the missing
+  `recognizes` of Bytes now use real Bytes. They used the name `Bytes`, which
+  the prelude does not have, so they passed before they reached what they test.
+- BUG089: `ProtosForeignCallbackTest` no longer hangs when another test class
+  starts Actors at the same time. Its process-wide probe now ignores the Actors
+  of other tests, and a failed assertion no longer blocks the close.
+
 ## 0.5.57
 
 - A custom `==` that answers a value other than `true` or `false` now signals an Error wherever `a == b` is used, including `Object.match`, `match` and `caseOf`, as `!=`, the ordering operators and Map keys already did. Comparisons written in default parameter values follow the same rule, also for `<`, `<=`, `>` and `>=`.
