@@ -180,6 +180,9 @@ public final class ProtosTestToolRepositoryCompletenessSupport {
                             "conformance/library/markdown/official/suite/commonmark/Harness.protos",
                             "auxiliary harness of the markdown-official suite sources"),
                     Map.entry(
+                            "conformance/modules/fixtures/actor/Echo.protos",
+                            "relative Actor.spawn source fixture"),
+                    Map.entry(
                             "conformance/modules/fixtures/cycle/a.protos",
                             "D242 conformance module import fixture"),
                     Map.entry(

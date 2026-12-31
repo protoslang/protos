@@ -3642,7 +3642,7 @@ Core Grammar v0.1 defines no dedicated `import` declaration syntax and no `expor
 The module-loading operation is exposed through ordinary call/message syntax, for example:
 
 ```js
-module: import("./module.pt")
+module: import("./helper.protos")
 ```
 
 `import(specifier)` yields the module instance; cross-module access occurs explicitly by obtaining a module instance and accessing its slots through ordinary member lookup. The parser treats the module specifier expression like any other argument expression. Canonical module identity, caching, initialization states, cycle detection, and host-specific resolution are runtime/module-loader semantics rather than grammar rules.

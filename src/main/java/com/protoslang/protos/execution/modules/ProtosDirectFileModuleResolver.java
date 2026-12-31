@@ -45,12 +45,13 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * D137 B-prime resolver for one official direct-file source tree.
+ * Resolver for one official direct-file source tree.
  *
- * <p>Local specifiers are exact {@code ./}/{@code ../} names resolved relative to the importing
- * local module. The resolver keeps one pinned secure handle for the selected entry directory,
- * performs exact-component, no-follow traversal beneath that authority, and delegates non-local
- * specifiers to the supplied resolver (currently the Standard Library resolver).
+ * <p>Local specifiers are exact {@code ./}/{@code ../} names of {@code .protos} files, resolved
+ * relative to the importing local module. The resolver keeps one pinned secure handle for the
+ * selected entry directory, performs exact-component, no-follow traversal beneath that authority,
+ * and delegates non-local specifiers to the supplied resolver (currently the Standard Library
+ * resolver).
  *
  * <p>The selected command-line entry is already-authorized source. It receives a canonical local
  * ModuleKey and its already-read characters are retained so the canonical initial-module lifecycle
@@ -62,6 +63,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class ProtosDirectFileModuleResolver
         implements ProtosModuleResolver, AutoCloseable {
     private static final String LOCAL_KEY_PREFIX = "direct-file:";
+    private static final String SOURCE_SUFFIX = ".protos";
 
     private final Path sourceRoot;
     private final ProtosModuleResolver fallbackResolver;
@@ -218,6 +220,9 @@ public final class ProtosDirectFileModuleResolver
     private List<String> normalizeLocalSpecifier(
             List<String> importingDirectory, String exactSpecifier)
             throws IOException {
+        if (!exactSpecifier.endsWith(SOURCE_SUFFIX)) {
+            throw new IOException("relative SOURCE import must name an exact .protos file");
+        }
         Deque<String> normalized = new ArrayDeque<>(importingDirectory);
         String[] pieces = exactSpecifier.split("/", -1);
 
@@ -241,11 +246,8 @@ public final class ProtosDirectFileModuleResolver
             normalized.addLast(piece);
         }
 
-        if (normalized.isEmpty()) {
-            throw new IOException("direct-file local module must name a source file");
-        }
         if (normalized.peekLast().equalsIgnoreCase("module.protos")) {
-            // D242: a MODULE initializer is never executable a second time as SOURCE.
+            // A MODULE initializer is never executable a second time as SOURCE.
             throw new IOException("module initializer cannot be imported as SOURCE");
         }
         return List.copyOf(normalized);
@@ -377,7 +379,7 @@ public final class ProtosDirectFileModuleResolver
         return specifier.startsWith("./") || specifier.startsWith("../");
     }
 
-    /** D242: every direct-file entry and local import is a SOURCE identified by its exact path. */
+    /** Every direct-file entry and local import is a SOURCE identified by its exact path. */
     private static ProtosModuleKey localKey(List<String> components) {
         return ProtosModuleKey.source(
                 LOCAL_KEY_PREFIX + String.join("/", components));
