@@ -685,7 +685,7 @@ final class ProtosPerf042DefinitionKeyedDirectCallTest {
                             List.of(prelude.newExecutionContext()),
                             ProtosNullValue.INSTANCE,
                             prelude,
-                            () -> {
+                            null, () -> {
                                 rematerializations[0]++;
                                 throw new IllegalStateException(
                                         "PERF042: the original plan must not be prepared");
@@ -1007,7 +1007,7 @@ final class ProtosPerf042DefinitionKeyedDirectCallTest {
                             List.of(prelude.newExecutionContext()),
                             ProtosNullValue.INSTANCE,
                             prelude,
-                            () -> {
+                            null, () -> {
                                 rematerializations[0]++;
                                 throw new IllegalStateException(
                                         "I114: admission must not prepare a plan");

@@ -18,6 +18,7 @@ package com.protoslang.protos.execution;
 
 import com.protoslang.protos.runtime.*;
 import com.protoslang.protos.runtime.ProtosBytesValue;
+import com.protoslang.protos.runtime.control.ProtosReturnHome;
 import com.protoslang.protos.runtime.io.ProtosFileValue;
 import com.protoslang.protos.runtime.io.ProtosFilesystemValue;
 import com.protoslang.protos.runtime.io.ProtosHostPathsValue;
@@ -132,7 +133,7 @@ public final class ProtosParallelRuntime {
                 completion.start(root);
             }
             domain.dispatchOne();
-            return terminal(root)?outcomeOf(root,snapshot.caller):null;
+            return terminal(root)?outcomeOf(root,snapshot):null;
         }
     }
 
@@ -304,7 +305,7 @@ public final class ProtosParallelRuntime {
      */
     private static Outcome materializeOutcome(Outcome o,ProtosActivation caller){
         try{
-            TransferMemo memo=new TransferMemo(true);
+            TransferMemo memo=new TransferMemo(true,null);
             if(o.error==null)return Outcome.ok(Transfer.copy(o.value,caller,memo));
             return Outcome.fail((ProtosObjectValue)Transfer.copy(o.error,caller,memo));
         }catch(RuntimeException inconsistency){return Outcome.fail(ProtosCoreErrors.newError(caller));}
@@ -392,7 +393,7 @@ public final class ProtosParallelRuntime {
         try{
             ProtosTask root=createRoot(s,d);
             d.dispatchEnteredUntilTerminal(root);
-            return outcomeOf(root,s.caller);
+            return outcomeOf(root,s);
         }finally{PlacementRegistry.DOMAINS.remove(d);}
     }
 
@@ -409,15 +410,19 @@ public final class ProtosParallelRuntime {
                 try{local=s.materializedIn(creator);}
                 catch(RuntimeException inconsistency){t.fail(ProtosCoreErrors.newError(creator));return;}
             }
-            ProtosInvocation.executeInTaskForRuntime(local.callable,local.args,creator,t);
+            ProtosInvocation.executeInTaskForRuntime(local.callable,local.args,creator,t,local.returnHome);
         });
     }
 
-    /** The outcome of a terminal root Task, copied out of its P domain. */
-    private static Outcome outcomeOf(ProtosTask root,ProtosActivation caller){
+    /**
+     * The outcome of a terminal root Task, copied out of its P domain. A Closure in it keeps the
+     * return home of the computation, which completed with the root Task.
+     */
+    private static Outcome outcomeOf(ProtosTask root,Snapshot s){
+        ProtosActivation caller=s.caller;
         if(root.state()==ProtosTask.State.COMPLETED){
             try{
-                TransferMemo memo=new TransferMemo(false);
+                TransferMemo memo=new TransferMemo(false,s.returnHome);
                 Object v=Transfer.copy(root.result().orElse(ProtosNullValue.INSTANCE),caller,memo);
                 return memo.semanticRecords?Outcome.detached(v,null):Outcome.ok(v);
             }
@@ -425,7 +430,7 @@ public final class ProtosParallelRuntime {
         }
         if(root.state()==ProtosTask.State.FAILED&&root.failure().orElse(null) instanceof ProtosObjectValue e){
             try{
-                TransferMemo memo=new TransferMemo(false);
+                TransferMemo memo=new TransferMemo(false,s.returnHome);
                 Object x=Transfer.copy(e,caller,memo);
                 return memo.semanticRecords?Outcome.detached(null,x):Outcome.fail((ProtosObjectValue)x);
             }
@@ -437,25 +442,27 @@ public final class ProtosParallelRuntime {
     /**
      * Caller-side P snapshot. {@code semanticRecords} marks a detached graph carrying PLAT051
      * semantic transfer records; only such a snapshot pays the worker-side materialization copy.
+     * {@code returnHome} is the one home of the computation, captured by its projected Closures.
      */
     private static final class Snapshot {
         final Object callable;final List<Object> args;final ProtosActivation caller;
-        final ProtosProcessExecutionHost executionHost;final boolean semanticRecords;
-        Snapshot(Object c,List<Object> a,ProtosActivation caller,ProtosProcessExecutionHost executionHost,boolean records){
-            callable=c;args=List.copyOf(a);this.caller=caller;this.executionHost=executionHost;semanticRecords=records;
+        final ProtosProcessExecutionHost executionHost;final boolean semanticRecords;final ProtosReturnHome returnHome;
+        Snapshot(Object c,List<Object> a,ProtosActivation caller,ProtosProcessExecutionHost executionHost,boolean records,ProtosReturnHome returnHome){
+            callable=c;args=List.copyOf(a);this.caller=caller;this.executionHost=executionHost;semanticRecords=records;this.returnHome=returnHome;
         }
         static Snapshot capture(Object callable,List<?> args,ProtosActivation caller){
-            TransferMemo memo=new TransferMemo(false);
+            ProtosReturnHome returnHome=new ProtosReturnHome();
+            TransferMemo memo=new TransferMemo(false,returnHome);
             Object c=Transfer.copy(callable,caller,memo);
             ArrayList<Object> a=new ArrayList<>();for(Object v:args)a.add(Transfer.copy(v,caller,memo));
-            return new Snapshot(c,a,caller,executionHostOrNull(caller.executionDomain()),memo.semanticRecords);
+            return new Snapshot(c,a,caller,executionHostOrNull(caller.executionDomain()),memo.semanticRecords,returnHome);
         }
         /** Destination stage: one more P copy in the worker domain that materializes every record once. */
         Snapshot materializedIn(ProtosActivation destination){
-            TransferMemo memo=new TransferMemo(true);
+            TransferMemo memo=new TransferMemo(true,null);
             Object c=Transfer.copy(callable,destination,memo);
             ArrayList<Object> a=new ArrayList<>();for(Object v:args)a.add(Transfer.copy(v,destination,memo));
-            return new Snapshot(c,a,caller,executionHost,false);
+            return new Snapshot(c,a,caller,executionHost,false,returnHome);
         }
     }
 
@@ -468,14 +475,29 @@ public final class ProtosParallelRuntime {
     private static final class TransferMemo extends IdentityHashMap<Object,Object>{
         private static final long serialVersionUID = 1L;
         final boolean materializing;boolean semanticRecords;
+        /* The home of the computation whose boundary a source stage crosses; null otherwise. */
+        private final ProtosReturnHome returnHome;
 
         // I091-F4: ownership is confined to one P transfer stage.
         int copyDepth;
         boolean draining;
         final ArrayList<Runnable> pendingPopulation=new ArrayList<>();
 
-        TransferMemo(boolean materializing){
+        TransferMemo(boolean materializing,ProtosReturnHome returnHome){
             this.materializing=materializing;
+            this.returnHome=returnHome;
+        }
+
+        /**
+         * The home that the projection of {@code source} captures. The destination stage finishes
+         * the same crossing, so it keeps the one the source stage chose. A body that provably
+         * targets no home, like a native one, captures none.
+         */
+        ProtosReturnHome projectedReturnHome(ProtosClosureValue source){
+            if(materializing)return source.capturedReturnHomeOrNullForRuntime();
+            if(!source.hasSourceDefinitionForRuntime())return null;
+            ProtosClosureExecutionPlan.Template template=source.executionTemplateOrNullForRuntime();
+            return template!=null&&template.returnHomeProvenUnobservableForRuntime()?null:returnHome;
         }
 
         void defer(Runnable population){
@@ -500,14 +522,14 @@ public final class ProtosParallelRuntime {
 
     /** PLAT051-A2 test seam: the P source stage over {@code values} sharing one memo. */
     static List<Object> captureValuesForTesting(List<?> values,ProtosActivation caller,boolean[] semanticRecords){
-        TransferMemo memo=new TransferMemo(false);
+        TransferMemo memo=new TransferMemo(false,null);
         ArrayList<Object> out=new ArrayList<>();for(Object v:values)out.add(Transfer.copy(v,caller,memo));
         semanticRecords[0]=memo.semanticRecords;return out;
     }
 
     /** PLAT051-A2 test seam: the P destination stage over detached {@code values} sharing one memo. */
     static List<Object> materializeValuesForTesting(List<?> values,ProtosActivation destination){
-        TransferMemo memo=new TransferMemo(true);
+        TransferMemo memo=new TransferMemo(true,null);
         ArrayList<Object> out=new ArrayList<>();for(Object v:values)out.add(Transfer.copy(v,destination,memo));
         return out;
     }
@@ -688,7 +710,9 @@ public final class ProtosParallelRuntime {
                 }
                 ProtosClosureValue y=x.parallelProjectionDeferred(
                         List.of(p.newExecutionContext(),p.bindings()),
-                        ProtosNullValue.INSTANCE,p,rematerializer);
+                        ProtosNullValue.INSTANCE,p,
+                        memo instanceof TransferMemo tracked?tracked.projectedReturnHome(x):null,
+                        rematerializer);
                 memo.put(v,y);deferPopulation(x,y,a,memo);return y;
             }
             if(v instanceof ProtosArrayValue x){

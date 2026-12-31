@@ -35,6 +35,12 @@ entry text:
 - [0.1.100–0.1.199](changelog/PROTOS_SPEC_CHANGELOG-0.1.100-0.1.199.md)
 - [0.1.041–0.1.099](changelog/PROTOS_SPEC_CHANGELOG-0.1.041-0.1.099.md)
 
+## [0.1.564] - 2026-12-31
+
+### BUG090 — Return home of a parallel computation
+
+- `concurrency/PARALLEL_EXECUTION.md` §71.15 states what `semantics/CALLABLES.md` §14 already implies for the return home of a P root: a `^` that targets it signals `InvalidReturn` in another Task of the computation and in a Closure that crossed back in its result or failure. No semantics change.
+
 ## [0.1.563] - 2026-12-30
 
 ### BUG088 — Boolean result of the inherited `Object.match`

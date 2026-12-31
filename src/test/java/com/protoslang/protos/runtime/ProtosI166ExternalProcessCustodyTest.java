@@ -1353,9 +1353,10 @@ final class ProtosI166ExternalProcessCustodyTest {
     private static IdentityHashMap<?, ?> transferMemo(boolean materializing) throws Exception {
         Class<?> memo = Class.forName(
                 "com.protoslang.protos.execution.ProtosParallelRuntime$TransferMemo");
-        Constructor<?> constructor = memo.getDeclaredConstructor(boolean.class);
+        Constructor<?> constructor = memo.getDeclaredConstructor(
+                boolean.class, com.protoslang.protos.runtime.control.ProtosReturnHome.class);
         constructor.setAccessible(true);
-        return (IdentityHashMap<?, ?>) constructor.newInstance(materializing);
+        return (IdentityHashMap<?, ?>) constructor.newInstance(materializing, null);
     }
 
     private interface SameName {

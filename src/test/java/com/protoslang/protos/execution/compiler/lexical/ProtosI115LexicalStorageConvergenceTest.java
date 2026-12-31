@@ -469,7 +469,7 @@ final class ProtosI115LexicalStorageConvergenceTest {
                     new java.util.concurrent.atomic.AtomicInteger();
 
             ProtosClosureValue deferred = original.parallelProjectionDeferred(
-                    List.of(), newObject(), prelude, () -> {
+                    List.of(), newObject(), prelude, null, () -> {
                         rematerializations.incrementAndGet();
                         return plan;
                     });

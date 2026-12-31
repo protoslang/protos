@@ -98,7 +98,7 @@ final class ProtosI115ARuntimeAdmissionTest {
             ProtosClosureValue template = closure("() => { probeHome(() => ^42) }", module);
             ProtosClosureValue deferred = template.parallelProjectionDeferred(
                     template.capturedLexicalContexts(), template.capturedReceiver(),
-                    module.prelude().orElseThrow(), () -> template.executionPlan().orElseThrow());
+                    module.prelude().orElseThrow(), null, () -> template.executionPlan().orElseThrow());
             Object[] deferredHeader = ProtosFrameArguments.taskFunctionCallArguments(task, new Object[0]);
             assertInteger(42, ProtosFunctionCallDispatchersFactory.CallNodeGen.getUncached()
                     .execute(null, false, deferred, deferredHeader, module, null));
@@ -1661,7 +1661,7 @@ final class ProtosI115ARuntimeAdmissionTest {
 
             ProtosClosureValue deferred = prepared.parallelProjectionDeferred(
                     List.of(prelude.newExecutionContext()), ProtosNullValue.INSTANCE, prelude,
-                    () -> {
+                    null, () -> {
                         rematerializations[0]++;
                         return plan;
                     });
@@ -1673,7 +1673,7 @@ final class ProtosI115ARuntimeAdmissionTest {
 
             ProtosClosureValue overridden = prepared.parallelProjectionDeferred(
                     List.of(prelude.newExecutionContext()), ProtosNullValue.INSTANCE, prelude,
-                    () -> {
+                    null, () -> {
                         rematerializations[0]++;
                         throw new IllegalStateException("I115-A: admission must not prepare a plan");
                     });

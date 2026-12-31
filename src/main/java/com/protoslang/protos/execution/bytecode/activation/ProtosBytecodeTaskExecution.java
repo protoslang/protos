@@ -20,6 +20,7 @@ package com.protoslang.protos.execution;
 import com.protoslang.protos.runtime.ProtosActivation;
 import com.protoslang.protos.runtime.ProtosCoreErrors;
 import com.protoslang.protos.runtime.control.ProtosNonLocalReturnException;
+import com.protoslang.protos.runtime.control.ProtosReturnHome;
 import com.protoslang.protos.runtime.ProtosNumericValueSupport;
 import com.protoslang.protos.runtime.ProtosSignalException;
 import com.protoslang.protos.runtime.ProtosActorExecutionDomain;
@@ -28,6 +29,7 @@ import com.protoslang.protos.runtime.ProtosTaskThread;
 import com.protoslang.protos.runtime.ProtosTaskThreads;
 import com.protoslang.protos.runtime.process.ProtosProcessExecutionHost;
 import com.oracle.truffle.api.CallTarget;
+import com.oracle.truffle.api.nodes.ControlFlowException;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -64,6 +66,26 @@ final class ProtosBytecodeTaskExecution {
         Objects.requireNonNull(task, "task");
         Objects.requireNonNull(request, "request");
         runTaskSegment(task, request.caller(), request::callUncached);
+    }
+
+    /**
+     * The same entry for a Task that owns {@code returnHome}. A return that targets the home ends
+     * the entry with its value, and the home is completed however the entry is left.
+     */
+    static void executeRequest(
+            ProtosTask task, ProtosCallRequest request, ProtosReturnHome returnHome) {
+        Objects.requireNonNull(task, "task");
+        Objects.requireNonNull(request, "request");
+        returnHome.bindOwnerTaskForRuntime(task);
+        runTaskSegment(task, request.caller(), () -> {
+            try {
+                return request.callUncached();
+            } catch (ControlFlowException transfer) {
+                return ProtosFunctionCallDispatchers.completeOwnedTransfer(returnHome, transfer);
+            } finally {
+                returnHome.closeOwned();
+            }
+        });
     }
 
     /**
