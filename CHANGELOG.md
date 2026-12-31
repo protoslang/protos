@@ -17,6 +17,12 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.61
+
+- Make two tests of the stalled Case watchdog of the Test Tool independent of the speed of the machine. They used a real threshold of 50 ms and 20 ms, which could pass before the test had recorded all its Cases, and this made continuous integration fail.
+
+- BUG092: In a program that runs from a single file, a relative specifier that does not end in `.protos`, such as `./Log`, now signals an `Error` in `import`, `import.resolve` and `Actor.spawn`, as the specification says. Before, `import.resolve` answered a reference and `Actor.spawn` answered an Actor, and a file without the suffix could be loaded as a module. Add tests, and state the rule in the guide.
+
 ## 0.5.60
 
 - `parallel` now rejects an open `TextReader`, `TextWriter`, `BufferedReader` or `BufferedWriter`, an object that holds one, and their extracted operations. It signals `NonParallelValue`, both for an input and for a result. Before, it copied them and the copy failed later with an ordinary `Error`.

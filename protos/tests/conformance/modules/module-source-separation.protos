@@ -68,6 +68,23 @@ tests: [
             import("./fixtures/range/Missing.protos")
         })
     }),
+    Test("relative source without the .protos suffix is rejected by every operation", () => {
+        Assertions.require(import.isReference(import.resolve("./fixtures/actor/Echo.protos")))
+        worker: Actor.spawn("./fixtures/actor/Echo.protos", "echo")
+        (() => {
+            Assertions.require(worker.request("echo", 42).value() == 42)
+        }).ensure(() => { worker.stop() })
+        Assertions.signals(Error, () => { import("./fixtures/actor/Echo") })
+        Assertions.signals(Error, () => { import.resolve("./fixtures/actor/Echo") })
+        Assertions.signals(Error, () => { Actor.spawn("./fixtures/actor/Echo", "echo") })
+        null
+    }),
+    Test("resolving a missing source succeeds and importing it fails", () => {
+        ref: import.resolve("./fixtures/actor/Missing.protos")
+        Assertions.require(import.isReference(ref))
+        Assertions.signals(Error, () => { import(ref) })
+        null
+    }),
     Test("relative source traversal above the case root is rejected", () => {
         Assertions.signals(Error, () => {
             import("../../../../../../../../outside.protos")

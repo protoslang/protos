@@ -37,8 +37,10 @@ actor: Actor.spawn(ref, "start")
 ```
 
 For direct files, use an explicit relative SOURCE spelling such as
-`import.resolve("./prices.protos")`. Resolution does not prove the source exists
-or pin its bytes. Loading later uses the ordinary cache, cycle and retry rules.
+`import.resolve("./prices.protos")`. The `.protos` suffix is required:
+`import.resolve("./prices")` signals `Error`. Resolution does not prove the
+source exists or pin its bytes. Loading later uses the ordinary cache, cycle and
+retry rules.
 Separate reference objects may denote the same target and load the same instance
 within one Actor; another Actor initializes its own instance. MODULE exports and
 SOURCE context visibility remain unchanged.
@@ -336,7 +338,9 @@ The initial direct-file policy is intentionally exact:
 
 - `/` is the portable local-module separator;
 - no process-CWD fallback exists;
-- no `.protos` extension is appended implicitly;
+- a relative specifier must end in `.protos`; no extension is appended
+  implicitly, so `./helper` signals `Error` in `import`, `import.resolve` and
+  `Actor.spawn`, even if a file has exactly that name;
 - no directory/index or search-path probing occurs;
 - component names must match exactly, including case;
 - imported symbolic-link/reparse traversal is not followed;

@@ -421,14 +421,14 @@ For example, suppose module `a` executes:
 
 ```js
 x: 10
-b: import("./b")
+b: import("./b.protos")
 y: 20
 ```
 
 (for a MODULE `a`, the same applies with `this.x: 10` and `this.y: 20`) and module `b` executes:
 
 ```js
-a: import("./a")
+a: import("./a.protos")
 ```
 
 When `b` obtains `a` during the cycle:

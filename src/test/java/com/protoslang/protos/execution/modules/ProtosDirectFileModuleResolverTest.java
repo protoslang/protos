@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -122,19 +123,43 @@ final class ProtosDirectFileModuleResolverTest {
                     IOException.class,
                     () -> resolver.loadSource(wrongCase));
 
-            ProtosModuleKey noExtension =
-                    resolver.resolve(
-                            "./Helper",
-                            Optional.of(resolver.entryModule()));
             assertThrows(
                     IOException.class,
-                    () -> resolver.loadSource(noExtension));
+                    () ->
+                            resolver.resolve(
+                                    "./Helper",
+                                    Optional.of(resolver.entryModule())));
 
             ProtosModuleKey exact =
                     resolver.resolve(
                             "./Helper.protos",
                             Optional.of(resolver.entryModule()));
             assertEquals("helper", resolver.loadSource(exact).characters());
+        }
+    }
+
+    @Test
+    void rejectsExistingFilesWithoutTheSourceSuffix(@TempDir Path root)
+            throws Exception {
+        Path entry = Files.writeString(root.resolve("main.protos"), "entry");
+        Path sub = Files.createDirectory(root.resolve("sub"));
+        Files.writeString(root.resolve("Log"), "log");
+        Files.writeString(root.resolve("Log.txt"), "log");
+        Files.writeString(root.resolve("Log.PROTOS"), "log");
+        Files.writeString(sub.resolve("Log"), "log");
+
+        try (ProtosDirectFileModuleResolver resolver =
+                resolver(entry, "entry")) {
+            for (String specifier :
+                    List.of("./Log", "./Log.txt", "./Log.PROTOS", "./sub/Log", "./sub/../Log", "./sub")) {
+                assertThrows(
+                        IOException.class,
+                        () ->
+                                resolver.resolve(
+                                        specifier,
+                                        Optional.of(resolver.entryModule())),
+                        specifier);
+            }
         }
     }
 

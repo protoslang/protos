@@ -43,20 +43,22 @@ final class ProtosTestToolStalledCaseDiagnosticFacilityTest {
     private static final String SLOT =
             ProtosTestToolStalledCaseDiagnosticFacility.BOOTSTRAP_SLOT;
 
+    /** Logical watchdog threshold of the tests that advance their own clock. */
+    private static final long LOGICAL_THRESHOLD = TimeUnit.MILLISECONDS.toNanos(50L);
+
     @Test
     void watchdogEmitsOneBoundedSnapshotWhenTerminalProgressStops() throws Exception {
         ProtosActivation activation = newActivation();
         LinkedBlockingQueue<String> snapshots = new LinkedBlockingQueue<>();
+        AtomicLong clock = new AtomicLong();
 
         try (ProtosTestToolStalledCaseDiagnosticFacility facility =
                 ProtosTestToolStalledCaseDiagnosticFacility.install(
-                        activation,
-                        SLOT,
-                        snapshots::add,
-                        TimeUnit.MILLISECONDS.toNanos(50L),
-                        System::nanoTime)) {
+                        activation, SLOT, snapshots::add, LOGICAL_THRESHOLD, clock::get)) {
             observe(activation, "\"started\", 0, \"corpus:a.protos::first\"");
             observe(activation, "\"started\", 1, \"corpus:b.protos::second\"");
+            // Only now can the threshold pass, however long the two observations took.
+            clock.set(LOGICAL_THRESHOLD);
 
             String snapshot = snapshots.poll(30L, TimeUnit.SECONDS);
             assertNotNull(snapshot, "the watchdog never reported the stalled invocation");
@@ -75,16 +77,14 @@ final class ProtosTestToolStalledCaseDiagnosticFacilityTest {
     void anInvocationWithNothingInFlightIsNeverReported() throws Exception {
         ProtosActivation activation = newActivation();
         LinkedBlockingQueue<String> snapshots = new LinkedBlockingQueue<>();
+        AtomicLong clock = new AtomicLong();
 
         try (ProtosTestToolStalledCaseDiagnosticFacility facility =
                 ProtosTestToolStalledCaseDiagnosticFacility.install(
-                        activation,
-                        SLOT,
-                        snapshots::add,
-                        TimeUnit.MILLISECONDS.toNanos(20L),
-                        System::nanoTime)) {
+                        activation, SLOT, snapshots::add, LOGICAL_THRESHOLD, clock::get)) {
             observe(activation, "\"started\", 0, \"corpus:a.protos::first\"");
             observe(activation, "\"terminal\", 0, null");
+            clock.set(LOGICAL_THRESHOLD);
 
             assertNull(
                     snapshots.poll(300L, TimeUnit.MILLISECONDS),
@@ -160,9 +160,6 @@ final class ProtosTestToolStalledCaseDiagnosticFacilityTest {
 
         assertTrue(facility.reporterForTest().isClosed());
     }
-
-    /** Logical watchdog threshold of the deterministic tests below. */
-    private static final long LOGICAL_THRESHOLD = TimeUnit.MILLISECONDS.toNanos(50L);
 
     /**
      * The guest RootActor observes a start and then never yields: it spins synchronously until
