@@ -279,7 +279,7 @@ final class ProtosInspectFacilityTest {
                         List.of(),
                         ProtosNullValue.INSTANCE,
                         prelude,
-                        () -> {
+                        null, () -> {
                             attempts.incrementAndGet();
                             throw new IllegalStateException("rematerialization unavailable");
                         });
@@ -312,7 +312,7 @@ final class ProtosInspectFacilityTest {
                         List.of(),
                         ProtosNullValue.INSTANCE,
                         prelude,
-                        () -> {
+                        null, () -> {
                             attempts.incrementAndGet();
                             ProtosSignalException original =
                                     new ProtosSignalException(
@@ -446,7 +446,7 @@ final class ProtosInspectFacilityTest {
                         List.of(),
                         ProtosNullValue.INSTANCE,
                         prelude,
-                        () -> {
+                        null, () -> {
                             attempts.incrementAndGet();
                             throw new IllegalStateException("must not be prepared when denied");
                         });

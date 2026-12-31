@@ -35,6 +35,14 @@ scale: (value, factor) => {
 // already-snapshotted P input.
 print(scale.parallel(7, multiplier).value())
 
+// A copied Closure returns from the computation, not from its own call: `^` in
+// `validate` completes the whole computation with its value.
+check: (value, validate) => {
+    validate(value)
+    value
+}
+print(check.parallel(-3, (value) => { if(value < 0) { ^0 } }).value())
+
 // The Array parallel algorithms are conveniences over the same isolation
 // model. Workers may run in any physical order, but every operation below is
 // deterministic across machines and schedulers.

@@ -818,13 +818,18 @@ public final class ProtosClosureValue extends ProtosObjectValue {
                 null);
     }
 
+    /**
+     * {@code returnHome} is the home of the computation that the projection captures, or null when
+     * its body can target none.
+     */
     public ProtosClosureValue parallelProjectionDeferred(
             java.util.List<ProtosObjectValue> roots,
             Object receiver,
             ProtosPrelude prelude,
+            ProtosReturnHome returnHome,
             java.util.function.Supplier<ProtosClosureExecutionPlan> executionPlanRematerializer) {
         return new ProtosClosureValue(
-                sourceDefinition, roots, Objects.requireNonNull(receiver), null, null,
+                sourceDefinition, roots, Objects.requireNonNull(receiver), null, returnHome,
                 Objects.requireNonNull(prelude), null, nativeBody, builtinDeclaration,
                 executionPlanRematerializer, definingModuleKey,
                 null);

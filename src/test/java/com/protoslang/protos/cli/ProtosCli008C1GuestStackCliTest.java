@@ -170,6 +170,7 @@ final class ProtosCli008C1GuestStackCliTest {
         assertEquals(
                 """
                 42
+                0
                 [9, 1, 16, 1, 25, 81, 4, 36]
                 [4, 2, 6]
                 2

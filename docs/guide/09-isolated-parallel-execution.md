@@ -268,7 +268,26 @@ Dynamic handler frames from the caller are not copied into P.
 A P-projected Closure does not carry the caller's non-local-return authority into
 the isolated execution domain.
 
-The P execution gets its own valid local control context.
+The P execution gets its own return home. A `^` in any Closure that crossed into
+P, whether it is the receiver of `parallel` or part of the arguments, completes
+the whole computation with its value:
+
+```protos
+check: (validate) => {
+    validate()
+    "finished"
+}
+
+check.parallel(() => { ^"stopped" }).value()   // "stopped"
+```
+
+If the Closure should only answer a value to its caller, let its last expression
+be that value. A Closure called as a method, such as `object.validate()`, returns
+only from that call, as everywhere in Protos.
+
+The home belongs to the first task of the computation and ends with it. A `^`
+that targets it signals `InvalidReturn` when it runs in another task, such as one
+created with `future()`, or in a Closure that the computation returned.
 
 Parallel computation therefore cannot use a captured caller return home as a
 hidden cross-domain control-transfer channel.

@@ -1002,6 +1002,12 @@ Projected Closures capture this root rather than the source caller environment.
 A `^` that targets the projected Closure's captured home therefore unwinds only
 within P and may complete that P computation; it cannot return into the caller.
 
+That home belongs to the root Task of the computation and completes with it, so
+the ordinary rules of `../semantics/CALLABLES.md` §14 apply: a `^` that targets
+it signals `InvalidReturn` in another Task of the computation, and also in a
+Closure that crossed back in the result or failure of the computation. A method
+invocation still establishes its own return home.
+
 `super` cannot use a method home discarded at the P boundary. Method binding and
 `super` relationships created entirely from P-local objects/behavior continue to
 follow ordinary rules.

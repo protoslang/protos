@@ -467,7 +467,7 @@ final class ProtosPerf025VirtualReturnHomeTest {
                         new java.util.concurrent.atomic.AtomicInteger();
                 ProtosClosureValue deferred = template.parallelProjectionDeferred(
                         template.capturedLexicalContexts(), template.capturedReceiver(),
-                        module.prelude().orElseThrow(), () -> {
+                        module.prelude().orElseThrow(), null, () -> {
                             preparations.incrementAndGet();
                             return planOf(template);
                         });

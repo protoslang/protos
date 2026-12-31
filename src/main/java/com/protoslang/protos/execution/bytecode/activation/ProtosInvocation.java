@@ -27,6 +27,7 @@ import com.protoslang.protos.runtime.ProtosSignalException;
 import com.protoslang.protos.runtime.lookup.ProtosSlotLookupResult;
 import com.protoslang.protos.runtime.ProtosTask;
 import com.protoslang.protos.runtime.ProtosValueLookup;
+import com.protoslang.protos.runtime.control.ProtosReturnHome;
 import java.util.List;
 import java.util.Objects;
 
@@ -139,6 +140,19 @@ public final class ProtosInvocation {
             List<?> supplied,
             ProtosActivation caller,
             ProtosTask task) {
+        executeInTaskForRuntime(receiver, supplied, caller, task, null);
+    }
+
+    /**
+     * The same entry when {@code task} itself owns {@code returnHome}: a return that targets the
+     * home completes the Task with its value. A null home is one the Task does not own.
+     */
+    public static void executeInTaskForRuntime(
+            Object receiver,
+            List<?> supplied,
+            ProtosActivation caller,
+            ProtosTask task,
+            ProtosReturnHome returnHome) {
         Objects.requireNonNull(receiver, "receiver");
         Objects.requireNonNull(supplied, "supplied");
         Objects.requireNonNull(caller, "caller");
@@ -151,7 +165,11 @@ public final class ProtosInvocation {
             task.fail(signalled.error(), ProtosDiagnosticTraceCapture.capture(signalled));
             return;
         }
-        ProtosBytecodeTaskExecution.executeRequest(task, request);
+        if (returnHome == null) {
+            ProtosBytecodeTaskExecution.executeRequest(task, request);
+        } else {
+            ProtosBytecodeTaskExecution.executeRequest(task, request, returnHome);
+        }
     }
 
     public static void executeMessageInTaskForRuntime(
