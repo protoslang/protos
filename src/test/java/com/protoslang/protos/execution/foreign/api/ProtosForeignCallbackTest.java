@@ -520,7 +520,11 @@ class ProtosForeignCallbackTest {
             List<ProtosActorBootstrapSuspension.ProbePoint> retained = new ArrayList<>();
             ProtosActorBootstrapSuspension.probeForTesting =
                     (point, future) -> {
-                        if (point == ProtosActorBootstrapSuspension.ProbePoint.BEFORE_RETENTION) {
+                        // The probe is process-wide: ignore Actors of concurrently running tests.
+                        com.protoslang.protos.runtime.ProtosActor own = target.get();
+                        if (point == ProtosActorBootstrapSuspension.ProbePoint.BEFORE_RETENTION
+                                && own != null
+                                && future.domain() == own.executionDomain()) {
                             retained.add(point);
                         }
                     };
@@ -554,45 +558,49 @@ class ProtosForeignCallbackTest {
                 ProtosActorBootstrapSuspension.probeForTesting = null;
             }
 
-            assertEquals(Boolean.TRUE, initialized.get());
             com.protoslang.protos.runtime.ProtosActor actor = target.get();
-            assertEquals(
-                    com.protoslang.protos.runtime.ProtosActor.LifecycleState.READY,
-                    actor.lifecycleState());
-            assertEquals(
-                    "rejected",
-                    ((com.protoslang.protos.runtime.ProtosStringValue)
-                                    actor.currentBehavior()
-                                            .orElseThrow()
-                                            .readLocalSlot("outcome")
-                                            .orElseThrow())
-                            .value());
-            // Foreign call entry, inside the callback, after the foreign call returned.
-            assertEquals(
-                    List.of(
-                            com.protoslang.protos.runtime.ProtosActorExecutionDomain.HostEntryExtent.BOOTSTRAP,
-                            com.protoslang.protos.runtime.ProtosActorExecutionDomain.HostEntryExtent.SYNCHRONOUS,
-                            com.protoslang.protos.runtime.ProtosActorExecutionDomain.HostEntryExtent.BOOTSTRAP),
-                    extents);
-            assertTrue(retained.isEmpty(), "no bootstrap continuation was retained");
-            assertTrue(actor.bootstrapCustodyForRuntime().isEmpty());
-            assertEquals(
-                    com.protoslang.protos.runtime.ProtosActorExecutionDomain.HostEntryExtent.NONE,
-                    actor.executionDomain().hostEntryExtentForRuntime(),
-                    "the bootstrap extent ends with the initialization");
-            assertEquals(1, actor.executionDomain().liveTaskCount(), "only the guest's own Task");
-
-            // I158: this Actor was created directly for the synchronous-bootstrap
-            // regression, bypassing the usual Actor.spawn scheduler attachment.
-            // The deliberately pending .future() Task must acquire a carrier
-            // before Process termination can complete its cooperative cancellation.
-            // Attach only after all bootstrap assertions: earlier execution would
-            // invalidate the pending-Future premise of this test.
-            setup.fixture.bootstrap.process()
-                    .executionHostForRuntime()
-                    .flatMap(host -> host.actorSchedulerForRuntime())
-                    .orElseThrow()
-                    .attach(actor);
+            assertNotNull(actor);
+            try {
+                assertEquals(Boolean.TRUE, initialized.get());
+                assertEquals(
+                        com.protoslang.protos.runtime.ProtosActor.LifecycleState.READY,
+                        actor.lifecycleState());
+                assertEquals(
+                        "rejected",
+                        ((com.protoslang.protos.runtime.ProtosStringValue)
+                                        actor.currentBehavior()
+                                                .orElseThrow()
+                                                .readLocalSlot("outcome")
+                                                .orElseThrow())
+                                .value());
+                // Foreign call entry, inside the callback, after the foreign call returned.
+                assertEquals(
+                        List.of(
+                                com.protoslang.protos.runtime.ProtosActorExecutionDomain.HostEntryExtent.BOOTSTRAP,
+                                com.protoslang.protos.runtime.ProtosActorExecutionDomain.HostEntryExtent.SYNCHRONOUS,
+                                com.protoslang.protos.runtime.ProtosActorExecutionDomain.HostEntryExtent.BOOTSTRAP),
+                        extents);
+                assertTrue(retained.isEmpty(), "no bootstrap continuation was retained");
+                assertTrue(actor.bootstrapCustodyForRuntime().isEmpty());
+                assertEquals(
+                        com.protoslang.protos.runtime.ProtosActorExecutionDomain.HostEntryExtent.NONE,
+                        actor.executionDomain().hostEntryExtentForRuntime(),
+                        "the bootstrap extent ends with the initialization");
+                assertEquals(1, actor.executionDomain().liveTaskCount(), "only the guest's own Task");
+            } finally {
+                // I158: this Actor was created directly for the synchronous-bootstrap
+                // regression, bypassing the usual Actor.spawn scheduler attachment.
+                // The deliberately pending .future() Task must acquire a carrier
+                // before Process termination can complete its cooperative cancellation.
+                // Attach only after all bootstrap assertions: earlier execution would
+                // invalidate the pending-Future premise of this test. Attach also when
+                // one of them fails; otherwise closing the fixture never ends.
+                setup.fixture.bootstrap.process()
+                        .executionHostForRuntime()
+                        .flatMap(host -> host.actorSchedulerForRuntime())
+                        .orElseThrow()
+                        .attach(actor);
+            }
         }
     }
 }
