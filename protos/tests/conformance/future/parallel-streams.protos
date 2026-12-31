@@ -1,0 +1,100 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+// An open text or buffered byte stream is an I/O capability, so it does not
+// cross `parallel` in either direction (PARALLEL_EXECUTION.md §71.13, §71.14).
+
+Assertions: import("std:test/assertions")
+Test: import("std:test/test")
+BufferedReader: import("std:io/buffered_reader").BufferedReader
+BufferedWriter: import("std:io/buffered_writer").BufferedWriter
+
+makeEndpoint: () => {
+    endpoint: {
+        read: (maximum) => { (() => { null }).future() }
+        write: (bytes) => { (() => { null }).future() }
+        flush: () => { (() => { null }).future() }
+        close: () => { (() => { null }).future() }
+    }
+    endpoint
+}
+
+makeStreams: () => {
+    [
+        TextReader(makeEndpoint(), Encoding.UTF8),
+        TextWriter(makeEndpoint(), Encoding.UTF8),
+        BufferedReader(makeEndpoint()),
+        BufferedWriter(makeEndpoint())
+    ]
+}
+
+// The submission itself signals: nothing here waits for the Future.
+rejectsInput: (value) => {
+    Assertions.signals(NonParallelValue, () => { ((x) => { 1 }).parallel(value) })
+}
+
+rejectsResult: (body, factory) => {
+    future: body.parallel(factory, makeEndpoint())
+    Assertions.signals(NonParallelValue, () => { future.value() })
+}
+
+tests: [
+    Test("an open stream is not an input", () => {
+        makeStreams().each((stream) => { rejectsInput(stream) })
+        null
+    }),
+    Test("an open stream is not an input inside another value", () => {
+        makeStreams().each((stream) => {
+            rejectsInput([stream])
+            rejectsInput({ held: stream })
+            rejectsInput(stream {})
+        })
+        null
+    }),
+    Test("an extracted stream operation is not an input", () => {
+        streams: makeStreams()
+        reader: streams[0]
+        writer: streams[1]
+        bufferedReader: streams[2]
+        bufferedWriter: streams[3]
+        operations: [
+            reader.readText, reader.readLine, reader.close,
+            writer.writeText, writer.writeLine, writer.flush, writer.close,
+            bufferedReader.read, bufferedReader.close,
+            bufferedWriter.write, bufferedWriter.flush, bufferedWriter.close
+        ]
+        operations.each((operation) => { rejectsInput(operation) })
+        null
+    }),
+    Test("an open stream is not a result", () => {
+        rejectsResult((factory, endpoint) => { factory(endpoint, Encoding.UTF8) }, TextReader)
+        rejectsResult((factory, endpoint) => { factory(endpoint, Encoding.UTF8) }, TextWriter)
+        rejectsResult((factory, endpoint) => { factory(endpoint) }, BufferedReader)
+        rejectsResult((factory, endpoint) => { factory(endpoint) }, BufferedWriter)
+        null
+    }),
+    Test("a rejected stream stays usable", () => {
+        reader: TextReader(makeEndpoint(), Encoding.UTF8)
+        rejectsInput(reader)
+        Assertions.require(reader.readText().value() === null)
+    }),
+    Test("a computation can use a stream that it creates", () => {
+        future: ((endpoint) => {
+            TextReader(endpoint, Encoding.UTF8).readText().value() === null
+        }).parallel(makeEndpoint())
+        Assertions.require(future.value() == true)
+    })
+]
+tests.freeze()

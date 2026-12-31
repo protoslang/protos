@@ -231,6 +231,18 @@ not cross into P merely because they are reachable from an argument graph.
 Attempting to transfer a value outside the supported P domain fails with the
 standard `NonParallelValue` category.
 
+This includes an open `TextReader`, `TextWriter`, `BufferedReader` or
+`BufferedWriter`, and any object that holds one. Read the data first and pass
+the resulting String or Bytes:
+
+```protos
+text: reader.readText().value()
+work.parallel(text)
+```
+
+A rejected input signals from the `parallel(...)` call itself. A rejected result
+fails the returned Future.
+
 This is an important authority rule:
 
 > P receives only explicitly transferred data that the P contract permits. It

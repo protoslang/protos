@@ -429,6 +429,27 @@ public enum ProtosBuiltinDeclaration {
         return this == EXTERNAL_CALLABLE || this == EXTERNAL_SUSPENSION_CAPABLE_CALLABLE;
     }
 
+    /**
+     * True for the operations of an open text or buffered byte stream. Their bodies hold the live
+     * state of the stream, so they cannot enter or leave an isolated computation.
+     */
+    public boolean isStreamOperation() {
+        return switch (this) {
+            case BUFFERED_BYTE_READER_READ,
+                    BUFFERED_BYTE_WRITER_FLUSH,
+                    STANDARD_BUFFERED_BYTE_IO_PROTOCOL_CLOSE,
+                    STANDARD_BUFFERED_BYTE_IO_PROTOCOL_WRITE,
+                    TEXT_READER_CLOSE,
+                    TEXT_READER_READ_LINE,
+                    TEXT_READER_READ_TEXT,
+                    TEXT_WRITER_CLOSE,
+                    TEXT_WRITER_FLUSH,
+                    TEXT_WRITER_WRITE_LINE,
+                    TEXT_WRITER_WRITE_TEXT -> true;
+            default -> false;
+        };
+    }
+
     static int count() {
         return values().length;
     }

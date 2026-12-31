@@ -56,6 +56,7 @@ future/cancellation-and-terminal-errors.protos	suite-native	-
 future/parallel-cancellation.protos	suite-native	-
 future/parallel-fairness.protos	suite-native	-
 future/parallel-return.protos	suite-native	-
+future/parallel-streams.protos	suite-native	-
 future/construction-and-identity.protos	suite-native	-
 future/suspension-root-activation.protos	suite-native	-
 future/then.protos	suite-native	-

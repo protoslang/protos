@@ -17,6 +17,10 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.60
+
+- `parallel` now rejects an open `TextReader`, `TextWriter`, `BufferedReader` or `BufferedWriter`, an object that holds one, and their extracted operations. It signals `NonParallelValue`, both for an input and for a result. Before, it copied them and the copy failed later with an ordinary `Error`.
+
 ## 0.5.59
 
 - BUG090: Make `^` in a Closure copied by `parallel` complete the computation, as the specification says, instead of returning only from the call of that Closure. In another Task of the computation, and in a Closure that the computation returned, it signals `InvalidReturn`. A Closure called as a method still returns from that call. Add conformance tests, and describe the rule in the guide and the parallel example.
