@@ -667,6 +667,9 @@ public final class ProtosParallelRuntime {
                 tracked.semanticRecords=true;memo.put(v,y);return y;
             }
             if(v instanceof ProtosClosureValue x){
+                // Also rejects the stream object itself, whose slots hold these operations.
+                ProtosBuiltinDeclaration declaration=x.builtinDeclarationOrNullForRuntime();
+                if(declaration!=null&&declaration.isStreamOperation())throw new NonParallel();
                 java.util.function.Supplier<ProtosClosureExecutionPlan> rematerializer=null;
                 if(x.hasSourceDefinitionForRuntime()){
                     /*
