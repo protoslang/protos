@@ -285,7 +285,8 @@ final class ProtosPreparedCodeTest {
             ProtosActivation ordinary = module();
             lower(source, true).getCallTarget().call(ordinary);
             for (String name : List.of("_coreObjectInit", "_coreObjectEquals", "_coreObjectMatch",
-                    "_coreObjectCreateSlot", "_coreObjectUpdateSlot", "ifNull", "ifNotNull")) {
+                    "_coreObjectCreateSlot", "_coreObjectUpdateSlot", "ifNull", "ifNotNull",
+                    "toString")) {
                 ProtosClosureExecutionPlan created =
                         closure(module, name).executionPlan().orElseThrow();
                 ProtosClosureExecutionPlan projected = language().effectiveExecutionPlan(created);

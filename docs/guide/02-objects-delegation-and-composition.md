@@ -549,6 +549,31 @@ They are ordinary messages of `Object`, so an object may override them. See
 [`OBJECT_MODEL.md`](../../spec/semantics/OBJECT_MODEL.md) (D262-A) and the
 [bindings chapter](01-bindings-contexts-and-state.md#runtime-computed-names-use-createslot-and-updateslot).
 
+## Choose the text of an object
+
+`print` sends `toString()` to the value that it receives. An ordinary object
+answers `<object>`. Define `toString` to choose another text:
+
+```protos
+point: {
+    x: 3
+    y: 4
+    toString: () => { "(" + x.toString() + ", " + y.toString() + ")" }
+}
+
+print(point)                     // (3, 4)
+print([point, "a"])              // [(3, 4), "a"]
+```
+
+`toString` is an ordinary slot, so objects that delegate to `point` inherit it.
+It must answer a String. Strings have no implicit conversion, so a number inside
+the text needs its own `toString()`. To add to the inherited text, use
+`super.toString()`.
+
+Keep it simple: it should not change the object or wait for other work, because
+any `print` can run it. The texts of all other values are in
+[the text of a value](05-values-identity-equality-and-collections.md#the-text-of-a-value).
+
 ## A useful mental model
 
 When looking at an ordinary Protos object, keep three ideas separate:
@@ -596,6 +621,8 @@ The corresponding executable tutorial material is:
 - [`../../protos/tutorials/02-objects/02-delegation.protos`](../../protos/tutorials/02-objects/02-delegation.protos)
 - [`../../protos/tutorials/02-objects/03-reflective-slots.protos`](../../protos/tutorials/02-objects/03-reflective-slots.protos)
   (runtime-computed slot names with `createSlot`, `updateSlot` and `slotValue`)
+- [`../../protos/tutorials/02-objects/04-text-of-objects.protos`](../../protos/tutorials/02-objects/04-text-of-objects.protos)
+  (objects that choose their text with `toString`)
 
 The tutorial sources intentionally stay small. This chapter supplies the mental
 model around them; the tutorials remain executable examples of the basic object

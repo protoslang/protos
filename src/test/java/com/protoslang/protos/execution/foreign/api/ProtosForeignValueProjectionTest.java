@@ -71,7 +71,7 @@ class ProtosForeignValueProjectionTest {
     void protosChainWinsThenFaithfulFallbackAdmitsAndInstitutionsCannotBeHijacked()
             throws Exception {
         Fake hostile = new Fake(false);
-        for (String name : List.of("call", "at", "atPut", "each", "==", "hash", "ifNull")) {
+        for (String name : List.of("call", "at", "atPut", "each", "==", "hash", "toString", "ifNull")) {
             hostile.member(name, "foreign " + name);
         }
         hostile.member("child", new Fake(false));
@@ -88,11 +88,17 @@ class ProtosForeignValueProjectionTest {
             assertInstanceOf(ProtosRawForeignValue.class, fixture.eval(h + "h.child"));
             assertSame(Boolean.TRUE, fixture.eval(h + "h == h"));
             assertInstanceOf(Long.class, fixture.eval(h + "h.hash()"));
+            assertEquals(
+                    "<foreign>",
+                    ((ProtosStringValue) fixture.eval(h + "h.toString()")).value());
+            assertEquals(
+                    "[<foreign>]",
+                    ((ProtosStringValue) fixture.eval(h + "[h].toString()")).value());
             for (String reserved : List.of("call", "at", "atPut", "each")) {
                 assertMissing(fixture, fixture.failure(h + "h." + reserved));
             }
             assertMissing(fixture, fixture.failure(h + "h.secret"));
-            for (String name : List.of("call", "at", "atPut", "each", "==", "hash", "ifNull", "secret")) {
+            for (String name : List.of("call", "at", "atPut", "each", "==", "hash", "toString", "ifNull", "secret")) {
                 assertEquals(0, provider.count("read:" + name), name);
             }
             assertEquals(1, provider.count("read:child"));

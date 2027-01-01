@@ -37,8 +37,8 @@ import java.util.Set;
  *
  * <p>Lookup order for a raw reference: the projected institutions ({@code call}, {@code at},
  * {@code atPut}, {@code each}) that its classification makes faithful and unambiguous; then the
- * ordinary chain of its delegation parent, the root Object, which supplies {@code ==} and
- * {@code hash} but never {@code Object.call}; then a faithful foreign-member fallback whose result
+ * ordinary chain of its delegation parent, the root Object, which supplies {@code ==},
+ * {@code hash} and {@code toString} but never {@code Object.call}; then a faithful foreign-member fallback whose result
  * is admitted; otherwise the ordinary missing-member failure. A facade is an ordinary object, so
  * its own chain comes first and the projection of its target follows a miss. Institution names are
  * never satisfied by a same-spelling foreign member, and writes are never redirected.
@@ -56,7 +56,7 @@ import java.util.Set;
  */
 final class ProtosForeignProjectedOperations {
     private static final Set<String> INSTITUTIONS =
-            Set.of("call", "at", "atPut", "each", "==", "hash");
+            Set.of("call", "at", "atPut", "each", "==", "hash", "toString");
 
     /**
      * Selection home of projected members. It is not reachable from guest code: native bodies never

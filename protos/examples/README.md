@@ -46,6 +46,7 @@ instead.
 | Delegate behavior | `objects/delegation.protos` |
 | Distinguish structural close/freeze from immutable values and freeze a value's ordinary child | [`objects/structural-state.protos`](objects/structural-state.protos) |
 | Override delegated behavior | `objects/overriding.protos` |
+| Let an object choose the text that `print` writes | [`objects/text-of-objects.protos`](objects/text-of-objects.protos) |
 | Use `this` | `objects/this.protos` |
 | Create a closure | `closures/basic.protos` |
 | Capture local state | `closures/captured-state.protos` |

@@ -17,6 +17,17 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.62
+
+- I282: `Object` has `toString()`, and `print` sends it to every value that is not
+  a String, so an object can choose its text (D333-B). Every other value has one
+  defined text. The output of `print` changes for some values: a Map is
+  `%{"a": 1; "b": 2}`, an IdentityMap is `<identity-map "a": 1>`, a Complex is
+  `0+4i`, a Path is its portable text, Bytes are `<bytes 01 02>`, and Errors,
+  Closures, Futures and capabilities show their family. Collections have no limit
+  of levels. `std:text.numberText` also writes a Complex as `0+4i`. The REPL and
+  the report of uncaught Errors do not change.
+
 ## 0.5.61
 
 - Make two tests of the stalled Case watchdog of the Test Tool independent of the speed of the machine. They used a real threshold of 50 ms and 20 ms, which could pass before the test had recorded all its Cases, and this made continuous integration fail.

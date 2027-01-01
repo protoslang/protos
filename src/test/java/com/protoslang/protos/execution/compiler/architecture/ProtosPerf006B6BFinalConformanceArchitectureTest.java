@@ -128,8 +128,7 @@ final class ProtosPerf006B6BFinalConformanceArchitectureTest {
         String futureProtocol = readMain("execution/protocols/actors/ProtosStandardFutureProtocol.java");
 
         // I267: the write/await extent of CLI print executes as ordinary Protos source; the Java
-        // facility only borrows the stdout TextWriter, supplies literal/numeric parts and installs
-        // the source-backed closure. Backpressure remains on the C-prime Future observation path.
+        // facility only borrows the stdout TextWriter and installs the source-backed closure. Backpressure remains on the C-prime Future observation path.
         String cliPrintSource =
                 Files.readString(Path.of("protos/lib/text/internal/CliPrint.protos"));
         assertTrue(

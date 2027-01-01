@@ -102,6 +102,22 @@ to the required category.
 
 That distinction matters for identity and handler matching.
 
+The text of an Error names its nearest standard category. An Error can replace
+`toString` to say more, like any other object:
+
+```protos
+ConfigurationError: Error {}
+MissingFile: IOError {}
+BadPort: Error { toString: () => { "the port is not valid" } }
+
+print(ConfigurationError())        // <Error>
+print(MissingFile())               // <IOError>
+print(BadPort())                   // the port is not valid
+```
+
+The report of an uncaught Error does not use this text. It has its own, with the
+place of the failure.
+
 ## Standard failure occurrences are fresh objects
 
 When a normative rule says that an operation signals a new failure but does not

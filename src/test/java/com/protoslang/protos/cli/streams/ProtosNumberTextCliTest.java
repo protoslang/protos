@@ -60,9 +60,9 @@ final class ProtosNumberTextCliTest {
                 print(print("raw") === null)
                 print(Error.handle(() => { print() }, error => "arity"))
                 """, """
-                [5.0E-324, -0.0, 1/2, Complex(1, 2.0), [1.0E23], "x", null, true]
-                {5.0E-324: -0.0}
-                IdentityMap{5.0E-324: Complex(1, 2.0)}
+                [5.0E-324, -0.0, 1/2, 1+2.0i, [1.0E23], "x", null, true]
+                %{5.0E-324: -0.0}
+                <identity-map 5.0E-324: 1+2.0i>
                 [<cycle>, 5.0E-324]
                 raw
                 true

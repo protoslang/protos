@@ -30,7 +30,7 @@ for(value in [42, 2 / -4, 1.0, -0.0, 5e-324, 0.001, 1e7,
 // NaN
 // Infinity
 // -Infinity
-// Complex(1/2, -0.0)
+// 1/2-0.0i
 
 print(Text.numberText(1) === Text.numberText(1.0)) // false, even though 1 == 1.0
 print([5e-324, -0.0, 1 / 2])                     // [5.0E-324, -0.0, 1/2]

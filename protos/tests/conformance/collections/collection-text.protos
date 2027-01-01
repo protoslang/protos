@@ -1,0 +1,136 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! The text of an Array, a Map and an IdentityMap
+//! (VALUES_AND_COLLECTIONS.md, "Text of a value: `toString` and `print`").
+Assertions: import("std:test/assertions")
+Test: import("std:test/test")
+
+requireText: (value, expected) => {
+    Assertions.require(value.toString() === expected)
+}
+
+tests: [
+    Test("each collection keeps its order and has its own shape", () => {
+        requireText([], "[]")
+        requireText([1, "a", null, true, 1 / 2], "[1, \"a\", null, true, 1/2]")
+        requireText(%{}, "%{}")
+        requireText(%{"b": 1; "a": 2}, "%{\"b\": 1; \"a\": 2}")
+        keys: IdentityMap()
+        requireText(keys, "<identity-map>")
+        keys["a"] = 1
+        keys["b"] = 2
+        requireText(keys, "<identity-map \"a\": 1, \"b\": 2>")
+        requireText([[], [1, []], %{1: [2]}, keys],
+            "[[], [1, []], %{1: [2]}, <identity-map \"a\": 1, \"b\": 2>]")
+        requireText([{}, () => { 1 }, Error(), Path.relative().child("a")],
+            "[<object>, <closure>, <Error>, a]")
+    }),
+    Test("Strings have quotes and escapes", () => {
+        for(pair in [
+            ["", ""], ["1", "1"], ["\\", "\\\\"], ["\"", "\\\""], ["\n", "\\n"], ["\r", "\\r"],
+            ["\t", "\\t"], ["\u{8}", "\\b"], ["\u{c}", "\\f"],
+            ["\u{0}", "\\u{0}"], ["\u{b}", "\\u{B}"], ["\u{1f}", "\\u{1F}"],
+            ["\u{7f}", "\\u{7F}"], ["\u{80}", "\\u{80}"], ["\u{9f}", "\\u{9F}"],
+            ["\u{2028}", "\\u{2028}"], ["\u{2029}", "\\u{2029}"],
+            [" ~\u{a0}\u{2027}\u{202a}é👨", " ~\u{a0}\u{2027}\u{202a}é👨"],
+            ["'%{}<>", "'%{}<>"], ["a\nb\"c", "a\\nb\\\"c"]
+        ]) {
+            requireText([pair[0]], "[\"" + pair[1] + "\"]")
+        }
+        requireText(%{"a\n": "b\t"}, "%{\"a\\n\": \"b\\t\"}")
+    }),
+    Test("other values choose their text without quotes", () => {
+        calls: 0
+        point: { toString: () => { calls = calls + 1; "a \"point\"\n" } }
+        requireText([point], "[a \"point\"\n]")
+        requireText(%{"k": point}, "%{\"k\": a \"point\"\n}")
+        Assertions.require(calls == 2)
+        for(wrong in [1, null, ["a"], ("a") {}]) {
+            value: wrong
+            Assertions.signals(Error, () => { [{ toString: () => { value } }].toString() })
+        }
+        failure: Error {}
+        caught: Assertions.signals(Error, () => {
+            [1, { toString: () => { failure.signal() } }].toString()
+        })
+        Assertions.require(caught === failure)
+    }),
+    Test("a nested collection that replaces toString is sent the message", () => {
+        named: [1, 2]
+        named.toString: () => { "named" }
+        table: %{1: 2}
+        table.toString: () => { "table" }
+        requireText(named, "named")
+        requireText([named, [named], table], "[named, [named], table]")
+        wrong: [1]
+        wrong.toString: () => { 1 }
+        Assertions.signals(Error, () => { [wrong].toString() })
+        null
+    }),
+    Test("a cycle is marked and a repetition is not", () => {
+        direct: [1, null]
+        direct[1] = direct
+        requireText(direct, "[1, <cycle>]")
+        table: %{}
+        outer: [table]
+        table["outer"] = outer
+        requireText(outer, "[%{\"outer\": <cycle>}]")
+        requireText(table, "%{\"outer\": [<cycle>]}")
+        keys: IdentityMap()
+        keys[keys] = keys
+        requireText(keys, "<identity-map <cycle>: <cycle>>")
+        shared: [1]
+        requireText([shared, shared, [shared]], "[[1], [1], [[1]]]")
+        empty: []
+        requireText([empty, empty], "[[], []]")
+        // The walk marks a collection that it is inside before it asks for its text.
+        direct.toString: () => { "replaced" }
+        requireText([direct], "[replaced]")
+    }),
+    Test("a collection is copied when the walk enters it", () => {
+        values: [null, 2]
+        values[0] = { toString: () => { values[1] = 9; "changed" } }
+        requireText(values, "[changed, 2]")
+        requireText(values[1], "9")
+        late: [1]
+        requireText([{ toString: () => { late[0] = 5; "first" } }, late], "[first, [5]]")
+    }),
+    Test("levels and elements have no limit", () => {
+        nested: []
+        opening: ""
+        closing: ""
+        level: 0
+        while(level < 3000) {
+            nested = [nested]
+            opening = opening + "["
+            closing = closing + "]"
+            level = level + 1
+        }
+        requireText(nested, opening + "[]" + closing)
+
+        table: %{}
+        expected: "%{"
+        index: 0
+        while(index < 1000) {
+            table[index] = index
+            if(index > 0) { expected = expected + "; " }
+            expected = expected + index.toString() + ": " + index.toString()
+            index = index + 1
+        }
+        requireText(table, expected + "}")
+    })
+]
+tests.freeze()

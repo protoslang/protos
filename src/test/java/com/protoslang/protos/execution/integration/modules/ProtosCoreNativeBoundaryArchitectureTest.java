@@ -99,8 +99,9 @@ final class ProtosCoreNativeBoundaryArchitectureTest {
                     Map.entry("execution/protocols/numeric/ProtosStandardNumberOrderingProtocol.java", 1),
                     Map.entry("execution/protocols/numeric/ProtosStandardNumericConversionProtocol.java", 1),
                     // D203/I105: private Object.protos argument-count Error helper;
-                    // D262-A: private createSlot/updateSlot structural primitives.
-                    Map.entry("execution/host/embedding/ProtosCoreBootstrap.java", 3));
+                    // D262-A: private createSlot/updateSlot structural primitives;
+                    // I282: the import facility of the calling Core for Object.toString.
+                    Map.entry("execution/host/embedding/ProtosCoreBootstrap.java", 4));
 
     private static final Map<String, Integer> EXPECTED_NON_CORE_NATIVE_PROVIDERS =
             Map.ofEntries(
@@ -117,6 +118,8 @@ final class ProtosCoreNativeBoundaryArchitectureTest {
                     Map.entry("execution/facilities/ProtosRuntimeMetadataFacility.java", 1),
                     // LIB022-B std:inspect private inspection facility.
                     Map.entry("execution/facilities/ProtosInspectFacility.java", 4),
+                    // I282: the four questions behind the source-backed Object.toString.
+                    Map.entry("execution/facilities/ProtosValueTextFacility.java", 4),
                     // LIB025 std:http/server private asynchronous bridge.
                     Map.entry("execution/facilities/ProtosHttpAsyncFacility.java", 1),
                     // I130-B std:tls/client private backend bridge.
@@ -145,9 +148,6 @@ final class ProtosCoreNativeBoundaryArchitectureTest {
                     // TOOL017: private Test Tool acquisition and source registration.
                     // I202: private interactive Tool interruption observation.
                     Map.entry("cli/ProtosCli.java", 2),
-                    // Private collection snapshots and literal/numeric parts only; number text,
-                    // stdout writing and awaiting remain in the source-backed CLI print closure.
-                    Map.entry("cli/ProtosCliPrintFacility.java", 1),
                     Map.entry("execution/tools/test/catalog/ProtosTestToolFileSelectionFacility.java", 3),
                     Map.entry("execution/tools/test/reporting/ProtosTestToolStalledCaseDiagnosticFacility.java", 1));
 
@@ -225,6 +225,9 @@ final class ProtosCoreNativeBoundaryArchitectureTest {
                                     "execution/facilities/ProtosMathFacility.java")
                             || relative.equals(
                                     "execution/facilities/ProtosRuntimeMetadataFacility.java")
+                            // I282: answers about values; every text is Protos source.
+                            || relative.equals(
+                                    "execution/facilities/ProtosValueTextFacility.java")
                             // LIB022-B std:inspect private facility, not Core behavior.
                             || relative.equals(
                                     "execution/facilities/ProtosInspectFacility.java")
@@ -271,7 +274,7 @@ final class ProtosCoreNativeBoundaryArchitectureTest {
 
         assertEquals(EXPECTED_NATIVE_PROVIDERS, actualCore);
         assertEquals(39, actualCore.size());
-        assertEquals(162, actualCore.values().stream().mapToInt(Integer::intValue).sum());
+        assertEquals(163, actualCore.values().stream().mapToInt(Integer::intValue).sum());
         assertEquals(EXPECTED_NON_CORE_NATIVE_PROVIDERS, actualNonCore);
 
     }
@@ -353,6 +356,7 @@ final class ProtosCoreNativeBoundaryArchitectureTest {
         assertSourceBacked(ProtosObjectValue.rootObject(), "match");
         assertSourceBacked(ProtosObjectValue.rootObject(), "ifNull");
         assertSourceBacked(ProtosObjectValue.rootObject(), "ifNotNull");
+        assertSourceBacked(ProtosObjectValue.rootObject(), "toString");
 
         assertNativeSelectors(
                 "Number",

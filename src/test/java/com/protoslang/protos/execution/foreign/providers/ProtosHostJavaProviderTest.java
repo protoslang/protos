@@ -278,15 +278,14 @@ class ProtosHostJavaProviderTest {
                             "G(\"a\").getClass()",
                             "G(\"a\").hashCode()",
                             "G(\"a\").equals(1)",
-                            "G(\"a\").toString()",
                             "G(\"a\").createNamed(\"x\")",
                             "G(\"a\").wait()",
                             "G.staticEcho.getClass()")) {
                 ProtosObjectValue error = fixture.failure(G + access);
                 assertSame(fixture.standardError("SlotNotFound"), error.parent().orElseThrow(), access);
             }
-            // Only the six receiver constructions of the probes above ran Java code.
-            assertEquals(invocations + 6, ProtosHostJavaFixtureTypes.INVOCATIONS.get());
+            // Only the five receiver constructions of the probes above ran Java code.
+            assertEquals(invocations + 5, ProtosHostJavaFixtureTypes.INVOCATIONS.get());
             // Ordinary assignment never becomes Java mutation: a raw reference gets no slots.
             assertOrdinary(fixture, fixture.failure(G + "g: G(\"a\")\ng.name = \"b\""));
         }
@@ -497,6 +496,22 @@ class ProtosHostJavaProviderTest {
         }
     }
 
+    @Test
+    void toStringUsesTheProtosProjectionWithoutInvokingJava() throws Exception {
+        try (Fixture fixture = new Fixture(
+                new ProtosStandardLibraryModuleResolver(Path.of("protos", "lib")))) {
+            int invocations = ProtosHostJavaFixtureTypes.INVOCATIONS.get();
+            assertEquals(
+                    "<foreign>|[<foreign>]",
+                    text(fixture.eval(G + """
+                            g: G("a")
+                            g.toString() + "|" + [g].toString()
+                            """)));
+            // Only construction invokes Java; both renderings use the Protos projection.
+            assertEquals(invocations + 1, ProtosHostJavaFixtureTypes.INVOCATIONS.get());
+        }
+    }
+
     private static String text(Object value) {
         return assertInstanceOf(ProtosStringValue.class, value).value();
     }
@@ -547,12 +562,12 @@ class ProtosHostJavaProviderTest {
             this(new ProtosModuleRuntimeTest.MemoryResolver());
         }
 
-        Fixture(ProtosModuleRuntimeTest.MemoryResolver resolver) throws Exception {
+        Fixture(ProtosModuleResolver resolver) throws Exception {
             this(resolver, catalogue());
         }
 
         /** A null catalogue opens the ordinary {@link ProtosPolyglotRuntimeHost#open()} host. */
-        Fixture(ProtosModuleRuntimeTest.MemoryResolver resolver, ProtosHostJavaCatalogue catalogue)
+        Fixture(ProtosModuleResolver resolver, ProtosHostJavaCatalogue catalogue)
                 throws Exception {
             prelude =
                     new ProtosCoreBootstrap().bootstrap(Path.of("protos", "lib", "core"), resolver);
