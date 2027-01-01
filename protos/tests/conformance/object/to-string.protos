@@ -1,0 +1,143 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! The standard text of every kind of value, and objects that choose their own
+//! (VALUES_AND_COLLECTIONS.md, "Text of a value: `toString` and `print`").
+Assertions: import("std:test/assertions")
+Test: import("std:test/test")
+Paths: import("std:io/paths")
+LinearAlgebra: import("std:math/linear_algebra")
+
+requireText: (value, expected) => {
+    text: value.toString()
+    Assertions.require(String.recognizes(text))
+    Assertions.require(text === expected)
+}
+
+tests: [
+    Test("values that are only their content show it", () => {
+        for(pair in [
+            [null, "null"], [true, "true"], [false, "false"],
+            ["", ""], ["a \"b\"\n", "a \"b\"\n"],
+            [0, "0"], [-7, "-7"], [-0.0, "-0.0"], [1 / 2, "1/2"], [0.0 / 0.0, "NaN"],
+            [Complex(0, 4), "0+4i"], [Complex(0.0, 4), "0.0+4i"],
+            [Complex(1, -0.0), "1-0.0i"], [Complex(1 / 2, 2 / 3), "1/2+2/3i"],
+            [Complex(0.0, 1.0 / 0.0), "0.0+Infinity*i"],
+            [Complex(0.0, 0.0 / 0.0), "0.0+NaN*i"]
+        ]) {
+            requireText(pair[0], pair[1])
+        }
+        null
+    }),
+    Test("Bytes show their octets", () => {
+        requireText(Encoding.Latin1.encode("\u{1}\u{2}\u{ff}"), "<bytes 01 02 ff>")
+        requireText(Encoding.Latin1.encode(""), "<bytes>")
+    }),
+    Test("Vector and Matrix look like their construction", () => {
+        Vector: LinearAlgebra.Vector
+        Matrix: LinearAlgebra.Matrix
+        requireText(Vector(1, 2), "Vector(1, 2)")
+        requireText(Vector(1 / 2, 0.5), "Vector(1/2, 0.5)")
+        requireText(Matrix(2, 1, 5, 6), "Matrix(2, 1, 5, 6)")
+    }),
+    Test("a Path shows its portable text", () => {
+        requireText(Path.relative(), "")
+        requireText(Path.relative().child("a").child("b"), "a/b")
+        rejected: Path.relative().child("a:b")
+        Assertions.signals(Error, () => { Paths.format(rejected) })
+        requireText(rejected, "<path>")
+    }),
+    Test("values with identity state or authority show only their family", () => {
+        pending: (() => { 1 }).future()
+        requireText(() => { 1 }, "<closure>")
+        requireText(pending, "<future>")
+        pending.value()
+        requireText(pending, "<future>")
+        requireText(Encoding.UTF8, "<encoding>")
+    }),
+    Test("ordinary objects prototypes and delegates are objects", () => {
+        for(value in [{}, { x: 1 }, Object, Number, Integer, Complex, Array, Map, Path,
+            (1) {}, ([1]) {}, (%{}) {}, (Complex(0, 4)) {}, (() => { 1 }) {}]) {
+            requireText(value, "<object>")
+        }
+        null
+    }),
+    Test("an Error shows the nearest standard prototype", () => {
+        for(pair in [
+            [Error, "<Error>"], [SlotNotFound, "<SlotNotFound>"],
+            [InvalidSuper, "<InvalidSuper>"], [InvalidReturn, "<InvalidReturn>"],
+            [Cancelled, "<Cancelled>"], [FutureResolutionCycle, "<FutureResolutionCycle>"],
+            [RequestOutcomeUncertain, "<RequestOutcomeUncertain>"],
+            [NonTransferableValue, "<NonTransferableValue>"],
+            [NonParallelValue, "<NonParallelValue>"], [DeadlineExceeded, "<DeadlineExceeded>"],
+            [ForeignError, "<ForeignError>"], [InvalidPredicateResult, "<InvalidPredicateResult>"],
+            [InvalidComparatorResult, "<InvalidComparatorResult>"],
+            [InvalidComparatorOrder, "<InvalidComparatorOrder>"], [IOError, "<IOError>"],
+            [InvalidIOArgument, "<InvalidIOArgument>"], [IOLifecycleError, "<IOLifecycleError>"],
+            [IOCapacityExhausted, "<IOCapacityExhausted>"], [EncodingError, "<EncodingError>"],
+            [LineTooLong, "<LineTooLong>"]
+        ]) {
+            requireText(pair[0], pair[1])
+            requireText((pair[0]) {}, pair[1])
+        }
+        requireText(Assertions.signals(Error, () => { Object.missing }), "<SlotNotFound>")
+        Program: Error {}
+        requireText(Program, "<Error>")
+        requireText(Program(), "<Error>")
+        Storage: IOError {}
+        Disk: Storage {}
+        requireText(Disk(), "<IOError>")
+    }),
+    Test("the text of an Error sends no message to it", () => {
+        calls: 0
+        hostile: Error {
+            parent: () => { calls = calls + 1; null }
+            hash: () => { calls = calls + 1; 0 }
+        }
+        requireText(hostile, "<Error>")
+        Assertions.require(calls == 0)
+    }),
+    Test("an object chooses its text and others inherit it", () => {
+        point: { x: 3; toString: () => { "x=" + this.x.toString() } }
+        requireText(point, "x=3")
+        derived: point { x: 4 }
+        requireText(derived, "x=4")
+        extended: point { toString: () => { "[" + super.toString() + "]" } }
+        requireText(extended, "[x=3]")
+        plain: { toString: () => { "my " + super.toString() } }
+        requireText(plain, "my <object>")
+    }),
+    Test("toString takes no argument and converts nothing implicitly", () => {
+        Assertions.signals(Error, () => { (1).toString(1) })
+        Assertions.signals(Error, () => { Object.toString(null) })
+        Assertions.signals(Error, () => { "a" + 1 })
+        Assertions.signals(Error, () => { "a" + { toString: () => { "b" } } })
+        Assertions.signals(Error, () => { "a".concat(1) })
+        null
+    }),
+    Test("the text is the same in a Task and in a parallel computation", () => {
+        expected: "[1, \"a\", %{1/2: null}]"
+        value: [1, "a", %{(1 / 2): null}]
+        requireText(value, expected)
+        Assertions.require((() => { value.toString() }).future().value() === expected)
+        Assertions.require(((copy) => { copy.toString() }).parallel(value).value() === expected)
+    }),
+    Test("a toString can wait for a Future", () => {
+        slow: { toString: () => { (() => { "done" }).future().value() } }
+        requireText(slow, "done")
+        requireText([slow, slow], "[done, done]")
+    })
+]
+tests.freeze()

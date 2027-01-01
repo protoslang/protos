@@ -3276,9 +3276,14 @@ specified here.
   then `e` as canonical signed decimal Integer, with no positive plus or leading
   exponent zeros. Prefix a minus exactly for a negative value. No host formatter,
   locale or source spelling defines the result.
-- **Complex:** exactly `"Complex(" + numberText(real) + ", " +
-  numberText(imaginary) + ")"`, with one space after the comma. Preserve each
-  real component's semantic family and sign without coercion or dropping zero.
+- **Complex:** in this order and without spaces: the text of the real
+  component; `"-"` if the imaginary component is negative or `-0.0`, and `"+"`
+  otherwise, including NaN; the text of the magnitude of the imaginary
+  component; `"*"` exactly when that magnitude is `Infinity` or `NaN`; and
+  `"i"`. Thus `Complex(0, 4)` is `"0+4i"`, `Complex(1, -0.0)` is `"1-0.0i"`,
+  `Complex(1 / 2, 2 / 3)` is `"1/2+2/3i"` and `Complex(0.0, 1.0 / 0.0)` is
+  `"0.0+Infinity*i"`. Preserve each real component's semantic family and sign
+  without coercion or dropping zero.
   Components cannot themselves be Complex under the existing numeric model.
   A value already normalized to a real by an exact Integer zero imaginary
   component uses that real's rule.
@@ -3292,21 +3297,108 @@ the same semantic Float. No output parser, source-evaluation round trip or
 serialization protocol is implied; the special spellings are descriptive text,
 not legal Float literals.
 
-When a standalone CLI supplies `print`, its semantic Number payload is exactly
-this text followed by its existing LF. Numeric leaves traversed by its existing
-collection renderer use the same spelling. This neither requires a collection
-display format nor widens the CLI's supported domain. It mandates equivalent
-results, not invocation of guest code or a user-overridable message. String and
-nonnumeric rendering, evaluation, output authority, encoding, write ordering,
-errors, lifecycle and return value are unchanged. REPL, inspection, diagnostic
-and interop policy remain separately owned.
+The standard `toString()` of a Number answers exactly this text ("Text of a
+value: `toString` and `print`").
 
 Existing `decimal` and `integer` domains and errors remain unchanged. No
-implicit text conversion, Float/String constructor conversion, grammar, Core
-message, public coefficient/exponent API, general numeric parser or general
-object display protocol is added. TOML, JSON and Logging retain their own
+implicit text conversion, Float/String constructor conversion, grammar, public
+coefficient/exponent API or general numeric parser is added. TOML, JSON and Logging retain their own
 byte-for-byte formats, including their separate tokens and layouts; private
 digit selection may be shared only while preserving those results.
+
+### Text of a value: `toString` and `print`
+
+#### The message
+
+`Object` supplies `toString()`, an ordinary message without arguments; a
+supplied argument signals an ordinary `Error`. It is standard local behavior of
+canonical `Object`, inherited through ordinary delegation, and any object can
+replace it. The standard behavior answers the default text of its receiver.
+
+The default text recognizes the genuine members of the families below, by the
+trusted semantic domain of each family. An object that only delegates to a
+family is not a member, and neither is the prototype of a family, such as
+`Complex`.
+
+No conversion is implicit. In particular `+` and `concat` still require Strings.
+
+#### Default texts
+
+A value that is only its content shows its content. A value with identity, state
+or authority shows only its family. A text that looks like code uses the syntax
+of Protos; any other text is between `<` and `>`. The notation of numbers is the
+exception. No rule promises that a text can be read back as source.
+
+| Value | Text |
+| --- | --- |
+| `null`, `true`, `false` | `null`, `true`, `false` |
+| String | the String itself |
+| Integer, Float, Fraction, Complex | "Canonical numeric text" |
+| Array | `[1, "a"]`; empty `[]` |
+| Map | `%{"a": 1; "b": 2}`; empty `%{}` |
+| IdentityMap | `<identity-map "a": 1, "b": 2>`; empty `<identity-map>` |
+| Bytes | `<bytes 01 02 ff>`, two lowercase hexadecimal digits for each octet; empty `<bytes>` |
+| Vector | `Vector(1, 2)` |
+| Matrix | `Matrix(2, 1, 5, 6)`: rows, columns and the values by rows |
+| Path | the result of `format` of `std:io/paths`, such as `a/b`; the empty Path gives `""` |
+| Path that `format` rejects | `<path>` |
+| Error | the name of a standard Error prototype, such as `<SlotNotFound>`; see below |
+| Closure, Future | `<closure>`, `<future>` |
+| ActorRef, GroupRef | `<actor-ref>`, `<group-ref>` |
+| Send operation to one Actor, to a Group | `<send-operation>`, `<group-send-operation>` |
+| File, Filesystem | `<file>`, `<filesystem>` |
+| TCP connection, TCP listener | `<tcp-connection>`, `<tcp-listener>` |
+| Process, standard stream, Network | `<process>`, `<process-stream>`, `<network>` |
+| Encoding, Environment | `<encoding>`, `<environment>` |
+| Clock, Entropy, Resolver, external execution | `<clock>`, `<entropy>`, `<resolver>`, `<execution>` |
+| Timing, HostPaths | `<timing>`, `<host-paths>` |
+| Raw foreign value | `<foreign>` |
+| Anything else | `<object>` |
+
+No default text shows the state of a Future, the path of a File, the variables of
+an Environment or any other protected fact.
+
+**Errors.** When the receiver is a standard Error prototype of the table in
+`ERRORS.md`, or delegates to one, the text is the name of the nearest one
+between `<` and `>`. The receiver itself is the first candidate. The prototypes
+are found by identity in the delegation chain, without sending a message. An
+Error of the program that delegates directly to `Error` is `<Error>`.
+
+#### Collections
+
+These rules apply to the contents of an Array, a Map and an IdentityMap.
+
+1. Elements, keys and values are written in the order of the collection.
+2. A genuine String is written between double quotes, with the escapes `\\`,
+   `\"`, `\n`, `\r`, `\t`, `\b` and `\f`. Any other scalar from U+0000 to U+001F
+   or from U+007F to U+009F, and U+2028 and U+2029, is written `\u{HEX}`, in
+   uppercase without leading zeros. Nothing else is escaped.
+3. Any other value is sent `toString()`. The result must be a genuine String;
+   any other result signals an ordinary `Error`. It gets no quotes or escapes.
+4. A nested collection whose `toString` is still the standard one is written by
+   the same walk. If the program replaced it, the message is sent.
+5. A collection that the walk is already inside is written `<cycle>`. The same
+   collection twice, without a cycle, is written twice.
+6. Each collection is copied when the walk enters it. A later change does not
+   affect the text.
+7. There is no limit of levels or of elements.
+8. A `toString` of the program that reaches itself again is an ordinary
+   infinite recursion. Nothing guards against it.
+
+An `Error`, a control transfer or a suspension of a `toString` that the walk
+sends has its ordinary effect.
+
+#### `print`
+
+A standalone CLI supplies `print(value)`. It writes a genuine String as it is.
+To any other value it sends `toString()` exactly once and writes the result,
+which must be a genuine String; any other result signals an ordinary `Error`.
+The text is complete before the write, so a failure of `toString` leaves `print`
+and nothing is written. The line end, the output authority, the encoding, the
+order of the writes and the return value are those that the CLI already has.
+
+The REPL and the report of an uncaught Error do not send `toString`. Their text
+is diagnostic policy of the CLI, and it is not specified here.
 
 ### Exact String semantic value and identity
 
@@ -5204,12 +5296,13 @@ conceptually as:
 3. otherwise the ordinary Protos missing-member failure.
 
 Names that denote Protos institutions — including `call`, `at`, `atPut`,
-`each`, `==`, and `hash` — are never satisfied by a same-spelling foreign member
-through step 2. The foreign member remains reachable only through explicit
+`each`, `==`, `hash`, and `toString` — are never satisfied by a same-spelling
+foreign member through step 2. The foreign member remains reachable only through explicit
 interoperability.
 
 The Protos-facing projection of a raw foreign reference supplies the default
-`==` and `hash` behavior above. It does not supply the default construction of
+`==` and `hash` behavior above, and the standard `toString`, whose text is
+`<foreign>` and runs no foreign code. It does not supply the default construction of
 the standard `Object.call` (`CALLABLES.md`); a `call` member exists only when
 explicitly projected under "Callability and construction" below.
 
@@ -5481,7 +5574,7 @@ member `name` of the underlying foreign target. `name` must be a Protos
 `String`. For this explicit operation only, ordinary Protos slot and projection
 precedence ("Member read") is bypassed, so a foreign member whose name coincides
 with a protected Protos institution — including `call`, `at`, `atPut`, `each`,
-`==`, and `hash` — is reachable: `readMember(target, "call")` requests the
+`==`, `hash`, and `toString` — is reachable: `readMember(target, "call")` requests the
 foreign member `call`, while ordinary `target.call` continues to denote the
 Protos institution. `readMember` does not change the meaning of `target.name`.
 

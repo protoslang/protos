@@ -87,7 +87,6 @@ public final class ProtosCli {
 
     private final ExactPackageMaterializationProviderFactory
             exactPackageMaterializationProviderFactory;
-    private final ProtosValueRenderer renderer = new ProtosValueRenderer();
     private final ProtosDiagnosticInspector diagnosticInspector = new ProtosDiagnosticInspector();
     /**
      * External foreign provider paths the user explicitly authorized for this invocation
@@ -1158,8 +1157,7 @@ public final class ProtosCli {
                         Map.of(),
                         this::openApplicationRuntimeHost,
                         (activation, process) ->
-                                ProtosCliPrintFacility.install(
-                                        activation, process, renderer))) {
+                                ProtosCliPrintFacility.install(activation, process))) {
             // D225-B1: READY is not termination and does not establish HTTP
             // listener readiness. The owning session remains alive.
             service.awaitRootActorTermination();
@@ -1331,8 +1329,7 @@ public final class ProtosCli {
                         applicationClockGrant(),
                         applicationExecutionGrant(), applicationTimingGrant(),
                         filesystemGrant);
-        ProtosCliPrintFacility.install(
-                session.activation(), session.process(), renderer);
+        ProtosCliPrintFacility.install(session.activation(), session.process());
         return session;
     }
 
@@ -3101,8 +3098,7 @@ public final class ProtosCli {
                                 applicationClockGrant(),
                                 applicationExecutionGrant(), applicationTimingGrant(),
                                 filesystemGrant)) {
-            ProtosCliPrintFacility.install(
-                    session.activation(), session.process(), renderer);
+            ProtosCliPrintFacility.install(session.activation(), session.process());
             return evalCanonicalDirectFile(resolver, session, err, interruption);
         } catch (RuntimeException | Error failure) {
             if (interruption != null && interruption.restorationFailed()) {
@@ -3372,7 +3368,7 @@ public final class ProtosCli {
                         applicationClockGrant(),
                         applicationExecutionGrant(), applicationTimingGrant(),
                         filesystemGrant);
-        ProtosCliPrintFacility.install(session.activation(), session.process(), renderer);
+        ProtosCliPrintFacility.install(session.activation(), session.process());
         return session;
     }
 

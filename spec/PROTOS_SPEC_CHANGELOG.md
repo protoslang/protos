@@ -35,6 +35,13 @@ entry text:
 - [0.1.100–0.1.199](changelog/PROTOS_SPEC_CHANGELOG-0.1.100-0.1.199.md)
 - [0.1.041–0.1.099](changelog/PROTOS_SPEC_CHANGELOG-0.1.041-0.1.099.md)
 
+## [0.1.566] - 2027-01-01
+
+### I282 — Text of a value: `toString` and `print` (D333-B)
+
+- `semantics/VALUES_AND_COLLECTIONS.md`: `Object` supplies `toString()`, and the new section "Text of a value: `toString` and `print`" owns the default text of every family, the text of collections and what a standalone CLI's `print` writes. "Canonical numeric text" writes a Complex as `0+4i` instead of `Complex(0, 4)`; text identity is still exactly numeric `===`. `toString` joins the names that a foreign member never satisfies.
+- `io/IO_CORE.md`: the text of values and of `print` is no longer excluded without an owner; it refers to that section. `semantics/ERRORS.md`, `io/FILESYSTEM.md` and the informative abstract runtime refer to it too.
+
 ## [0.1.565] - 2026-12-31
 
 ### BUG092 — Suffix of relative SOURCE specifiers in examples

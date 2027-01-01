@@ -74,8 +74,15 @@ create: (decimal, between, fractions, complexes) => {
             result = decimal(fractions.numerator(value)) + "/" + decimal(fractions.denominator(value))
         }
         if(Complex.recognizes(value)) {
-            result = "Complex(" + render(complexes.real(value)) + ", " +
-                render(complexes.imaginary(value)) + ")"
+            magnitude: render(complexes.imaginary(value))
+            sign: "+"
+            if(magnitude[0] == "-") {
+                sign = "-"
+                magnitude = between(magnitude, 1, magnitude.size())
+            }
+            // `*` separates the words from the unit `i`.
+            if((magnitude == "Infinity") || (magnitude == "NaN")) { magnitude = magnitude + "*" }
+            result = render(complexes.real(value)) + sign + magnitude + "i"
         }
         if(result === null) { Error().signal() }
         result

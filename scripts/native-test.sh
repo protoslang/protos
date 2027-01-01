@@ -318,11 +318,17 @@ print(%{ 5e-324: -0.0 })
 keys: IdentityMap()
 keys[5e-324] = Complex(1, 2.0)
 print(keys)
+print(["a\n\u{1}", null, {}, () => { 1 }, IOError(), Encoding.Latin1.encode("\u{1}\u{ff}")])
+print(Path.relative().child("a").child("b"))
+print([{ toString: () => { "chosen" } }])
 PROTOS
 cat >>"${number_text_expected}" <<'OUTPUT'
-[5.0E-324, -0.0, 1/2, Complex(1, 2.0)]
-{5.0E-324: -0.0}
-IdentityMap{5.0E-324: Complex(1, 2.0)}
+[5.0E-324, -0.0, 1/2, 1+2.0i]
+%{5.0E-324: -0.0}
+<identity-map 5.0E-324: 1+2.0i>
+["a\n\u{1}", null, <object>, <closure>, <IOError>, <bytes 01 ff>]
+a/b
+[chosen]
 OUTPUT
 number_text_status=0
 [[ "${number_text_cases}" -gt 0 ]] || number_text_status=1

@@ -254,6 +254,24 @@ their own contexts and do not automatically receive the caller's local
 `print`. Pass an output callable explicitly when they need it; see
 [the two-file SOURCE example](../06-modules-and-imports.md#passing-cli-output-to-an-imported-source).
 
+`print` writes a String as it is. To any other value it sends `toString()` once
+and writes the result, so an object can
+[choose its text](../02-objects-delegation-and-composition.md#choose-the-text-of-an-object):
+
+```protos
+print("a")                           // a
+print(["a", 1 / 2, null])            // ["a", 1/2, null]
+print(%{"a": 1; "b": 2})             // %{"a": 1; "b": 2}
+print(Complex(0, 4))                 // 0+4i
+print({})                            // <object>
+```
+
+The result of `toString()` must be a String; any other result signals an Error.
+If `toString()` fails, the Error leaves `print` and nothing is written. The
+[text of every kind of value](../05-values-identity-equality-and-collections.md#the-text-of-a-value)
+is part of the language. The REPL and the report of an uncaught Error are
+different: they show more detail for diagnosis, and never call `toString()`.
+
 The interactive REPL supports line editing, history and TAB completion.
 `:help` lists the REPL commands; `:quit`, `:exit` or Ctrl-D exits.
 Ctrl-C cancels the current input.

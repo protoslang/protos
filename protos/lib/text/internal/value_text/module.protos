@@ -1,0 +1,268 @@
+// THE LICENSED WORK IS PROVIDED UNDER THE TERMS OF THE ADAPTIVE PUBLIC LICENSE
+// ("LICENSE") AS FIRST COMPLETED BY: Guillermo Adrián Molina. ANY USE, PUBLIC
+// DISPLAY, PUBLIC PERFORMANCE, REPRODUCTION OR DISTRIBUTION OF, OR PREPARATION OF
+// DERIVATIVE WORKS BASED ON, THE LICENSED WORK CONSTITUTES RECIPIENT'S ACCEPTANCE
+// OF THIS LICENSE AND ITS TERMS, WHETHER OR NOT SUCH RECIPIENT READS THE TERMS OF
+// THE LICENSE. "LICENSED WORK" AND "RECIPIENT" ARE DEFINED IN THE LICENSE. A COPY
+// OF THE LICENSE IS LOCATED IN THE TEXT FILE ENTITLED "LICENSE.TXT" ACCOMPANYING
+// THE CONTENTS OF THIS FILE. IF A COPY OF THE LICENSE DOES NOT ACCOMPANY THIS
+// FILE, A COPY OF THE LICENSE MAY ALSO BE OBTAINED AT THE FOLLOWING WEB SITE:
+// https://github.com/protoslang/protos
+//
+// Software distributed under the License is distributed on an "AS IS" basis,
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
+
+//! Private CLI output factory. The supplied writer owns the existing I/O authority.
+
+//! The text of every value, for the standard `Object.toString()`.
+//!
+//! This is the only place that builds those texts. A text that looks like code
+//! uses the syntax of Protos; any other text goes between `<` and `>`.
+//!
+//! `_valueTextKernel` answers the four questions that Protos code cannot answer
+//! without a message to the value. Another implementation supplies the same four:
+//!
+//! - `family(value)`: the name of the family that `value` is a genuine member of.
+//!   `"number"`, `"string"`, `"boolean"`, `"null"`, `"array"`, `"map"`,
+//!   `"identity-map"`, `"vector"`, `"matrix"`, `"bytes"`, `"path"` and `"object"`
+//!   have their own text below. Any other name is the text between `<` and `>`.
+//! - `contents(value)`: a fresh Array with a copy of a collection. A Map gives
+//!   each key followed by its value; a Matrix gives its rows, its columns and then
+//!   its values by rows; Bytes give Integers.
+//! - `parent(value)`: the object that `value` delegates to, or `null`.
+//! - `hasStandardText(value)`: whether `toString` of `value` is the one of `Object`.
+
+Collector: import("std:collections/collector")
+
+kernel: _valueTextKernel
+context.removeSlot("_valueTextKernel")
+
+// `separators` are used in turn before every item except the first one. A Matrix
+// is never empty, because its rows and columns are items.
+layouts: %{
+    "array": { empty: "[]"; prefix: "["; separators: [", "]; suffix: "]" }
+    "map": { empty: "%{}"; prefix: "%{"; separators: ["; ", ": "]; suffix: "}" }
+    "identity-map": {
+        empty: "<identity-map>"; prefix: "<identity-map "; separators: [", ", ": "]; suffix: ">"
+    }
+    "vector": { empty: "Vector()"; prefix: "Vector("; separators: [", "]; suffix: ")" }
+    "matrix": { prefix: "Matrix("; separators: [", "]; suffix: ")" }
+}
+
+// The names of the standard Error prototypes, found by identity.
+errorNames: IdentityMap()
+errorNames[Error] = "Error"
+errorNames[SlotNotFound] = "SlotNotFound"
+errorNames[InvalidSuper] = "InvalidSuper"
+errorNames[InvalidReturn] = "InvalidReturn"
+errorNames[Cancelled] = "Cancelled"
+errorNames[FutureResolutionCycle] = "FutureResolutionCycle"
+errorNames[RequestOutcomeUncertain] = "RequestOutcomeUncertain"
+errorNames[NonTransferableValue] = "NonTransferableValue"
+errorNames[NonParallelValue] = "NonParallelValue"
+errorNames[DeadlineExceeded] = "DeadlineExceeded"
+errorNames[ForeignError] = "ForeignError"
+errorNames[InvalidPredicateResult] = "InvalidPredicateResult"
+errorNames[InvalidComparatorResult] = "InvalidComparatorResult"
+errorNames[InvalidComparatorOrder] = "InvalidComparatorOrder"
+errorNames[IOError] = "IOError"
+errorNames[InvalidIOArgument] = "InvalidIOArgument"
+errorNames[IOLifecycleError] = "IOLifecycleError"
+errorNames[IOCapacityExhausted] = "IOCapacityExhausted"
+errorNames[EncodingError] = "EncodingError"
+errorNames[LineTooLong] = "LineTooLong"
+
+// `std:text` is loaded only for the first value that needs it.
+loadedText: null
+library: () => {
+    if(loadedText === null) {
+        loadedText = import("std:text")
+    }
+    loadedText
+}
+
+numberText: (value) => {
+    library().numberText(value)
+}
+
+// Answers a nonnegative Integer in base 16, without leading zeros.
+hexadecimal: (value) => {
+    digits: "0123456789ABCDEF"
+    result: digits[value % 16]
+    rest: value.div(16)
+    while(rest > 0) {
+        result = digits[rest % 16] + result
+        rest = rest.div(16)
+    }
+    result
+}
+
+shortEscapes: %{
+    8: "\\b"; 9: "\\t"; 10: "\\n"; 12: "\\f"; 13: "\\r"; 34: "\\\""; 92: "\\\\"
+}
+
+// Answers the escape of a scalar inside double quotes, or null when it has none.
+escapeOf: (scalar) => {
+    result: null
+    if((scalar < 32) || (scalar == 34) || (scalar == 92) ||
+        ((scalar >= 127) && (scalar <= 159)) || (scalar == 8232) || (scalar == 8233)) {
+        if(shortEscapes.containsKey(scalar)) {
+            result = shortEscapes[scalar]
+        } else {
+            result = "\\u{" + hexadecimal(scalar) + "}"
+        }
+    }
+    result
+}
+
+quoted: (value) => {
+    scalars: library().scalars(value)
+    size: scalars.size()
+    pieces: Collector()
+    pieces.add("\"")
+    start: 0
+    index: 0
+    while(index < size) {
+        escape: escapeOf(scalars[index])
+        if(escape !== null) {
+            pieces.add(library().slice(value, start, index))
+            pieces.add(escape)
+            start = index + 1
+        }
+        index = index + 1
+    }
+    pieces.add(library().slice(value, start, size))
+    pieces.add("\"")
+    "".concat(...pieces.toArray())
+}
+
+bytesText: (value) => {
+    digits: "0123456789abcdef"
+    pieces: Collector()
+    pieces.add("<bytes")
+    for(octet in kernel.contents(value)) {
+        pieces.add(" ")
+        pieces.add(digits[octet.div(16)])
+        pieces.add(digits[octet % 16])
+    }
+    pieces.add(">")
+    "".concat(...pieces.toArray())
+}
+
+// Some Paths have no portable text.
+pathText: (value) => {
+    Paths: import("std:io/paths")
+    Error.handle(() => { Paths.format(value) }, (error) => { "<path>" })
+}
+
+// The nearest standard Error prototype names an Error. No message is sent.
+objectText: (value) => {
+    name: "object"
+    found: false
+    current: value
+    while(!found && (current !== null)) {
+        if(errorNames.containsKey(current)) {
+            name = errorNames[current]
+            found = true
+        } else {
+            current = kernel.parent(current)
+        }
+    }
+    "<" + name + ">"
+}
+
+// The text that the program chose for a value inside a collection.
+sentText: (value) => {
+    result: value.toString()
+    String.recognizes(result).ifFalse(() => { Error().signal() })
+    result
+}
+
+// Writes a collection and the collections inside it. The levels are linked
+// objects and not calls, so their number has no limit.
+collectionText: (root, rootFamily) => {
+    pieces: Collector()
+    inside: IdentityMap()
+    level: null
+
+    // Copies `collection` and makes it the current level, unless it is empty.
+    enter: (collection, family) => {
+        layout: layouts[family]
+        contents: kernel.contents(collection)
+        if(contents.size() == 0) {
+            pieces.add(layout.empty)
+        } else {
+            pieces.add(layout.prefix)
+            inside[collection] = true
+            level = {
+                source: collection
+                items: contents
+                position: 0
+                style: layout
+                enclosing: level
+            }
+        }
+        null
+    }
+
+    write: (item) => {
+        family: kernel.family(item)
+        if(family == "string") {
+            pieces.add(quoted(item))
+        } else {
+            if(family == "number") {
+                // The Number prototypes are frozen: a message would give this same text.
+                pieces.add(numberText(item))
+            } else {
+                if(inside.containsKey(item)) {
+                    pieces.add("<cycle>")
+                } else {
+                    if(layouts.containsKey(family) && kernel.hasStandardText(item)) {
+                        enter(item, family)
+                    } else {
+                        pieces.add(sentText(item))
+                    }
+                }
+            }
+        }
+        null
+    }
+
+    enter(root, rootFamily)
+    while(level !== null) {
+        current: level
+        if(current.position == current.items.size()) {
+            pieces.add(current.style.suffix)
+            inside.remove(current.source)
+            level = current.enclosing
+        } else {
+            if(current.position > 0) {
+                separators: current.style.separators
+                pieces.add(separators[current.position % separators.size()])
+            }
+            item: current.items[current.position]
+            current.position = current.position + 1
+            write(item)
+        }
+    }
+    "".concat(...pieces.toArray())
+}
+
+/// Answers the standard text of `value`. It sends `toString()` only to the values
+/// inside an Array, a Map or an IdentityMap.
+this.textOf: (value) => {
+    family: kernel.family(value)
+    if(family == "number") { ^numberText(value) }
+    if(family == "string") { ^value }
+    if(family == "null") { ^"null" }
+    if(family == "boolean") {
+        if(value) { ^"true" }
+        ^"false"
+    }
+    if(layouts.containsKey(family)) { ^collectionText(value, family) }
+    if(family == "bytes") { ^bytesText(value) }
+    if(family == "path") { ^pathText(value) }
+    if(family == "object") { ^objectText(value) }
+    "<" + family + ">"
+}

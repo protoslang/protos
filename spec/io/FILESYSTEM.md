@@ -405,7 +405,10 @@ case-folds, Unicode-normalizes, or otherwise reinterprets a component.
 - `format(path)` answers the portable relative text of `path`: `""` for the
   empty Path, otherwise its components joined by `/`. A component containing
   `/`, `\`, `:`, or NUL is not representable in that text and signals an
-  ordinary `Error`; it is never split, escaped, replaced, or normalized.
+  ordinary `Error`; it is never split, escaped, replaced, or normalized. This
+  text is also the default text of a Path
+  (`../semantics/VALUES_AND_COLLECTIONS.md`, “Text of a value: `toString` and
+  `print`”).
 
 **Portable relative text.** The text `""` denotes `Path.relative()`. Any other
 admitted text is a sequence of one or more components separated by single `/`

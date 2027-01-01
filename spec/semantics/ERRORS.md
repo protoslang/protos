@@ -405,7 +405,8 @@ The standard prototypes required by Core v0.1 are:
 | `LineTooLong` | `IOError` | `../io/TEXT_IO.md` / `../io/IO_CORE.md` |
 
 This table owns the existence and parent relation of those standard Error
-prototype bindings. The referenced domain document owns when the corresponding
+prototype bindings. Their names are also the default text of an Error
+(`VALUES_AND_COLLECTIONS.md`, "Text of a value: `toString` and `print`"). The referenced domain document owns when the corresponding
 category is used and any domain-specific effect, cancellation, commitment, or
 lifecycle consequence. A domain document need not and must not redefine the
 identity/construction rule for standard failure instances.

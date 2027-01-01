@@ -332,8 +332,7 @@ important when choosing values as Map or IdentityMap keys.
 Use `Text.numberText(number)` from `std:text` when a program needs the canonical
 String of an Integer, Float, Fraction or Complex. It preserves `===`, including
 numeric families and signed zeros; `1` becomes `"1"`, `1.0` becomes `"1.0"`,
-and `1 / 2` becomes `"1/2"`. Standalone CLI `print` uses the same numeric
-spelling. See [canonical numeric text](library/text.md#canonical-numeric-text)
+and `1 / 2` becomes `"1/2"`. `print` uses the same numeric spelling. See [canonical numeric text](library/text.md#canonical-numeric-text)
 for notation, special Floats and strict argument rules.
 
 Create a Complex value with the ordinary `Complex(real, imaginary)` factory.
@@ -1515,6 +1514,50 @@ converted, and every scalar step is the ordinary Number arithmetic described
 above. Results are fresh identity-bearing objects. See
 [Vectors and matrices](library/linear-algebra.md) for the full API, Complex
 behavior, and the fixed reduction order.
+
+## The text of a value
+
+Every value answers `toString()` with a String, and `print` sends it. Nothing
+else converts a value to text: `"a" + 1` is still an Error.
+
+```protos
+(1 / 2).toString()                   // "1/2"
+[1, "a", null].toString()            // "[1, \"a\", null]"
+%{"a": 1; "b": 2}.toString()         // "%{\"a\": 1; \"b\": 2}"
+Complex(1, -2).toString()            // "1-2i"
+```
+
+A value that is only its content shows it. A value with identity, state or
+authority shows only what it is, between `<` and `>`:
+
+| Value | Text |
+| --- | --- |
+| Number | the [canonical numeric text](library/text.md#canonical-numeric-text) |
+| Array, Map | `[1, "a"]`, `%{"a": 1; "b": 2}` |
+| IdentityMap | `<identity-map "a": 1, "b": 2>` |
+| Bytes | `<bytes 01 02 ff>` |
+| Vector, Matrix | `Vector(1, 2)`, `Matrix(2, 1, 5, 6)` with rows and columns first |
+| Path | `a/b`; `<path>` when it has no portable text |
+| Error | the nearest standard Error, such as `<SlotNotFound>` |
+| Closure, Future, ActorRef | `<closure>`, `<future>`, `<actor-ref>` |
+| Files, streams, Network, Clock and other capabilities | their family, such as `<file>` |
+| Foreign value | `<foreign>` |
+| Any other object | `<object>` |
+
+Inside an Array, a Map or an IdentityMap:
+
+- Strings have quotes and escapes, so `["1", 1]` shows which one is the String.
+- Every other value receives `toString()`, so an object that
+  [chooses its text](02-objects-delegation-and-composition.md#choose-the-text-of-an-object)
+  also shows it there.
+- A collection that contains itself shows `<cycle>` at that point.
+- There is no limit of levels or elements, so the text of a large collection is
+  large.
+
+The text is for people. It is not a format to read back; use
+[JSON](library/json.md) or [TOML](library/toml.md) for data. The
+[complete table](../../spec/semantics/VALUES_AND_COLLECTIONS.md#text-of-a-value-tostring-and-print)
+is in the specification.
 
 ## Equality choice propagates into collection choice
 

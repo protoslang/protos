@@ -231,28 +231,28 @@ final class ProtosCliTest {
         assertPrints(
                 "1/123456789012345678901234567890", "1 / 123456789012345678901234567890");
 
-        assertPrints("Complex(3, 4)", "Complex(3, 4)");
-        assertPrints("Complex(-1/2, 2/3)", "Complex(-1 / 2, 2 / 3)");
-        assertPrints("Complex(0.5, -0.0)", "Complex(0.5, -0.0)");
-        assertPrints("Complex(-0.0, 0.0)", "Complex(-0.0, 0.0)");
-        assertPrints("Complex(NaN, Infinity)", "Complex(0.0 / 0.0, 1.0 / 0.0)");
-        assertPrints("Complex(-Infinity, 1)", "Complex(-1.0 / 0.0, 1)");
+        assertPrints("3+4i", "Complex(3, 4)");
+        assertPrints("-1/2+2/3i", "Complex(-1 / 2, 2 / 3)");
+        assertPrints("0.5-0.0i", "Complex(0.5, -0.0)");
+        assertPrints("-0.0+0.0i", "Complex(-0.0, 0.0)");
+        assertPrints("NaN+Infinity*i", "Complex(0.0 / 0.0, 1.0 / 0.0)");
+        assertPrints("-Infinity+1i", "Complex(-1.0 / 0.0, 1)");
     }
 
     @Test
     void printShowsFractionsAndComplexNumbersInsideCollections() {
-        assertPrints("[1/2, 0.5, Complex(3, 4)]", "[1 / 2, 0.5, Complex(3, 4)]");
-        assertPrints("{1/2: Complex(0, 1)}", "%{(1 / 2): Complex(0, 1)}");
+        assertPrints("[1/2, 0.5, 3+4i]", "[1 / 2, 0.5, Complex(3, 4)]");
+        assertPrints("%{1/2: 0+1i}", "%{(1 / 2): Complex(0, 1)}");
 
         R identityMap =
                 run("-e", "m: IdentityMap(); m[1 / 2] = Complex(0, 1); print(m)");
         assertEquals(0, identityMap.c, identityMap.e);
-        assertEquals("IdentityMap{1/2: Complex(0, 1)}\n", identityMap.o);
+        assertEquals("<identity-map 1/2: 0+1i>\n", identityMap.o);
 
         // The same Fraction twice is not a cycle.
         R repeated = run("-e", "half: 1 / 2; print([half, half, Complex(half, half)])");
         assertEquals(0, repeated.c, repeated.e);
-        assertEquals("[1/2, 1/2, Complex(1/2, 1/2)]\n", repeated.o);
+        assertEquals("[1/2, 1/2, 1/2+1/2i]\n", repeated.o);
     }
 
     @Test

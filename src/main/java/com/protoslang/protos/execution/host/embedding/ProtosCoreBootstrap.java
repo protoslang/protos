@@ -845,6 +845,12 @@ public final class ProtosCoreBootstrap {
                                 ProtosStandardStringProtocol::createRangeFacility,
                                 "_textFractionKernel", () -> fractionKernel,
                                 "_textComplexKernel", () -> complexKernel)),
+                // The questions about a value behind the standard Object.toString.
+                Map.entry(
+                        ProtosValueTextFacility.MODULE_KEY,
+                        Map.of(
+                                ProtosValueTextFacility.BOOTSTRAP_SLOT,
+                                ProtosValueTextFacility::createFacility)),
                 // LIB022-B: std:inspect; its import is additionally guarded by protos.Inspect.
                 Map.entry(
                         ProtosInspectFacility.MODULE_KEY,
@@ -1108,7 +1114,8 @@ public final class ProtosCoreBootstrap {
                         "==",
                         "match",
                         "createSlot",
-                        "updateSlot");
+                        "updateSlot",
+                        "toString");
         if (!object.localSlotsSnapshot().keySet().containsAll(expected)) {
             throw new IllegalStateException(
                     "standard Object root publication surface is incomplete");
@@ -1122,11 +1129,13 @@ public final class ProtosCoreBootstrap {
         validateExistingSourceBackedClosure(object, "match");
         validateExistingSourceBackedClosure(object, "createSlot");
         validateExistingSourceBackedClosure(object, "updateSlot");
+        validateExistingSourceBackedClosure(object, "toString");
     }
 
     /** The source-backed standard Object behaviors, all detached at publication. */
     private static final List<String> SOURCE_BACKED_ROOT_SELECTORS =
-            List.of("init", "==", "match", "ifNull", "ifNotNull", "createSlot", "updateSlot");
+            List.of("init", "==", "match", "ifNull", "ifNotNull", "createSlot", "updateSlot",
+                    "toString");
 
     private static void validatePublishedSourceBackedClosure(
             ProtosObjectValue object, String selector) {
@@ -1333,6 +1342,7 @@ public final class ProtosCoreBootstrap {
     private static final String OBJECT_ARGUMENT_COUNT_ERROR = "_coreArgumentCountError";
     private static final String OBJECT_CREATE_LOCAL_SLOT_PRIMITIVE = "_coreCreateLocalSlot";
     private static final String OBJECT_UPDATE_LOCAL_SLOT_PRIMITIVE = "_coreUpdateLocalSlot";
+    private static final String OBJECT_IMPORT_PRIMITIVE = "_coreImport";
 
     private void installSourceBackedObjectBehavior(Path coreDirectory)
             throws IOException {
@@ -1371,6 +1381,17 @@ public final class ProtosCoreBootstrap {
                 ProtosClosureValue.nativeClosure(
                         ProtosBuiltinDeclaration.CORE_BOOTSTRAP_OBJECT_UPDATE_LOCAL_SLOT_PRIMITIVE,
                         ProtosStandardObjectProtocol::updateLocalSlot));
+        /*
+         * The one Object is older than every Core, so its source cannot name the
+         * import facility. This helper answers the one of the calling Core.
+         */
+        sourceContext.createLocalSlot(
+                OBJECT_IMPORT_PRIMITIVE,
+                ProtosClosureValue.nativeClosure(
+                        ProtosBuiltinDeclaration.CORE_BOOTSTRAP_OBJECT_IMPORT_PRIMITIVE,
+                        (activation, arguments) ->
+                                activation.prelude().orElseThrow()
+                                        .bindings().readLocalSlot("import").orElseThrow()));
 
         sourceLoader
                 .load(coreDirectory.resolve("Object.protos"))
@@ -1390,6 +1411,8 @@ public final class ProtosCoreBootstrap {
                 requireSourceBackedClosure(sourceContext, "_coreObjectCreateSlot");
         ProtosClosureValue updateSlot =
                 requireSourceBackedClosure(sourceContext, "_coreObjectUpdateSlot");
+        ProtosClosureValue toString =
+                requireSourceBackedClosure(sourceContext, "toString");
 
         sourceContext.removeLocalSlot("_coreObjectInit");
         sourceContext.removeLocalSlot("_coreObjectEquals");
@@ -1398,11 +1421,13 @@ public final class ProtosCoreBootstrap {
         sourceContext.removeLocalSlot("ifNotNull");
         sourceContext.removeLocalSlot("_coreObjectCreateSlot");
         sourceContext.removeLocalSlot("_coreObjectUpdateSlot");
+        sourceContext.removeLocalSlot("toString");
         if (!sourceContext.localSlotsSnapshot().keySet().equals(
                 java.util.Set.of(
                         OBJECT_ARGUMENT_COUNT_ERROR,
                         OBJECT_CREATE_LOCAL_SLOT_PRIMITIVE,
-                        OBJECT_UPDATE_LOCAL_SLOT_PRIMITIVE))) {
+                        OBJECT_UPDATE_LOCAL_SLOT_PRIMITIVE,
+                        OBJECT_IMPORT_PRIMITIVE))) {
             throw new IllegalStateException(
                     "Core object source left unexpected bootstrap bindings");
         }
@@ -1417,6 +1442,7 @@ public final class ProtosCoreBootstrap {
             validateExistingSourceBackedClosure(object, "ifNotNull");
             validateExistingSourceBackedClosure(object, "createSlot");
             validateExistingSourceBackedClosure(object, "updateSlot");
+            validateExistingSourceBackedClosure(object, "toString");
             if (!object.hasLocalSlot("init")) {
                 object.createLocalSlot("init", init);
             }
@@ -1437,6 +1463,9 @@ public final class ProtosCoreBootstrap {
             }
             if (!object.hasLocalSlot("updateSlot")) {
                 object.createLocalSlot("updateSlot", updateSlot);
+            }
+            if (!object.hasLocalSlot("toString")) {
+                object.createLocalSlot("toString", toString);
             }
         }
     }

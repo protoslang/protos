@@ -132,7 +132,8 @@ class ProtosForeignInteropTest {
     void readMemberBypassesOrdinaryPrecedenceAndFidelityOnlyForTheExplicitRead()
             throws Exception {
         Fake hostile = new Fake(false, Capability.MEMBER_READ);
-        List<String> institutions = List.of("call", "at", "atPut", "each", "==", "hash");
+        List<String> institutions =
+                List.of("call", "at", "atPut", "each", "==", "hash", "toString");
         for (String name : institutions) {
             hostile.member(name, "foreign " + name);
         }

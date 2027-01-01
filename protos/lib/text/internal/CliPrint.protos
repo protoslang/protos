@@ -15,20 +15,16 @@
 
 //! Private CLI output factory. The supplied writer owns the existing I/O authority.
 
-create: (partsOf, writer) => {
+create: (writer) => {
     (...args) => {
-        // The host traversal supplies fresh parts: literal Strings or genuine
-        // Numbers. It applies the existing collection depth and cycle policy.
-        parts: partsOf(...args)
-        index: 0
-        while(index < parts.size()) {
-            if(!String.recognizes(parts[index])) {
-                Text: import("std:text")
-                parts[index] = Text.numberText(parts[index])
-            }
-            index = index + 1
+        (args.size() == 1).ifFalse(() => { Error().signal() })
+        text: args[0]
+        if(!String.recognizes(text)) {
+            text = text.toString()
+            String.recognizes(text).ifFalse(() => { Error().signal() })
         }
-        writer.writeLine("".concat(...parts)).value()
+        // The text is complete here, so a failure above writes nothing.
+        writer.writeLine(text).value()
         null
     }
 }

@@ -31,6 +31,7 @@ collections/array-construction-syntax.protos	suite-native	-
 collections/array-indexed-read-and-size.protos	suite-native	-
 collections/array-indexed-update.protos	suite-native	-
 collections/array-iteration.protos	suite-native	-
+collections/collection-text.protos	suite-native	-
 collections/factory-receivers.protos	suite-native	-
 collections/string-iteration.protos	suite-native	-
 collections/identity-map-core.protos	suite-native	-
@@ -198,6 +199,7 @@ call/polymorphic-call-rejection.protos	suite-native	-
 object/frozen-standard-roots.protos	suite-native	-
 object/local-slot-mutation.protos	suite-native	-
 object/composition.protos	suite-native	-
+object/to-string.protos	suite-native	-
 object/construction-body-control.protos	suite-native	-
 library/text/TextTest.protos	suite-native	-
 library/text/NumberTextTest.protos	suite-native	-

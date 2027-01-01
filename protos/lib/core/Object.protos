@@ -67,3 +67,11 @@ ifNotNull: (...args) => {
     block: args[0]
     if(this === null) { null } else { block(this) }
 }
+
+/// Answers the text of the receiver. An object chooses its own text when it
+/// replaces this message. `print` sends it, and no other conversion is implicit.
+toString: (...args) => {
+    (args.size() == 0).ifFalse(() => { _coreArgumentCountError() })
+    load: _coreImport()
+    load("std:text/internal/value_text").textOf(this)
+}

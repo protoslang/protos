@@ -392,12 +392,14 @@ class ProtosCoreBootstrapTest {
                 assertSourceBackedObjectClosure(object, "createSlot");
         ProtosClosureValue updateSlot =
                 assertSourceBackedObjectClosure(object, "updateSlot");
+        ProtosClosureValue toString =
+                assertSourceBackedObjectClosure(object, "toString");
         assertTrue(createSlot.isPublishedWithoutPhysicalPlanForRuntime());
         assertTrue(updateSlot.isPublishedWithoutPhysicalPlanForRuntime());
 
         assertFalse(object.hasLocalSlot("!="));
         for (String primitive : java.util.List.of(
-                "_coreCreateLocalSlot", "_coreUpdateLocalSlot")) {
+                "_coreCreateLocalSlot", "_coreImport", "_coreUpdateLocalSlot")) {
             assertFalse(object.hasLocalSlot(primitive), primitive);
             assertFalse(prelude.bindings().hasLocalSlot(primitive), primitive);
         }
@@ -408,7 +410,7 @@ class ProtosCoreBootstrapTest {
         java.util.Set<ProtosObjectValue> definitionContexts =
                 java.util.Collections.newSetFromMap(new IdentityHashMap<>());
         for (ProtosClosureValue behavior : java.util.List.of(
-                init, equals, match, ifNull, ifNotNull, createSlot, updateSlot)) {
+                init, equals, match, ifNull, ifNotNull, createSlot, updateSlot, toString)) {
             assertTrue(behavior.capturedLexicalContexts().size() <= 1);
             definitionContexts.addAll(behavior.capturedLexicalContexts());
         }
@@ -418,7 +420,7 @@ class ProtosCoreBootstrapTest {
             for (String helper : java.util.List.of(
                     "_coreObjectInit", "_coreObjectEquals", "_coreObjectMatch",
                     "_coreObjectNotEquals", "ifNull", "ifNotNull",
-                    "_coreObjectCreateSlot", "_coreObjectUpdateSlot")) {
+                    "_coreObjectCreateSlot", "_coreObjectUpdateSlot", "toString")) {
                 assertFalse(sourceContext.hasLocalSlot(helper), helper);
             }
         }
@@ -432,11 +434,13 @@ class ProtosCoreBootstrapTest {
                     Set.of(
                             "_coreArgumentCountError",
                             "_coreCreateLocalSlot",
+                            "_coreImport",
                             "_coreUpdateLocalSlot"),
                     sourceContext.localSlotsSnapshot().keySet());
             for (String primitive : java.util.List.of(
                     "_coreArgumentCountError",
                     "_coreCreateLocalSlot",
+                    "_coreImport",
                     "_coreUpdateLocalSlot")) {
                 ProtosClosureValue nativePrimitive =
                         assertInstanceOf(

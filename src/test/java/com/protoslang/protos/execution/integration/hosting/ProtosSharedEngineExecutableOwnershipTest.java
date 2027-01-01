@@ -70,7 +70,8 @@ final class ProtosSharedEngineExecutableOwnershipTest {
     private static final String CORE = Path.of("protos", "lib", "core").toAbsolutePath().toString();
 
     private static final List<String> PUBLISHED_SOURCE_SELECTORS =
-            List.of("init", "==", "match", "ifNull", "ifNotNull", "createSlot", "updateSlot");
+            List.of("init", "==", "match", "ifNull", "ifNotNull", "createSlot", "updateSlot",
+                    "toString");
 
     /** Module globals read and written by a shared Closure root, plus primitive control. */
     private static final String PROGRAM =

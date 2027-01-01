@@ -18,6 +18,7 @@
 echo: () => {
     {
         echo: (value) => { value }
+        text: (value) => { value.toString() }
         readValue: (box) => { box.value }
         current: () => { Actor.current() }
         currentStable: () => { Actor.current() === Actor.current() }

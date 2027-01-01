@@ -102,12 +102,13 @@ Text.numberText(1e7)                   // "1.0E7"
 Text.numberText(0.0 / 0.0)             // "NaN"
 Text.numberText(1.0 / 0.0)             // "Infinity"
 Text.numberText(-1.0 / 0.0)            // "-Infinity"
-Text.numberText(Complex(1 / 2, -0.0))  // "Complex(1/2, -0.0)"
+Text.numberText(Complex(1 / 2, -0.0))  // "1/2-0.0i"
 ```
 
 Integers are unbounded exact decimal; Fractions retain their reduced exact
-numerator and positive denominator. Complex text preserves both real component
-families. Finite Floats select the fewest significant digits that round back to
+numerator and positive denominator. Complex text is the real part, the sign, the
+imaginary part and `i`, as in `0+4i`, and preserves both real component families.
+An imaginary `Infinity` or `NaN` has a `*` before the `i`: `0.0+Infinity*i`. Finite Floats select the fewest significant digits that round back to
 the same binary64 value, then the nearest candidate, then an even last digit on
 a tie. Decimal orders -3 through 6 use fixed notation; all others use uppercase
 `E`, without a positive exponent sign or leading exponent zeros. Every Float
@@ -119,9 +120,9 @@ The special spellings are descriptive text, not Float literals. There is no
 general numeric parser or source-evaluation round-trip guarantee. `integer`
 continues to parse Integer text only; numeric constructors still reject Strings.
 
-Standalone CLI `print` uses the same spelling for Numbers and numeric leaves
-in its existing collections, followed by its usual LF. Inspection and REPL
-presentation remain separately owned. TOML, JSON and Logging retain their own
+`toString()` of a Number, and therefore `print`, give the same text, also inside
+collections. See [the text of every value](../05-values-identity-equality-and-collections.md#the-text-of-a-value).
+The REPL keeps its own presentation, such as `Complex(0, 4)`. TOML, JSON and Logging retain their own
 tokens and layouts. See the [executable example](../../../protos/examples/basics/number-text.protos),
 [portable golden vectors](../../../protos/tests/conformance/library/text/number-text-vectors.tsv)
 and [normative contract](../../../spec/semantics/VALUES_AND_COLLECTIONS.md#canonical-numeric-text).

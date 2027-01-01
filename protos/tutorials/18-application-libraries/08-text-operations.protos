@@ -63,7 +63,7 @@ print(Text.numberText(1e7))                     // 1.0E7
 print(Text.numberText(0.0 / 0.0))               // NaN
 print(Text.numberText(1.0 / 0.0))               // Infinity
 print(Text.numberText(-1.0 / 0.0))              // -Infinity
-print(Text.numberText(Complex(1 / 2, -0.0)))     // Complex(1/2, -0.0)
+print(Text.numberText(Complex(1 / 2, -0.0)))    // 1/2-0.0i
 print(Text.numberText(1) === Text.numberText(1.0)) // false
 // Exactly one genuine Number is required; prototypes and Strings are rejected.
 // integer still parses only optional-minus ASCII Integer digits.

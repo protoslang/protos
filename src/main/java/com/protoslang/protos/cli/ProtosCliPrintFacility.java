@@ -16,56 +16,35 @@
  */
 package com.protoslang.protos.cli;
 
-import com.protoslang.protos.execution.ProtosBuiltinDeclaration;
 import com.protoslang.protos.execution.ProtosInvocation;
 import com.protoslang.protos.execution.ProtosModuleRuntime;
 import com.protoslang.protos.runtime.ProtosActivation;
-import com.protoslang.protos.runtime.ProtosArrayValue;
-import com.protoslang.protos.runtime.ProtosClosureValue;
-import com.protoslang.protos.runtime.ProtosCoreErrors;
 import com.protoslang.protos.runtime.ProtosEncodingValue;
 import com.protoslang.protos.runtime.ProtosProcessRuntime;
 import com.protoslang.protos.runtime.ProtosProcessStandardStreamValue;
-import com.protoslang.protos.runtime.ProtosSignalException;
-import com.protoslang.protos.runtime.ProtosStringValue;
 import com.protoslang.protos.runtime.modules.ProtosModuleKey;
 import java.util.List;
 import java.util.Objects;
 
 /**
  * Installs the source-backed standalone print closure over the Process stdout TextWriter.
- * Collection snapshots and diagnostic display policy stay host-owned; numeric spelling and the
- * write/await extent execute as ordinary Protos through the Bytecode backend.
+ * The text of a value and the write/await extent execute as ordinary Protos through the Bytecode
+ * backend.
  */
 final class ProtosCliPrintFacility {
     private ProtosCliPrintFacility() {}
 
-    static void install(
-            ProtosActivation activation,
-            ProtosProcessRuntime process,
-            ProtosValueRenderer renderer) {
+    static void install(ProtosActivation activation, ProtosProcessRuntime process) {
         Objects.requireNonNull(activation, "activation");
         Objects.requireNonNull(process, "process");
-        Objects.requireNonNull(renderer, "renderer");
         if (activation.context().hasLocalSlot("print")) {
             throw new IllegalStateException("initial CLI context already defines print");
         }
         Object writer = borrowingStdoutWriter(activation, process);
         Object source = ProtosModuleRuntime.loadCanonicalModuleThroughPreludeForRuntime(
                 ProtosModuleKey.source("std:text/internal/CliPrint.protos"), activation);
-        Object parts = ProtosClosureValue.nativeClosure(
-                ProtosBuiltinDeclaration.CLI_PRINT_FACILITY_PARTS,
-                (caller, supplied) -> {
-                    if (supplied.size() != 1) {
-                        throw ordinaryError(caller);
-                    }
-                    Object value = supplied.get(0);
-                    List<?> pieces = value instanceof ProtosStringValue
-                            ? List.of(value) : renderer.parts(value);
-                    return new ProtosArrayValue(caller.prelude().orElseThrow().arrayPrototype(), pieces);
-                });
         Object print = ProtosInvocation.invokeMessage(
-                source, "create", List.of(parts, writer), activation);
+                source, "create", List.of(writer), activation);
         activation.context().createLocalSlot("print", print);
     }
 
@@ -107,9 +86,5 @@ final class ProtosCliPrintFacility {
                                         new IllegalStateException(
                                                 "Core TextWriter binding is missing"));
         return ProtosInvocation.invoke(factory, List.of(stdout, encoding), activation);
-    }
-
-    private static ProtosSignalException ordinaryError(ProtosActivation activation) {
-        return new ProtosSignalException(ProtosCoreErrors.newError(activation));
     }
 }

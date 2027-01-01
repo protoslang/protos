@@ -6,3 +6,4 @@ lifecycle-and-transfer.protos	suite-native	-
 range-identity-and-transfer.protos	suite-native	-
 bytes-transfer.protos	suite-native	-
 observable-transfer.protos	suite-native	-
+value-text.protos	suite-native	-
