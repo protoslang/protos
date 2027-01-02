@@ -22,8 +22,11 @@ separate library. The normative contract is [`spec/semantics/FFI.md`](../../../s
   backend authors, not the recommended application API; see the
   [I144 provider guide](../interop/ffm-provider.md).
 
-On the portable JVM, the provider JAR is trusted executable Java code; in both
-distributions, authorized C is trusted native code running in process. The
+Executables compiled by `protos-llvm` have their own provider for the same
+public `std:ffi` API; they do not use the Java FFM provider.
+
+On the portable JVM, the provider JAR is trusted executable Java code; in all
+three profiles, authorized C is trusted native code running in process. The
 host chooses (on the JVM) whether to load the provider and (everywhere) which
 library it may open. Neither importing `std:ffi` nor constructing descriptors grants that
 authority.
@@ -81,8 +84,8 @@ JAR grants nothing. Each run must explicitly load it with
 
 ## Execution profiles and ABI coverage
 
-Both profiles use the same Protos module and generic provider on Linux x86-64
-LP64. The portable JVM admits valid signatures supported by its native linker.
+The JVM and Native Image profiles use the same Protos module and generic
+provider on Linux x86-64 LP64. The portable JVM admits valid signatures supported by its native linker.
 Native Image admits only exactly registered physical shapes, including aggregate
 structure and padding and, for a variadic declaration, its promoted carriers and
 exact variadic boundary. This is not a library allowlist built into the executable:
@@ -94,6 +97,30 @@ is separate: the portable JVM host supplies the provider JAR; the current Native
 CLI activates its integrated provider through `--allow-library`. An unused alias
 with a nonexistent target can activate that infrastructure without loading a
 library. Activation without host options is host policy, not a `std:ffi` promise.
+
+### Executables compiled by `protos-llvm`
+
+On Linux x86-64 LP64, `protos-llvm` compiles and runs public FFI programs
+with its own provider and `libffi`, without Java or a provider JAR:
+
+```sh
+protos-llvm --allow-library sqlite3=libsqlite3.so.0 app.protos
+```
+
+Repeat `--allow-library alias=target` for each library, before the application
+entry. The syntax and configuration errors are the same as for `protos`.
+The authorization table is fixed when the program is compiled and embedded
+in the executable; its arguments and environment cannot widen it. Libraries
+are still loaded at run time, on their first `ffi:<alias>` import.
+
+This profile admits every valid declaration, including variadic calls and
+structs and unions by value; it does not use Native Image's registered shape
+set. Its provider is available even with an empty table: `FFI.allocate`
+needs no authorized library, while an unauthorized `ffi:<alias>` import
+signals `ForeignError` with `foreignCategory` `unauthorized-library`.
+Only the RootActor has native authority. See the
+[compiler documentation](https://github.com/protoslang/protos-in-protos#the-protos-llvm-command)
+for installation and compilation requirements.
 
 ## Imports and authority
 
@@ -1050,6 +1077,11 @@ code runs, and so do native memory operations such as `FFI.allocate` and
 are synchronous and do not implicitly schedule parallel work.
 
 ## Troubleshooting
+
+Provider JAR loading and Native Image registration below concern the FFM
+profiles. With `protos-llvm`, the provider is always present, all valid
+declarations are admitted, and a missing library authorization is always
+`unauthorized-library`, including with an empty table.
 
 | Symptom | Likely cause |
 |---|---|

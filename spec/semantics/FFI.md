@@ -17,10 +17,12 @@ is an already acquired foreign library facade, not a path, String alias,
 Boolean, null, Integer address, or ordinary object imitating its members.
 A program cannot expand the host's authorization by declaring a descriptor.
 
-Both native execution profiles are trusted in-process execution on Linux
+The three native execution profiles are trusted in-process execution on Linux
 x86-64 LP64: the portable JVM with JDK 25, the supported GraalVM 25.5 toolchain
-and the external generic FFM provider; and the installed Native Image with the
-same generic provider integrated. Native Image admits only exact physical
+and the external generic FFM provider; the installed Native Image with the
+same generic provider integrated; and the executables that `protos-llvm`
+compiles, with their own provider. Only Native Image limits the signatures.
+Native Image admits only exact physical
 signatures registered in that image (see Native Image signature admission).
 It never loads external Java providers. There is no portability promise for
 other ABIs or platforms. Activating the integrated provider without host
@@ -664,6 +666,8 @@ acquired, authorized or loaded C library, and grants no library authority.
 Importing `std:ffi`, declaring layouts and querying them still acquire
 nothing. Whether a Native Image executable activates its integrated provider
 without any host provider option is host policy outside this contract.
+An executable that `protos-llvm` compiles always has its provider, also when
+its table is empty.
 
 A refusal before a native operation is entered, including a non-RootActor
 caller, an unavailable provider, a closed session and every argument
@@ -852,6 +856,8 @@ rejects is refused the same way. Signed and unsigned descriptors of one width
 share a registered shape, as do separately declared layouts of identical
 physical structure. A registered shape grants no library authorization: host
 library authorization remains independently required.
+An executable that `protos-llvm` compiles admits every valid declaration, as
+a JVM does.
 
 ## Explicit native aggregate projection
 

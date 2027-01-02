@@ -962,6 +962,25 @@ CI gate is simply:
 protos lint --fail-on-warning src/main.protos
 ```
 
+## Programs compiled by `protos-llvm`
+
+The separate [`protos-llvm` command](https://github.com/protoslang/protos-in-protos#the-protos-llvm-command)
+compiles a program to native code and runs it. It accepts repeatable
+`--allow-library alias=target` before the application entry, with the same
+syntax and configuration errors as `protos`:
+
+```sh
+protos-llvm --allow-library sqlite3=libsqlite3.so.0 app.protos
+```
+
+The table is fixed at compilation and embedded in the executable. Arguments
+and environment of the executable cannot change it. Libraries load on their
+first import at run time. This profile has its own provider even with no
+authorized libraries, needs no provider JAR, and admits every valid FFI
+declaration, without Native Image signature registration. See the
+[public FFI guide](../library/ffi.md#executables-compiled-by-protos-llvm).
+The commands and distribution comparison below describe `protos`.
+
 ## Native and portable JVM
 
 | | Native Linux x86_64 | Portable JVM |
