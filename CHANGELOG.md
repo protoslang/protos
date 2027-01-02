@@ -17,6 +17,10 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.63
+
+- Clarify external execution admission for empty executable and working-directory Strings and empty or `=`-containing environment names; cover both launch operations and document the existing `InvalidIOArgument` behavior.
+
 ## 0.5.62
 
 - I282: `Object` has `toString()`, and `print` sends it to every value that is not

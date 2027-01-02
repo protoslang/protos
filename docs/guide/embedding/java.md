@@ -501,9 +501,13 @@ the Context's current working directory, captured once when the grant is
 provisioned and applied explicitly to every such launch. Children expose
 `stdin()`, `stdout()`, `stderr()`, `wait()`, `terminate()` and `endGroup()`.
 
+For both operations, an empty executable or working-directory String, or an
+environment name that is empty or contains `=`, returns a failed Future with
+`InvalidIOArgument` before any child or endpoint is created.
+
 `execution.startGroup(...)` takes the same arguments but needs the process
 provider of the Protos host. In an embedding Context it fails with `IOError` and
-starts nothing, also when you install `ProtosPosixProcessHandler` yourself.
+starts nothing for valid arguments, also when you install `ProtosPosixProcessHandler` yourself.
 
 **Custody.** The Process keeps each child until three things are true: the
 native supervisor confirmed that the child was reaped, the release of each of
