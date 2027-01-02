@@ -28,7 +28,3 @@ Thumbs.db
 **/*.zip
 
 tmp/
-
-# IA
-.claude/*
-!.claude/skills
