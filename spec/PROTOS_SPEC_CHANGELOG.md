@@ -35,6 +35,12 @@ entry text:
 - [0.1.100–0.1.199](changelog/PROTOS_SPEC_CHANGELOG-0.1.100-0.1.199.md)
 - [0.1.041–0.1.099](changelog/PROTOS_SPEC_CHANGELOG-0.1.041-0.1.099.md)
 
+## [0.1.567] - 2027-01-02
+
+### I284 — Explicit external execution name validation
+
+- `io/EXTERNAL_PROCESS.md` §3.6 explicitly requires `InvalidIOArgument` for empty executable and working-directory Strings and empty or `=`-containing environment names, preserving the existing pre-launch validation contract.
+
 ## [0.1.566] - 2027-01-01
 
 ### I282 — Text of a value: `toString` and `print` (D333-B)
