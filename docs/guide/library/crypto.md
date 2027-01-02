@@ -75,6 +75,10 @@ for an application secret.
 
 A module's private cryptographic backend is not exported, and no permission
 is gained on import. The module has no Task, Future, clock or I/O activity.
+The backend may be written entirely in Protos, including private SHA-256
+composition, if it preserves the complete
+[HMAC contract](../../../spec/semantics/CRYPTO.md#5-private-replaceable-backend-and-failure-semantics).
+Backend failure signals Error; it never triggers an automatic backend switch.
 Ordinary completed Bytes follow the existing Actor and isolated-parallel
 copying rules; an HMAC call does not carry its provider state across Actors.
 See the [Actors, ActorRefs and groups](../10-actors-actorrefs-and-groups.md) and the normative
@@ -100,7 +104,11 @@ or the [HMAC tutorial](../../../protos/tutorials/12-system-resources/03-hmac-sha
 For password verifiers, use `std:crypto/password`, **not** SHA-256 or HMAC as
 an improvised password hash. Its four operations are `hash`, `hashWithSalt`,
 `verify`, and `needsRehash`; it also exports `PasswordError`. Passwords are
-Strings normalized to NFC before strict UTF-8 encoding. Stored records are
+Strings normalized to NFC before strict UTF-8 encoding. Before normalization,
+the inclusive limit is 131072 UTF-16 code units: a supplementary Unicode scalar
+counts as two units, independently of String storage. After NFC, the inclusive
+limit is 65536 UTF-8 octets. Exceeding either limit fails the operation's Future
+with `PasswordError` kind `invalidArgument`. Stored records are
 versioned `protos-password-v1:nfc:` envelopes with canonical Argon2id PHC
 content. The initial cost is 64 MiB, three iterations, four lanes, a random
 16-byte salt and a 32-byte verifier tag.

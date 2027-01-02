@@ -13,7 +13,7 @@
 // WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
 // the specific language governing rights and limitations under the License.
 
-//! Standard Library HMAC-SHA256 (D244-C, CRYPTO.md).
+//! Standard Library HMAC-SHA256; normative contract: `spec/semantics/CRYPTO.md`.
 //!
 //! Exports exactly digest(key, message) and verify(key, message, tag).
 //! All inputs must be exact standard Bytes, with no String coercion.
@@ -22,6 +22,9 @@
 //! Keys contain 0..4096 octets and messages 0..16777216 octets.
 //! An empty key is algorithmically valid but insecure for authentication.
 //! Verification requires a complete 32-octet tag.
+//! Backend language is private; a Protos backend must preserve the same
+//! actual-octet, snapshot, isolation and comparison contract. A backend failure
+//! signals Error and never switches automatically to another backend.
 
 /// Answers the HMAC-SHA256 of `message` under `key`: `digest(key, message)`. The result
 /// is fresh, independent, open standard Bytes of 32 octets. Both arguments must be

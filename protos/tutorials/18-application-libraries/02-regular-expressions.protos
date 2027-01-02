@@ -51,7 +51,8 @@ fields: Regex.compile("\\s*,\\s*").split("a , b,,c")
 print(fields.size())                                    // 4
 print(fields[2] == "")                                  // true
 
-// Flags: i makes matching case-insensitive.
+// Flag i uses Unicode 17.0.0 simple default case folding, without full/Turkic
+// folding or normalization: for example, it does not expand sharp s to ss.
 print(Regex.compileWithFlags("protos", "i").search("PROTOS rocks") !== null)  // true
 
 // A pattern outside the accepted dialect is rejected at compile time.

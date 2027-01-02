@@ -13,10 +13,11 @@
 // WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
 // the specific language governing rights and limitations under the License.
 
-//! Protos regular expressions (D187): a restricted, portable, predictable
+//! Protos regular expressions; normative contract: `spec/semantics/REGEX.md`.
+//! A restricted, portable, predictable
 //! dialect whose matching unit is the Unicode scalar, with Unicode 17.0.0
-//! properties, simple locale-independent case folding, no implicit
-//! normalization, and no grapheme matching.
+//! properties and simple default locale-independent case folding, without
+//! full or Turkic mappings, implicit normalization, or grapheme matching.
 //!
 //! Accepted syntax: literals; `\t`, `\n`, `\r`, `\f`; `\u{HEX}` scalar escapes
 //! (1 to 6 hexadecimal digits); a backslash before any printable ASCII scalar
@@ -195,8 +196,9 @@ this.compile: (source) => {
 
 Escape: import("./internal/Escape.protos")
 
-/// Answers regex source that matches exactly the scalars of `text` under every
-/// flag combination. Every ASCII syntax character, `#`, `-`, and `&` gains a
+/// Quotes literal pattern text safely under every flag combination; `i` still
+/// applies simple default case folding.
+/// Every ASCII syntax character, `#`, `-`, and `&` gains a
 /// backslash; tab, LF, CR, and FF become `\t`, `\n`, `\r`, and `\f`; space
 /// becomes `\ `; and the remaining Pattern_White_Space scalars become
 /// `\u{HEX}` escapes with uppercase hexadecimal digits. Every other scalar is

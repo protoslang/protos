@@ -13,8 +13,11 @@
 // WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
 // the specific language governing rights and limitations under the License.
 
-// I159 / D244-C: HMAC authenticates raw Bytes using a shared key.
+// HMAC authenticates raw Bytes using a shared key.
 // This lesson uses the PUBLIC RFC 4231 case 2 test key, not a secret.
+// Backend choice is private; every backend preserves the same contract.
+// Verification covers all 32 tag octets without content-dependent early exit;
+// this does not promise constant-time execution for the whole operation.
 //
 // Run:
 // bin/protos protos/tutorials/12-system-resources/03-hmac-sha256.protos

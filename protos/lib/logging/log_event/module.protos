@@ -13,7 +13,8 @@
 // WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
 // the specific language governing rights and limitations under the License.
 
-//! Immutable structured log events. An event is a frozen ordinary object with
+//! Immutable structured log events; normative contract: `spec/semantics/LOGGING.md`.
+//! An event is a frozen ordinary object with
 //! a `level` slot holding a canonical `std:logging/level`, a String `message`,
 //! a frozen standard Map `fields` of structured data, an `error` slot holding
 //! the attached Error or `null`, and a `timestamp` slot holding a
