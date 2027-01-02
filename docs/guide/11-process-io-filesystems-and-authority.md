@@ -402,7 +402,9 @@ child: execution.start("/bin/echo", ["hello", "$HOME"], Map(), null).value()
    default directory.
 
 Invalid arguments fail the returned Future with `InvalidIOArgument` before
-anything is launched; an unresolvable program or a denied launch fails with
+anything is launched. For both `start` and `startGroup`, this includes an empty
+executable or working-directory String, and an environment name that is empty
+or contains `=`. An unresolvable program or a denied launch fails with
 `IOError`. `start` never blocks the calling Actor: its Future resolves to a
 `ChildProcess` once the child exists and is in Process custody.
 

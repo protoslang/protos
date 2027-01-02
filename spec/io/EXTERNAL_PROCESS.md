@@ -188,7 +188,8 @@ caller-supplied `Array` or `Map` does not affect the launch.
 Ordinary semantic invalidity is detected before any attributable launch effect:
 an argument whose type differs from §3.2 (including a non-String `Array`
 element, a non-String `Map` key or value, or a non-String non-`null` working
-directory); a String containing NUL or otherwise not
+directory); an empty `executable` or `workingDirectory` String; an empty
+environment name or one containing `=`; a String containing NUL or otherwise not
 losslessly representable natively; a relative executable spelling containing a
 separator; duplicate environment names under native equivalence; or an invalid
 native option value. A successfully dispatched `start` then returns a fresh

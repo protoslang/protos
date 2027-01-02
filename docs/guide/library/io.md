@@ -530,6 +530,11 @@ Commands.environment(environment)
 
 Every argument is required except `input`; there are no overloads.
 
+`command` checks types and copies the data; native admission happens when the
+command is launched. An empty executable or working-directory String, or an
+environment name that is empty or contains `=`, fails that launch with
+`InvalidIOArgument`. See [external execution](../11-process-io-filesystems-and-authority.md#external-os-execution-is-a-separate-authority).
+
 ### The short form: one program and its output
 
 ```protos
