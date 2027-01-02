@@ -35,6 +35,15 @@ entry text:
 - [0.1.100–0.1.199](changelog/PROTOS_SPEC_CHANGELOG-0.1.100-0.1.199.md)
 - [0.1.041–0.1.099](changelog/PROTOS_SPEC_CHANGELOG-0.1.041-0.1.099.md)
 
+## [0.1.569] - 2027-01-02
+
+### I285 — Foreign libraries in executables compiled by `protos-llvm`
+
+- `semantics/FFI.md` includes the third native execution profile, its always
+  available provider and admission of every valid declaration.
+- `io/PROCESS_IO.md` specifies `--allow-library` for `protos-llvm` and its
+  compile-time authorization table, fixed for the resulting executable.
+
 ## [0.1.568] - 2027-01-02
 
 ### I286 — Portable library contract reconciliation
