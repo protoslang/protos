@@ -17,6 +17,13 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.64
+
+- Clarify portable password preprocessing limits and permit conforming private
+  HMAC backends written in Protos without automatic fallback on failure.
+- Publish normative structured logging and portable regex contracts, and align
+  guides, public API documentation, tutorials and the password example.
+
 ## 0.5.63
 
 - Clarify external execution admission for empty executable and working-directory Strings and empty or `=`-containing environment names; cover both launch operations and document the existing `InvalidIOArgument` behavior.

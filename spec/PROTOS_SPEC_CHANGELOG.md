@@ -35,6 +35,23 @@ entry text:
 - [0.1.100–0.1.199](changelog/PROTOS_SPEC_CHANGELOG-0.1.100-0.1.199.md)
 - [0.1.041–0.1.099](changelog/PROTOS_SPEC_CHANGELOG-0.1.041-0.1.099.md)
 
+## [0.1.568] - 2027-01-02
+
+### I286 — Portable library contract reconciliation
+
+- `semantics/PASSWORD.md`: fix the inclusive pre-NFC limit at 131072 UTF-16
+  code units independently of String representation, preserving the post-NFC
+  UTF-8 limit and failed-Future error channel.
+- `semantics/CRYPTO.md`: permit private HMAC computation entirely in Protos
+  while preserving all public invariants and forbidding automatic backend
+  switching on failure.
+- `semantics/LOGGING.md`: own the existing logging modules, exact frozen
+  event-family recognition, field snapshots, time sources, sinks and formatters.
+- `semantics/REGEX.md`: own the existing portable scalar dialect, Unicode
+  17.0.0 simple default folding without full/Turkic mappings or normalization,
+  captures, traversal, replacement and complexity guarantees.
+- `PROTOS_LANGUAGE_SPEC.md`: link the logging and regex normative owners.
+
 ## [0.1.567] - 2027-01-02
 
 ### I284 — Explicit external execution name validation
