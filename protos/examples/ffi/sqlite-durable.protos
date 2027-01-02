@@ -14,7 +14,9 @@
 // the specific language governing rights and limitations under the License.
 
 // Supply one database filename; this example owns/replaces only durable_demo.
-// Requires the portable JVM FFM provider and explicit sqlite3 authorization.
+// Requires explicit sqlite3 authorization; the portable JVM also needs its
+// FFM provider. With protos-llvm, pass --allow-library sqlite3=libsqlite3.so.0
+// before this file and the database filename after it; no provider JAR is used.
 Assertions: import("std:test/assertions")
 SQLite: import("std:sqlite")
 args: process.args()

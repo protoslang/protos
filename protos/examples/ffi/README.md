@@ -52,7 +52,7 @@ must be authorized separately with
 `--allow-library sqlite3=libsqlite3.so.0`. No native library is authorized by
 default, and the library authorization grants no Protos capability.
 
-## Requirements
+## Requirements for the JVM and Native Image FFM profiles
 
 - Linux x86-64 (LP64);
 - either the portable JVM distribution with JDK 25 and the external provider
@@ -103,6 +103,28 @@ bin/protos --foreign-provider-path target/ffm-provider/protos-ffm-provider.jar -
 bin/protos --foreign-provider-path target/ffm-provider/protos-ffm-provider.jar --allow-library sqlite3=libsqlite3.so.0 \
     protos/examples/ffi/sqlite-memory-query.protos
 ```
+
+## Run with `protos-llvm`
+
+Public `std:ffi` and `std:sqlite` examples also run with `protos-llvm` on
+Linux x86-64 LP64, without Java or a provider JAR:
+
+```sh
+protos-llvm --allow-library sqlite3=libsqlite3.so.0 \
+    protos/examples/ffi/sqlite-version-public.protos
+protos-llvm --allow-library libc=libc.so.6 \
+    protos/examples/ffi/function-pointers-public.protos
+```
+
+Use the same library assignments before the entry for the other public
+examples, and keep application arguments after the filename. The table is
+fixed at compilation and cannot be changed by the executable's arguments or
+environment. Libraries load at run time. Every valid declaration is admitted;
+Native Image's finite registered signature set does not apply. With no
+authorized alias, import signals `ForeignError` (`unauthorized-library`);
+the provider still exists and native allocation needs no library.
+The low-level examples above teach private FFM backend operations; use the
+public API for this profile. See the [public FFI guide](../../../docs/guide/library/ffi.md#executables-compiled-by-protos-llvm).
 
 ## Run on the installed Native executable
 

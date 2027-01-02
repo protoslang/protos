@@ -22,6 +22,9 @@
 //! extent and are never converted to or from Integer addresses.
 //! Native regions (allocate, slice, view) are bounded typed native memory of
 //! the RootActor's provider session; allocation acquires no C library.
+//! Executables compiled by protos-llvm always have their native provider,
+//! even with no authorized libraries, and admit every valid declaration.
+//! Native Image instead requires each physical signature to be registered.
 //! Struct and union layouts pass and return by value: an argument is a live
 //! region of the exact layout, copied for the call; a result, or an out of
 //! that layout, is a fresh independently owned allocation root.

@@ -67,6 +67,22 @@ protos --allow-library sqlite3=libsqlite3.so.0 \
     /tmp/protos-sqlite-tutorial.db
 ```
 
+### Executables compiled by `protos-llvm`
+
+On Linux x86-64 LP64, compile and run the same public example without Java
+or a provider JAR:
+
+```sh
+protos-llvm --allow-library sqlite3=libsqlite3.so.0 \
+    protos/examples/ffi/sqlite-library.protos
+```
+
+SQLite is still supplied by the operating system and loaded at run time.
+The authorization table is fixed at compilation; executable arguments and
+environment cannot change it. This profile has its own native provider and
+admits every valid FFI declaration, without Native Image's registered shape
+set. See [the public FFI guide](ffi.md#executables-compiled-by-protos-llvm).
+
 ### Portable JVM — external FFM provider
 
 1. Build the portable JVM distribution and note the archive name, which comes
@@ -642,7 +658,9 @@ length operation; R2 aggregate snapshots do not change that adapter.
   there is no streaming or incremental BLOB API.
 - Linux x86-64 LP64: JDK 25 portable JVM with the generic optional FFM
   provider, or installed Native Image with that provider integrated and exact
-  registered signatures; no dynamic provider JAR loading in Native Image.
+  registered signatures; no dynamic provider JAR loading in Native Image;
+  or an executable compiled by `protos-llvm`, with its own provider and no
+  signature registration.
 - SQLite is OS-provided and explicitly host-authorized, never bundled.
 - Native authority must be granted explicitly by the host.
 - SQLite runs as trusted in-process native code: there is no native C sandbox,

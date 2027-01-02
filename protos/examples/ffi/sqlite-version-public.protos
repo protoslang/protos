@@ -16,7 +16,9 @@
 // LIB028 public API example. Authorize the optional provider explicitly:
 // bin/protos --foreign-provider-path /path/to/protos-ffm-provider.jar --allow-library sqlite3=libsqlite3.so.0 \
 //     protos/examples/ffi/sqlite-version-public.protos
-// Trusted Linux x86-64 native code, portable JVM with JDK 25 only.
+// Trusted Linux x86-64 native code. Also run without Java or a provider JAR:
+// protos-llvm --allow-library sqlite3=libsqlite3.so.0 \
+//     protos/examples/ffi/sqlite-version-public.protos
 
 Assertions: import("std:test/assertions")
 FFI: import("std:ffi")

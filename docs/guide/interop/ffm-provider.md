@@ -13,6 +13,12 @@
 > provider implements such declarations, including the portable JVM JAR versus
 > the integrated Native provider and Native signature registration.
 
+Executables compiled by `protos-llvm` use their own provider, rather than
+this Java FFM backend. They expose the same public `std:ffi` API and accept
+`--allow-library` at compilation, without Native Image signature registration.
+See [the public FFI guide](../library/ffi.md#executables-compiled-by-protos-llvm)
+for that execution profile; the private operations below describe the FFM backend.
+
 The FFM provider (`providers/ffm`) is a generic I085 provider that calls C
 functions of host-authorized shared libraries through the Java 25 Foreign
 Function and Memory API. Unlike the `java:`, `inventado:`, and `oslib:` test

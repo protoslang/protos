@@ -17,6 +17,12 @@ Historical implementation changelogs:
 - [0.2.x](changelog/CHANGELOG-0.2.md)
 - [0.1.x](changelog/CHANGELOG-0.1.md)
 
+## 0.5.65
+
+- Document the `protos-llvm` foreign-library execution profile, compile-time
+  authorization table, provider availability and signature admission in the
+  specification, public FFI API, CLI guides, tutorials and examples.
+
 ## 0.5.64
 
 - Clarify portable password preprocessing limits and permit conforming private

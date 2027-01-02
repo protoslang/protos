@@ -10,14 +10,19 @@
 // https://github.com/protoslang/protos
 //
 // Software distributed under the License is distributed on an "AS IS" basis,
-// WITHOUT WARRANTY OF ANY KIND, express or implied. See the License for the
-// specific language governing rights and limitations under the License.
+// WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+// the specific language governing rights and limitations under the License.
 
 // Tutorial: public std:ffi output positions and owned SQLite handles.
 // Authorize the external FFM provider explicitly:
 // bin/protos --foreign-provider-path /path/to/protos-ffm-provider.jar --allow-library sqlite3=libsqlite3.so.0 \
 //     protos/tutorials/12-system-resources/05-public-ffi-owned-out.protos
-// Requires the portable JVM, Linux x86-64, Java 25 and shared libsqlite3.so.0.
+// That command uses the portable JVM, Linux x86-64 and Java 25.
+// On Linux x86-64, also run without Java or a provider JAR:
+// protos-llvm --allow-library sqlite3=libsqlite3.so.0 \
+//     protos/tutorials/12-system-resources/05-public-ffi-owned-out.protos
+// Both need shared libsqlite3.so.0. protos-llvm fixes the library table at
+// compilation; the executable's arguments and environment cannot change it.
 // Success is an empty output stream and exit status 0.
 
 FFI: import("std:ffi")

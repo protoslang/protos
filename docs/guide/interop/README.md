@@ -31,6 +31,9 @@ tutorial. The surfaces and guides are:
 
 The FFM provider example catalog is
 [`protos/examples/ffi/README.md`](../../../protos/examples/ffi/README.md).
+Executables compiled by `protos-llvm` expose the public `std:ffi` API through
+their own provider, with the library authorization table fixed at compilation;
+see [that execution profile](../library/ffi.md#executables-compiled-by-protos-llvm).
 
 Foreign interoperability is **not** a universal bridge to arbitrary Java (or
 other) APIs. A program reaches exactly what a provider deliberately exposes,
@@ -114,10 +117,10 @@ the installed Native executable integrates the generic `ffi:` provider.
 | Integrated generic `ffi:` provider in the **Native CLI** ([guide](ffm-provider.md#native-image-integrated-provider)) | Available with explicit `--allow-library` authorization; registered finite C signature set only |
 | Java providers shipped inside the Protos distribution | None. The `java:`, `inventado:`, and `oslib:` providers are test fixtures; the integrated Native `ffi:` provider is part of the Native executable, not a Java plugin |
 | Optional external FFM provider `ffi:` ([guide](ffm-provider.md)) | Available in `providers/ffm` as a separately built JAR for the portable JVM CLI on Linux x86-64; not part of the distribution |
-| Application SQLite `std:sqlite` ([guide](../library/sqlite.md)) | Memory/file connections, typed parameters, copied rows and manual transactions; requires the applicable FFM provider (external JAR on JVM, integrated on Native) and explicit SQLite authorization |
-| Public C declaration MODULE `std:ffi` ([guide](../library/ffi.md)) | Available as Protos Standard Library source over the applicable authorized FFM provider |
+| Application SQLite `std:sqlite` ([guide](../library/sqlite.md)) | Memory/file connections, typed parameters, copied rows and manual transactions; requires the applicable native provider (external FFM JAR on JVM, integrated FFM on Native Image, own provider in `protos-llvm`) and explicit SQLite authorization |
+| Public C declaration MODULE `std:ffi` ([guide](../library/ffi.md)) | Available as Protos Standard Library source over the applicable native provider, with independent host library authorization |
 
-The practical consequence: there are two supported workflows. On the
+The FFM backend offers two supported workflows. On the
 portable JVM, a program can use any external provider JAR built against the
 public SPI, passed with `--foreign-provider-path` (including the optional FFM
 provider JAR). On the installed Native executable, a program can use only the

@@ -13,7 +13,10 @@
 // WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
 // the specific language governing rights and limitations under the License.
 
-// The host explicitly authorizes the external FFM provider and ffi:sqlite3.
+// The host explicitly authorizes ffi:sqlite3. The portable JVM also needs
+// the external FFM provider; protos-llvm needs no provider JAR:
+// protos-llvm --allow-library sqlite3=libsqlite3.so.0 \
+//     protos/tutorials/12-system-resources/05-sqlite-protos-first.protos
 // std:ffi supplies reusable declarations and owned release; std:sqlite owns
 // SQL validation, connections, statements, rows, error handling and cleanup.
 // :memory: acquires no Protos Filesystem grant. The trusted in-process C

@@ -46,6 +46,12 @@ protos --allow-library ncursesw=libncursesw.so.6 \
        PROGRAM
 ```
 
+With `protos-llvm`, replace `protos` in the command above with `protos-llvm`.
+Keep both library assignments before the lesson filename: they become the
+executable's fixed authorization table. Its own provider needs no JAR and
+admits every valid FFI declaration, without Native Image signature registration.
+See the [public FFI guide](../../../docs/guide/library/ffi.md#executables-compiled-by-protos-llvm).
+
 The installed Native executable integrates the foreign provider and needs
 only these grants, restricted to its registered C signature set. On the
 portable JVM, also load the external FFM provider JAR, as for the other

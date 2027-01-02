@@ -1061,6 +1061,11 @@ configuration error. The option does not by itself grant the trust required to
 load the FFM provider JAR. It changes no existing grant and does not affect
 `process.args()`.
 
+`protos-llvm` accepts the same option before the application entry, with the
+same syntax and configuration errors. The table is fixed when the program is
+compiled and is part of the executable. Neither the arguments nor the
+environment of the executable can change it.
+
 ### RootActor message-service bootstrap entry authority (D225-B1)
 
 When the host explicitly selects the optional RootActor message-service bootstrap
