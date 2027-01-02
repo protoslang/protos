@@ -2,7 +2,7 @@
 
 Language version: 0.1
 Status: Draft
-Last updated: 2026-12-08
+Last updated: 2027-01-02
 Decisions: D244-C, D291-A; implementation: I159, PERF075.
 
 This document is the **normative owner** of the initial ordinary Standard
@@ -93,9 +93,10 @@ the standard distinct inner and outer pads, not `SHA256(key || message)`.
 An empty key is treated as an all-zero padded HMAC key; it does **not**
 select a different algorithm or return a special value.
 
-No truncated digest, incremental/streaming state, generic algorithm
-selector or implicit use of the separately importable unkeyed
-`std:crypto/sha256` module is part of this contract.
+No truncated digest, incremental/streaming state or generic algorithm
+selector is part of this contract. The separately importable unkeyed
+`std:crypto/sha256` operation does not substitute for the public keyed HMAC
+operation. Private SHA-256 composition is permitted under §5.
 
 ## 4. `verify(key, message, tag)`
 
@@ -124,7 +125,15 @@ facility**. These are implementation details, not public Protos objects,
 guest foreign interop or standard module exports. A replacement backend must
 preserve this entire public contract and the RFC octet mapping.
 
-The deferred facility belongs exclusively to the initializing
+An implementation may instead compute HMAC entirely in Protos, including
+private composition of SHA-256. Java/JCA is an allowed backend, not a required
+implementation language. Such a backend must preserve every requirement of
+this document, including actual-octet admission without caller-defined
+behavior, private input snapshots, independent per-call computation state,
+and the complete 32-octet comparison rule. Selecting Protos does not by itself
+establish conformance, constant-time execution or perfect memory erasure.
+
+When a deferred host facility is used, it belongs exclusively to the initializing
 `std:crypto/hmac_sha256` module, is captured in its implementation's private
 lexical environment, and its initializer slot is removed. Neither the
 Prelude, Process, ordinary imported clients nor other modules can obtain the
@@ -136,8 +145,10 @@ state. The facility is not a permission or capability for ambient entropy.
 Provider absence, initialization failure, invalid cryptographic output and
 other backend failure signal a **fresh ordinary Error** without disclosing
 Java/provider diagnostics, secret key material or intermediate bytes.
-Failures never answer `false`, fabricated zeros, partial Bytes, another
-algorithm, or an insecure pure-Protos fallback. Fatal VM failures are not
+Failures never answer `false`, fabricated zeros, partial Bytes, or another
+algorithm, and never trigger an automatic switch to another backend, including
+one written in Protos. A conforming Protos backend selected independently of
+failure is not such a fallback. Fatal VM failures are not
 converted into ordinary recoverable results.
 
 The backend should wipe **owned temporary host key, message and tag arrays**

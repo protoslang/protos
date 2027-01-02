@@ -16,8 +16,10 @@ it.
 | `std:logging/json_formatter` | Deterministic compact JSON object (uses `std:json`) |
 | `std:logging/colored_formatter` | `TextFormatter` line with an ANSI-colored level |
 
-The doc comments under
-[`protos/lib/logging/`](../../../protos/lib/logging/) are the exact contract.
+The normative contract is
+[`spec/semantics/LOGGING.md`](../../../spec/semantics/LOGGING.md).
+The doc comments under [`protos/lib/logging/`](../../../protos/lib/logging/)
+describe the public API.
 
 ## Logging to standard output
 
@@ -82,6 +84,14 @@ Fields are structured data only: `null`, Booleans, Strings, Integers, Floats,
 Arrays, and Maps with String keys, nested to any depth. Any other value signals
 an Error; the logger never converts values to Strings. Events snapshot their
 fields, so later mutation of your Map does not change them.
+
+`LogEvent.recognizes(value)` checks stored state without invoking candidate
+behavior. An event must be frozen, delegate immediately to the Actor-local
+`LogEvent` module, and have exactly five local slots: `level`, `message`,
+`fields`, `error` and `timestamp`, each with valid event state. A lookalike
+under another parent, or an object with extra slots, is not an event. A
+separately constructed object satisfying the complete contract is recognized;
+recognition does not require a recorded factory call.
 
 An attached Error is kept by reference and rendered only as ` error=true`:
 

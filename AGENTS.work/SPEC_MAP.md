@@ -32,6 +32,10 @@ Domain owners:
 - spec/semantics/CRYPTO.md — ordinary Actor-local Standard Library
   HMAC-SHA256 module operations, exact Bytes admission, limits, full-tag
   verification, and private backend failure semantics (D244-C).
+- spec/semantics/LOGGING.md — ordinary structured log events and recognition,
+  explicit loggers, sinks, time sources and deterministic formatters.
+- spec/semantics/REGEX.md — portable scalar regex dialect, Unicode 17.0.0
+  simple default folding, match selection, captures and complexity guarantees.
 - spec/semantics/XML.md — secure DTD-free XML 1.0 Standard Library processing,
   namespace-aware data records, incremental parsing and serialization,
   resource budgets, and explicit text-I/O composition (D268-R1).

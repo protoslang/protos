@@ -10,8 +10,10 @@ trades features such as backreferences and look-around for three guarantees:
 - **linear** — one search costs at most pattern size times input length; there
   is no exponential backtracking.
 
-The exact contract is the doc comment of
-[`Regex.protos`](../../../protos/lib/regex/regex/module.protos).
+The normative contract is
+[`spec/semantics/REGEX.md`](../../../spec/semantics/REGEX.md).
+The doc comment of [`Regex.protos`](../../../protos/lib/regex/regex/module.protos)
+describes the public API.
 
 ```protos
 Regex: import("std:regex/regex")
@@ -23,14 +25,14 @@ Regex: import("std:regex/regex")
 |---|---|
 | `Regex.compile(source)` | A fresh frozen Pattern with no flags |
 | `Regex.compileWithFlags(source, flags)` | A Pattern under the flag letters in `flags` |
-| `Regex.escape(text)` | Pattern source matching exactly `text` under every flag combination |
+| `Regex.escape(text)` | Literal pattern source safe under every flag combination; `i` still folds case |
 | `Regex.escapeReplacement(text)` | Replacement text inserting exactly `text` |
 
 Flags are single letters, each at most once, in any order:
 
 | Flag | Meaning |
 |---|---|
-| `i` | Simple Unicode case-insensitive matching |
+| `i` | Unicode 17.0.0 simple default case folding, without full or Turkic mappings |
 | `m` | `^` and `$` also match at line boundaries (CRLF, LF, CR, NEL, LS, PS) |
 | `s` | `.` also matches those line terminators |
 | `x` | Whitespace and `#` comments are ignored outside classes |
@@ -125,8 +127,8 @@ splits `"ab"` into `"", "a", "b", ""`.
 
 ## Matching literal text
 
-`Regex.escape(text)` builds source that matches exactly `text`, whatever flags
-are used:
+`Regex.escape(text)` quotes pattern syntax and whitespace so flags cannot
+reinterpret them; `i` still applies case folding to literal letters:
 
 ```protos
 needle: Regex.compile(Regex.escape("1+1=2?"))
@@ -139,7 +141,8 @@ needle.search("is 1+1=2? yes") === null // false
   rejects them rather than approximating them.
 - No grapheme-cluster matching and no implicit Unicode normalization: `é` as
   one scalar and `e` plus a combining accent are different input.
-- Case-insensitive matching uses simple case folding only (no `ß` to `ss`).
+- Case-insensitive matching uses Unicode 17.0.0 simple default case folding
+  only (no `ß` to `ss`, Turkic folding or normalization).
 
 ## JVM and Native
 

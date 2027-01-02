@@ -18,6 +18,9 @@
 // A logger filters by level and emits frozen events to a sink. This lesson
 // uses an in-memory sink and no time source, so it needs no Clock, Process
 // output, environment or filesystem authority. Formatting is explicit.
+// Events have exactly level, message, fields, error and timestamp slots and
+// delegate immediately to std:logging/log_event. Its recognizes operation
+// checks frozen valid state without running the candidate's behavior.
 
 Level: import("std:logging/level")
 Logger: import("std:logging/logger")

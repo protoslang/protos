@@ -2,7 +2,7 @@
 
 Language version: 0.1
 Status: Draft
-Last updated: 2026-11-09
+Last updated: 2027-01-02
 Decision: D245-C; implementation: I160.
 
 This document is the normative owner of the initial Protos password-storage
@@ -44,8 +44,14 @@ or change to the supplied String object is permitted. Before deriving the
 password verifier, normalize text to **Unicode NFC** and encode using strict
 UTF-8, rejecting ill-formed input instead of silently replacing invalid
 sequences. The result may contain at most **65,536 octets** of post-NFC UTF-8.
-Implementations must also bound pathological pre-normalization input work;
-this is a DoS protection rather than an additional password-equivalence rule.
+Before NFC normalization, a password may contain at most **131,072 UTF-16
+code units**, inclusive. For this bound, a Unicode scalar in U+0000..U+FFFF
+counts as one unit and a scalar in U+10000..U+10FFFF counts as two, regardless
+of the implementation's physical String representation. An input exceeding
+this bound fails the operation's Future with `PasswordError` kind
+`invalidArgument`. Passing this bound does not waive strict Unicode validation
+or the post-NFC UTF-8 bound. This is a DoS protection rather than an additional
+password-equivalence rule.
 An empty password is algorithmically admitted; password-strength policy
 belongs to the application.
 

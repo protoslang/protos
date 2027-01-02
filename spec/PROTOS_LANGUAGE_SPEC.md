@@ -73,6 +73,12 @@ the execution of compiled code)
 is normatively owned by [`semantics/LLVM.md`](semantics/LLVM.md); it introduces
 neither a Core type nor a Prelude binding nor any authority.
 
+The independently importable ordinary Standard Library MODULEs `std:logging/*`
+and `std:regex/regex` are normatively owned by
+[`semantics/LOGGING.md`](semantics/LOGGING.md) and
+[`semantics/REGEX.md`](semantics/REGEX.md), respectively. They introduce no
+Core type, Prelude binding or ambient authority.
+
 Normative concurrency-domain semantics are defined by the modular specifications
 under `concurrency/`. Non-normative unresolved concurrency design notes are archived in
 [`CONCURRENCY_DESIGN.md`](https://github.com/protoslang/protos-project-docs/blob/main/docs/project/history/protos-docs-2026-11-15/docs/design/CONCURRENCY_DESIGN.md)
